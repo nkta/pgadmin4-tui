@@ -12,6 +12,7 @@ mod history;
 mod insert;
 mod roles;
 mod search;
+mod tabs;
 mod templates;
 mod tls;
 mod ui;

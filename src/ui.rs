@@ -22,9 +22,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let [left, right] = Layout::horizontal([Constraint::Percentage(25), Constraint::Min(1)]).areas(main);
     // En mode tableau de bord, l'éditeur rétrécit pour laisser la place aux statistiques.
     let editor_size = if app.view == View::Dashboard { 20 } else { 35 };
-    let [top, bottom] = Layout::vertical([Constraint::Percentage(editor_size), Constraint::Min(1)]).areas(right);
+    let [tabbar, rest] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(right);
+    let [top, bottom] = Layout::vertical([Constraint::Percentage(editor_size), Constraint::Min(1)]).areas(rest);
 
     draw_tree(f, app, left);
+    crate::tabs::draw_tab_bar(f, &app.tabs, tabbar);
     draw_editor(f, app, top);
     draw_results(f, app, bottom);
     if app.explain.open {
@@ -38,6 +40,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
     if app.backup.is_open() {
         app.backup.draw(f, main);
+    }
+    if app.tabs.is_confirming_close() {
+        crate::tabs::draw_close_confirm(f, &app.tabs, main);
     }
     if app.auth.is_open() {
         crate::auth::draw(f, &app.auth, main);
@@ -113,34 +118,43 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_editor(f: &mut Frame, app: &mut App, area: Rect) {
-    let title = match (&app.current, app.current_conn_info()) {
+    let title = match (app.current(), app.current_conn_info()) {
         (Some((srv, db)), Some((v, ssl))) => {
             let tls = if ssl { "TLS" } else { "non chiffré" };
             format!(" Requête · {}/{} · PG {}.{} · {tls} ", app.server_name(*srv), db, v / 10000, v % 10000)
         }
+        (Some((srv, db)), None) => {
+            format!(" Requête · {}/{} ", app.server_name(*srv), db)
+        }
         _ => " Requête ".into(),
     };
     let focused = app.focus == Focus::Editor;
-    app.editor.set_block(block(title, focused));
-    app.editor.set_cursor_line_style(Style::default());
+    let editor = &mut app.tabs.active_mut().editor;
+    editor.set_block(block(title, focused));
+    editor.set_cursor_line_style(Style::default());
     let cursor = if focused { Style::default().reversed() } else { Style::default() };
-    app.editor.set_cursor_style(cursor);
-    f.render_widget(&app.editor, area);
+    editor.set_cursor_style(cursor);
+    f.render_widget(&*editor, area);
 }
 
 fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
     let available = area.width.saturating_sub(2) as usize;
+    let view = app.view;
+    let focus = app.focus;
+    let dashboard_tab = app.dashboard.tab;
+    let dashboard_summary = (view == View::Dashboard).then(|| app.dashboard.summary());
+    let tab = app.tabs.active_mut();
     let vis = crate::edit::compute_visible_columns(
-        &app.result,
+        &tab.result,
         available,
-        &mut app.col_offset,
-        app.edit.selected_col,
+        &mut tab.col_offset,
+        tab.edit.selected_col,
     );
-    let res = &app.result;
+    let res = &tab.result;
     let counts = if res.columns.is_empty() {
         String::new()
     } else {
-        let editable = if app.view == View::Query && app.edit.is_editable() {
+        let editable = if view == View::Query && tab.edit.is_editable() {
             " · modifiable"
         } else {
             ""
@@ -148,32 +162,32 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
         format!(
             "· {} ligne(s) · col {}/{}{} ",
             res.rows.len(),
-            app.edit.selected_col + 1,
+            tab.edit.selected_col + 1,
             res.columns.len(),
             editable
         )
     };
-    let outer = if app.view == View::Dashboard {
+    let outer = if view == View::Dashboard {
         let mut spans = vec![Span::raw(" Tableau de bord ")];
-        for (i, tab) in Tab::ALL.iter().enumerate() {
-            let label = format!(" {} {} ", i + 1, tab.title());
-            spans.push(if *tab == app.dashboard.tab {
+        for (i, dtab) in Tab::ALL.iter().enumerate() {
+            let label = format!(" {} {} ", i + 1, dtab.title());
+            spans.push(if *dtab == dashboard_tab {
                 Span::styled(label, Style::default().fg(Color::Black).bg(Color::Cyan))
             } else {
                 Span::raw(label)
             });
         }
         spans.push(Span::raw(format!(" {counts}")));
-        block(String::new(), app.focus == Focus::Results).title(Line::from(spans))
+        block(String::new(), focus == Focus::Results).title(Line::from(spans))
     } else {
-        block(format!(" Résultats {counts}"), app.focus == Focus::Results)
+        block(format!(" Résultats {counts}"), focus == Focus::Results)
     };
     let mut area_table = outer.inner(area);
     f.render_widget(outer, area);
-    if app.view == View::Dashboard {
+    if let Some(summary_text) = dashboard_summary {
         let [summary, rest] = Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).areas(area_table);
         f.render_widget(
-            Paragraph::new(app.dashboard.summary()).style(Style::default().fg(Color::Green)),
+            Paragraph::new(summary_text).style(Style::default().fg(Color::Green)),
             summary,
         );
         area_table = rest;
@@ -193,9 +207,9 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
     let sel_col = if res.rows.is_empty() {
         None
     } else {
-        cols.iter().position(|&c| c == app.edit.selected_col)
+        cols.iter().position(|&c| c == tab.edit.selected_col)
     };
-    app.result_state.select_column(sel_col);
+    tab.result_state.select_column(sel_col);
 
     let cell_style = Style::default()
         .fg(Color::Black)
@@ -207,7 +221,7 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
         .column_spacing(2)
         .row_highlight_style(Style::default().add_modifier(Modifier::REVERSED))
         .cell_highlight_style(cell_style);
-    f.render_stateful_widget(table, area, &mut app.result_state);
-    app.edit.draw_overlay(f, area);
+    f.render_stateful_widget(table, area, &mut tab.result_state);
+    tab.edit.draw_overlay(f, area);
     app.export.draw_overlay(f, area);
 }

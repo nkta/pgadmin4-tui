@@ -1338,7 +1338,7 @@ mod tests {
         app.on_key(key(KeyCode::Char('p')));
         wait_idle(&mut app);
         let prop = |name: &str| {
-            app.result
+            app.result()
                 .rows
                 .iter()
                 .find(|r| r[0].as_deref() == Some(name))
@@ -1364,7 +1364,7 @@ mod tests {
         app.on_key(key(KeyCode::Char('p')));
         wait_idle(&mut app);
         let members = app
-            .result
+            .result()
             .rows
             .iter()
             .find(|r| r[0].as_deref() == Some("Membres"))
@@ -1376,7 +1376,7 @@ mod tests {
         app.selected = alice_idx;
         app.on_key(key(KeyCode::Char('s')));
         wait_idle(&mut app);
-        let ddl = app.editor.lines().join("\n");
+        let ddl = app.editor().lines().join("\n");
         assert!(ddl.contains("CREATE ROLE rt_alice WITH"));
         assert!(ddl.contains("CONNECTION LIMIT 7"));
         assert!(ddl.contains("GRANT rt_group TO rt_alice;"));
@@ -1402,8 +1402,8 @@ mod tests {
         let demo_idx = select_node(&mut app, |n| n.kind == NodeKind::Database && n.label == "demo");
         app.on_key(key(KeyCode::Char('g')));
         wait_idle(&mut app);
-        assert!(app.result.columns.contains(&"Bénéficiaire".to_string()));
-        assert!(app.result.rows.iter().any(|r| r[0].as_deref() == Some("PUBLIC") && r[1].as_deref().unwrap().contains("CONNECT")));
+        assert!(app.result().columns.contains(&"Bénéficiaire".to_string()));
+        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("PUBLIC") && r[1].as_deref().unwrap().contains("CONNECT")));
 
         // Déplier demo -> schéma `roles_test`
         app.selected = demo_idx;
@@ -1412,8 +1412,8 @@ mod tests {
         let schema_idx = select_node(&mut app, |n| n.kind == NodeKind::Schema && n.label == "roles_test");
         app.on_key(key(KeyCode::Char('g')));
         wait_idle(&mut app);
-        assert!(app.result.rows.iter().any(|r| r[0].as_deref() == Some("rt_group") && r[1].as_deref() == Some("USAGE")));
-        assert!(app.result.rows.iter().any(|r| {
+        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("rt_group") && r[1].as_deref() == Some("USAGE")));
+        assert!(app.result().rows.iter().any(|r| {
             r[0].as_deref() == Some("rt_alice")
                 && r[1].as_deref() == Some("CREATE")
                 && r[2].as_deref() == Some("oui")
@@ -1431,10 +1431,10 @@ mod tests {
         select_node(&mut app, |n| n.kind == NodeKind::Table && n.label == "docs");
         app.on_key(key(KeyCode::Char('g')));
         wait_idle(&mut app);
-        assert_eq!(app.result.columns[0], "Colonne");
-        assert!(app.result.rows.iter().any(|r| r[0].as_deref() == Some("(objet)") && r[1].as_deref() == Some("PUBLIC") && r[2].as_deref() == Some("SELECT")));
-        assert!(app.result.rows.iter().any(|r| r[0].as_deref() == Some("(objet)") && r[1].as_deref() == Some("rt_alice") && r[2].as_deref() == Some("INSERT, UPDATE") && r[3].as_deref() == Some("oui")));
-        assert!(app.result.rows.iter().any(|r| r[0].as_deref() == Some("titre") && r[1].as_deref() == Some("rt_group") && r[2].as_deref() == Some("SELECT")));
+        assert_eq!(app.result().columns[0], "Colonne");
+        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("(objet)") && r[1].as_deref() == Some("PUBLIC") && r[2].as_deref() == Some("SELECT")));
+        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("(objet)") && r[1].as_deref() == Some("rt_alice") && r[2].as_deref() == Some("INSERT, UPDATE") && r[3].as_deref() == Some("oui")));
+        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("titre") && r[1].as_deref() == Some("rt_group") && r[2].as_deref() == Some("SELECT")));
 
         // Vue `docs_v`
         select_node(&mut app, |n| n.kind == NodeKind::Folder(Coll::Views) && n.schema.as_deref() == Some("roles_test"));
@@ -1443,7 +1443,7 @@ mod tests {
         select_node(&mut app, |n| n.kind == NodeKind::View && n.label == "docs_v");
         app.on_key(key(KeyCode::Char('g')));
         wait_idle(&mut app);
-        assert!(app.result.rows.iter().any(|r| r[0].as_deref() == Some("rt_group") && r[1].as_deref() == Some("SELECT")));
+        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("rt_group") && r[1].as_deref() == Some("SELECT")));
 
         // Séquence `docs_seq`
         select_node(&mut app, |n| n.kind == NodeKind::Folder(Coll::Sequences) && n.schema.as_deref() == Some("roles_test"));
@@ -1452,7 +1452,7 @@ mod tests {
         select_node(&mut app, |n| n.kind == NodeKind::Sequence && n.label == "docs_seq");
         app.on_key(key(KeyCode::Char('g')));
         wait_idle(&mut app);
-        assert!(app.result.rows.iter().any(|r| r[0].as_deref() == Some("rt_alice") && r[1].as_deref() == Some("SELECT, USAGE")));
+        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("rt_alice") && r[1].as_deref() == Some("SELECT, USAGE")));
 
         // Fonction `docs_fn(integer)`
         select_node(&mut app, |n| n.kind == NodeKind::Folder(Coll::Functions) && n.schema.as_deref() == Some("roles_test"));
@@ -1461,8 +1461,8 @@ mod tests {
         select_node(&mut app, |n| n.kind == NodeKind::Function && n.label.starts_with("docs_fn("));
         app.on_key(key(KeyCode::Char('g')));
         wait_idle(&mut app);
-        assert!(app.result.rows.iter().any(|r| r[0].as_deref() == Some("rt_alice") && r[1].as_deref() == Some("EXECUTE") && r[2].as_deref() == Some("oui")));
-        assert!(!app.result.rows.iter().any(|r| r[0].as_deref() == Some("PUBLIC")));
+        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("rt_alice") && r[1].as_deref() == Some("EXECUTE") && r[2].as_deref() == Some("oui")));
+        assert!(!app.result().rows.iter().any(|r| r[0].as_deref() == Some("PUBLIC")));
 
         terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
 

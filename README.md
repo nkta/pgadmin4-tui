@@ -78,10 +78,28 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `F5` | Exécuter la requête |
 | `F7` | Plan d'exécution estimé (`EXPLAIN (FORMAT JSON)`) |
 | `F8` / `Maj+F7` | Plan d'exécution réel (`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`) |
-| `F3` | Ouvrir / fermer l'historique des requêtes (`/` filtrer, `Entrée` recharger, `Échap` fermer) |
+| `F3` | Ouvrir / fermer l'historique des requêtes (`/` filtrer, `Entrée` recharger dans l'onglet courant, `Échap` fermer) |
+| `Ctrl+T` | Ouvrir un nouvel onglet de requête (sur la base du nœud sélectionné) |
+| `Ctrl+W` | Fermer l'onglet courant (confirmation `o` / `n` si l'éditeur n'est pas vide ; jamais le dernier) |
+| `Ctrl+PageDown` / `Ctrl+PageUp` (ou `Alt+→` / `Alt+←`) | Onglet de requête suivant / précédent |
+| `Alt+1` à `Alt+9` | Aller directement à l'onglet de requête n° 1 à 9 |
 | Modale mot de passe | `Entrée` valider · `Tab`/`Espace` ou `Ctrl+S` enregistrer dans `~/.pgpass` (0600) · `Ctrl+U` vider · `Échap` annuler |
 | `Échap` | Annuler la requête en cours, sinon quitter l'éditeur |
 | `q` / `Ctrl+C` | Quitter |
+
+## Onglets de requête
+
+Comme les onglets « Query Tool » de pgAdmin4, `pgadmin4-tui` permet de travailler sur plusieurs requêtes et plusieurs bases en parallèle dans des onglets indépendants :
+
+- **État isolé par onglet** : chaque onglet conserve son propre éditeur SQL, sa connexion cible `(serveur, base)`, son résultat, sa sélection de ligne, son défilement horizontal, son curseur de cellule et son état d'édition de table.
+- **Barre d'onglets** : affichée au-dessus de l'éditeur, avec le numéro (`1`, `2`, …) et le titre de chaque onglet (nom de la base cible ou `Requête N`). Un onglet dont une requête est en cours porte l'indicateur **`⟳`**, et un onglet dont la dernière requête a échoué est signalé en rouge (**`✗`**).
+- **Raccourcis globaux** (utilisables depuis l'arbre, l'éditeur ou les résultats) :
+  - `Ctrl+T` : ouvre un nouvel onglet connecté à la base du nœud sélectionné dans l'arbre (ou hérite de la base de l'onglet actif).
+  - `Ctrl+W` : ferme l'onglet courant. Si l'éditeur n'est pas vide (ou si une requête est en cours), une confirmation (`o` / `n`) est demandée. Le dernier onglet ouvert ne peut pas être fermé.
+  - `Ctrl+PageDown` / `Ctrl+PageUp` (et `Alt+→` / `Alt+←`, plus fiables dans certains terminaux) : passe à l'onglet suivant / précédent.
+  - `Alt+1` à `Alt+9` : accède directement à l'onglet correspondant.
+- **Routage asynchrone** : une requête lancée dans un onglet dépose toujours son résultat (ou son erreur) dans son onglet d'origine, même si l'on change d'onglet pendant l'exécution.
+- **Historique (`F3` → `Entrée`)** : recharge la requête choisie dans l'onglet courant sans modifier les autres onglets.
 
 ## Édition des données
 
@@ -209,6 +227,7 @@ Comme les outils « Backup » et « Restore » de pgAdmin4, `pgadmin4-tui` pilot
 | `src/history.rs` | Historique des requêtes (persistance JSONL et panneau `F3`) |
 | `src/roles.rs` | Rôles serveur (arbre, propriétés, DDL) et décodage des droits (ACL) |
 | `src/search.rs` | Recherche d'objets dans l'arbre (`/` et `n` / `N`) |
+| `src/tabs.rs` | Onglets de requête (`QueryTab`, `TabManager`, raccourcis, barre d'onglets, routage) |
 | `src/backup.rs` | Sauvegarde et restauration (`b` / `R`, `pg_dump`, `pg_restore`, `psql`) |
 | `src/db.rs` | Connexion et requêtes (`tokio-postgres`) |
 | `src/ddl.rs` | Génération du DDL complet d'une table |

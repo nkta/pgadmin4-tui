@@ -1176,38 +1176,38 @@ mod tests {
         select_label(&mut app, "articles");
         app.on_key(key(KeyCode::Enter));
         wait_idle(&mut app);
-        assert!(app.edit.is_editable());
-        let initial_rows = app.result.rows.len();
+        assert!(app.edit().is_editable());
+        let initial_rows = app.result().rows.len();
         assert_eq!(initial_rows, 3);
 
         app.focus = Focus::Results;
         app.on_key(key(KeyCode::Right)); // colonne "nom"
-        assert_eq!(app.edit.selected_col, 1);
+        assert_eq!(app.edit().selected_col, 1);
         terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
 
         // Ouvre l'éditeur, met un nouveau caractère, dessine la popup, puis valide
         app.on_key(key(KeyCode::Char('e')));
-        assert!(app.edit.is_modal());
+        assert!(app.edit().is_modal());
         app.on_key(key(KeyCode::Char('!')));
         terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         app.on_key(key(KeyCode::Enter));
         wait_idle(&mut app);
         assert_eq!(app.status, "Cellule mise à jour.");
-        assert!(app.result.rows[0][1].as_deref().unwrap().ends_with('!'));
+        assert!(app.result().rows[0][1].as_deref().unwrap().ends_with('!'));
 
         // Supprime la ligne sélectionnée avec D puis o
         app.on_key(key(KeyCode::Char('D')));
-        assert!(app.edit.is_modal());
+        assert!(app.edit().is_modal());
         terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         app.on_key(key(KeyCode::Char('o')));
         wait_idle(&mut app);
-        assert_eq!(app.result.rows.len(), initial_rows - 1);
+        assert_eq!(app.result().rows.len(), initial_rows - 1);
         assert!(app.status.contains("Ligne supprimée"));
 
         // Requête libre (F5) -> l'édition est désactivée
         app.on_key(key(KeyCode::F(5)));
         wait_idle(&mut app);
-        assert!(!app.edit.is_editable());
+        assert!(!app.edit().is_editable());
         app.on_key(key(KeyCode::Char('e')));
         assert!(app.status.contains("aperçu d'une table"), "status={}", app.status);
     }

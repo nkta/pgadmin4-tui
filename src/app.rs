@@ -28,6 +28,9 @@ use crate::export::GridExport;
 use crate::history::{self, Action as HistoryAction, History};
 use crate::roles;
 use crate::search::{self, RevealAction, Search, SearchAction, SearchResult};
+use crate::tabs::{
+    self, CloseOutcome, ConfirmAction, ConnKey, QueryTab, Routed, TabId, TabManager, TabShortcut,
+};
 use crate::templates::Templates;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,8 +214,6 @@ impl Node {
     }
 }
 
-type ConnKey = (usize, String);
-
 /// Ce que renvoie une tâche de fond.
 enum Outcome {
     Children { parent: NodeKey, kind: NodeKind, items: Vec<(String, Option<u32>)> },
@@ -256,6 +257,7 @@ type BoxJob = Box<
 
 struct PendingJob {
     key: ConnKey,
+    tab_id: Option<TabId>,
     label: String,
     job: BoxJob,
 }
@@ -268,6 +270,7 @@ struct AuthRetry {
 
 struct Done {
     key: ConnKey,
+    tab_id: Option<TabId>,
     new_conn: Option<Arc<Db>>,
     outcome: Result<Outcome>,
     elapsed_ms: u64,
@@ -277,6 +280,8 @@ struct Done {
 pub struct Busy {
     pub label: String,
     pub started: Instant,
+    #[allow(dead_code)]
+    pub tab_id: Option<TabId>,
     cancel: Option<Canceller>,
 }
 
@@ -287,19 +292,13 @@ pub struct App {
     templates: Arc<Templates>,
     servers: Vec<Server>,
     conns: HashMap<ConnKey, Arc<Db>>,
-    /// Connexion utilisée par l'éditeur et le tableau de bord : (serveur, base).
-    pub current: Option<ConnKey>,
     pub busy: Option<Busy>,
 
     pub focus: Focus,
     pub view: View,
     pub nodes: Vec<Node>,
     pub selected: usize,
-    pub editor: TextArea<'static>,
-    pub result: QueryResult,
-    pub result_state: TableState,
-    pub col_offset: usize,
-    pub edit: GridEdit,
+    pub tabs: TabManager,
     pub export: GridExport,
     pub dashboard: Dashboard,
     pub explain: ExplainPanel,
@@ -332,13 +331,10 @@ impl App {
             })
             .collect();
 
-        let mut editor = TextArea::default();
-        editor.set_placeholder_text("Tape ta requête SQL, puis F5 pour l'exécuter.");
-
         let status = if config.servers.is_empty() {
             format!("Aucun serveur. Édite {}", crate::config::path().display())
         } else {
-            "→ : déplier · / : chercher · Tab : zone · F5 : exécuter · F3 : historique · d : tableau de bord · q : quitter".into()
+            "→ : déplier · Ctrl+T : onglet · Tab : zone · F5 : exécuter · F3 : historique · d : tableau de bord · q : quitter".into()
         };
 
         let (tx, rx) = channel();
@@ -349,17 +345,12 @@ impl App {
             templates: Arc::new(Templates::new()),
             servers: config.servers,
             conns: HashMap::new(),
-            current: None,
             busy: None,
             focus: Focus::Tree,
             view: View::Query,
             nodes,
             selected: 0,
-            editor,
-            result: QueryResult::default(),
-            result_state: TableState::default(),
-            col_offset: 0,
-            edit: GridEdit::default(),
+            tabs: TabManager::new(),
             export: GridExport::default(),
             dashboard: Dashboard::new(),
             explain: ExplainPanel::default(),
@@ -378,9 +369,44 @@ impl App {
         &self.servers[idx].name
     }
 
+    #[allow(dead_code)]
+    pub fn active_tab(&self) -> &QueryTab {
+        self.tabs.active()
+    }
+
+    #[allow(dead_code)]
+    pub fn active_tab_mut(&mut self) -> &mut QueryTab {
+        self.tabs.active_mut()
+    }
+
+    /// Connexion cible `(serveur, base)` de l'onglet actif.
+    pub fn current(&self) -> Option<&ConnKey> {
+        self.tabs.active().target.as_ref()
+    }
+
+    #[allow(dead_code)]
+    pub fn editor(&self) -> &TextArea<'static> {
+        &self.tabs.active().editor
+    }
+
+    #[allow(dead_code)]
+    pub fn result(&self) -> &QueryResult {
+        &self.tabs.active().result
+    }
+
+    #[allow(dead_code)]
+    pub fn result_state(&self) -> &TableState {
+        &self.tabs.active().result_state
+    }
+
+    #[allow(dead_code)]
+    pub fn edit(&self) -> &GridEdit {
+        &self.tabs.active().edit
+    }
+
     /// Version et chiffrement de la connexion courante.
     pub fn current_conn_info(&self) -> Option<(u32, bool)> {
-        self.current.as_ref().and_then(|k| self.conns.get(k)).map(|d| (d.version_num, d.ssl))
+        self.current().and_then(|k| self.conns.get(k)).map(|d| (d.version_num, d.ssl))
     }
 
     // ---------- Boucle ----------
@@ -401,6 +427,7 @@ impl App {
             && !self.auth.is_open()
             && !self.search.open
             && !self.backup.is_open()
+            && !self.tabs.is_confirming_close()
             && !self.search.has_pending_reveal()
             && self.dashboard.due()
         {
@@ -410,6 +437,9 @@ impl App {
 
     fn on_done(&mut self, done: Done) {
         let label = self.busy.take().map(|b| b.label).unwrap_or_default();
+        if let Some(tab_id) = done.tab_id {
+            self.tabs.set_running(tab_id, false);
+        }
         let auth_note = if let Some(db) = done.new_conn {
             self.conns.insert(done.key.clone(), db);
             self.auth.on_connect_success(done.key.0)
@@ -423,6 +453,7 @@ impl App {
             self.auth.open_prompt(srv_idx, server, &retry.failure, warning);
             self.pending_auth_job = Some(PendingJob {
                 key: done.key,
+                tab_id: done.tab_id,
                 label: retry.label,
                 job: retry.job,
             });
@@ -436,9 +467,14 @@ impl App {
                 self.search.on_error();
                 let msg = format!("{e:#}");
                 let warn = pending.and_then(|p| self.history.record(p.finish_err(msg.clone(), done.elapsed_ms)).err());
+                let routed = done.tab_id.and_then(|id| self.tabs.route_error(id, msg.clone()));
+                let base = match routed {
+                    Some(Routed { tab_title, is_active: false }) => format!("Erreur ({tab_title}) : {msg}"),
+                    _ => format!("Erreur : {msg}"),
+                };
                 self.status = match warn {
-                    Some(w) => format!("Erreur : {msg} (historique non sauvegardé : {w:#})"),
-                    None => format!("Erreur : {msg}"),
+                    Some(w) => format!("{base} (historique non sauvegardé : {w:#})"),
+                    None => base,
                 };
                 // Évite de relancer en boucle une requête de tableau de bord qui échoue.
                 self.dashboard.last_refresh = Some(Instant::now());
@@ -461,64 +497,69 @@ impl App {
                 });
             }
             Ok(Outcome::Editor { text, status }) => {
-                self.editor = TextArea::from(text.lines().map(str::to_string).collect::<Vec<_>>());
-                self.status = status;
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                if let Some(routed) = self.tabs.route_editor_text(target_id, &text) {
+                    self.status = format_routed_status(&routed, status);
+                }
             }
             Ok(Outcome::Rows { res, status }) => {
                 let warn = pending.and_then(|p| self.history.record(p.finish_ok(&res, done.elapsed_ms)).err());
-                self.status = match warn {
-                    Some(w) => format!("{status} (historique non sauvegardé : {w:#})"),
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                let base = match self.tabs.route_rows(target_id, res) {
+                    Some(routed) => {
+                        if routed.is_active {
+                            self.export.close();
+                        }
+                        format_routed_status(&routed, status)
+                    }
                     None => status,
                 };
-                self.edit.clear_source();
-                self.set_result(res);
+                self.status = match warn {
+                    Some(w) => format!("{base} (historique non sauvegardé : {w:#})"),
+                    None => base,
+                };
             }
             Ok(Outcome::TablePreview { res, status, server, db, schema, table, pk_cols }) => {
-                self.status = status;
-                self.set_result(res);
-                self.edit.set_table_source(server, db, schema, table, pk_cols, &self.result.columns);
-            }
-            Ok(Outcome::CellUpdated { row_idx, row }) => match (row, self.result.rows.get_mut(row_idx)) {
-                (Some(updated), Some(slot)) => {
-                    *slot = updated;
-                    self.status = "Cellule mise à jour.".into();
-                }
-                _ => {
-                    self.status = "Aucune ligne modifiée (ligne supprimée ou clé modifiée).".into();
-                }
-            },
-            Ok(Outcome::RowDeleted { row_idx, affected }) => {
-                if affected == 0 {
-                    self.status = "Aucune ligne supprimée (ligne introuvable).".into();
-                } else {
-                    if row_idx < self.result.rows.len() {
-                        self.result.rows.remove(row_idx);
-                        if self.result.rows.is_empty() {
-                            self.result_state.select(None);
-                            self.result_state.select_column(None);
-                        } else {
-                            self.result_state.select(Some(row_idx.min(self.result.rows.len() - 1)));
-                        }
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                if let Some(routed) = self.tabs.route_table_preview(target_id, res, server, db, schema, table, pk_cols) {
+                    if routed.is_active {
+                        self.export.close();
                     }
-                    self.status = format!("Ligne supprimée ({affected} ligne(s)).");
+                    self.status = format_routed_status(&routed, status);
+                }
+            }
+            Ok(Outcome::CellUpdated { row_idx, row }) => {
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                if let Some((routed, msg)) = self.tabs.route_cell_updated(target_id, row_idx, row) {
+                    self.status = format_routed_status(&routed, msg.into());
+                }
+            }
+            Ok(Outcome::RowDeleted { row_idx, affected }) => {
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                if let Some((routed, msg)) = self.tabs.route_row_deleted(target_id, row_idx, affected) {
+                    self.status = format_routed_status(&routed, msg);
                 }
             }
             Ok(Outcome::InsertFormReady { server, db, schema, table, columns }) => {
-                match self.edit.open_insert(&(server, db, schema, table), columns, &self.result.columns) {
-                    Ok(msg) | Err(msg) => self.status = msg,
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                let expected = (server, db, schema, table);
+                if let Some((routed, res)) = self.tabs.route_insert_form_ready(target_id, &expected, columns) {
+                    let msg = match res {
+                        Ok(m) | Err(m) => m,
+                    };
+                    self.status = format_routed_status(&routed, msg);
                 }
             }
-            Ok(Outcome::RowInserted { row }) => match row {
-                Some(inserted) => {
-                    self.result.rows.push(inserted);
-                    self.result_state.select(Some(self.result.rows.len() - 1));
-                    self.status = "Ligne insérée.".into();
+            Ok(Outcome::RowInserted { row }) => {
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                if let Some((routed, msg)) = self.tabs.route_row_inserted(target_id, row) {
+                    self.status = format_routed_status(&routed, msg.into());
                 }
-                None => {
-                    self.status = "Insertion effectuée, mais aucune ligne retournée.".into();
-                }
-            },
+            }
             Ok(Outcome::Explain(plan)) => {
+                if let Some(tab) = done.tab_id.and_then(|id| self.tabs.get_mut_by_id(id)) {
+                    tab.clear_error();
+                }
                 self.status = plan.status_line();
                 self.explain.open(plan);
             }
@@ -527,18 +568,20 @@ impl App {
             }
             Ok(Outcome::Dashboard(snap)) => {
                 if self.view == View::Dashboard {
-                    self.edit.clear_source();
                     self.dashboard.apply(&snap);
-                    let keep = self.result_state.selected();
-                    let same_shape = self.result.columns == snap.table.columns;
-                    self.result = snap.table;
+                    let tab = self.tabs.active_mut();
+                    tab.edit.clear_source();
+                    let keep = tab.result_state.selected();
+                    let same_shape = tab.result.columns == snap.table.columns;
+                    tab.result = snap.table;
                     if same_shape {
                         // Garde la ligne sélectionnée entre deux rafraîchissements.
-                        let max = self.result.rows.len().saturating_sub(1);
-                        self.result_state.select(keep.map(|k| k.min(max)));
-                        self.edit.clamp_col(self.result.columns.len());
+                        let max = tab.result.rows.len().saturating_sub(1);
+                        tab.result_state.select(keep.map(|k| k.min(max)));
+                        tab.edit.clamp_col(tab.result.columns.len());
                     } else {
-                        self.reset_result_view();
+                        tab.reset_result_view();
+                        self.export.close();
                     }
                     self.status = format!("{} · rafraîchi toutes les {} s", label, dashboard::REFRESH.as_secs());
                 }
@@ -555,20 +598,32 @@ impl App {
 
     // ---------- Tâches de fond ----------
 
-    /// Lance `job` sur la connexion `(srv, db)`, en l'ouvrant si besoin.
+    /// Lance `job` en tâche globale (arbre, recherche, tableau de bord) sur `(srv, db)`.
     fn spawn<F, Fut>(&mut self, srv: usize, db: &str, label: impl Into<String>, job: F)
     where
         F: FnOnce(Arc<Db>, Arc<Templates>) -> Fut + Send + 'static,
         Fut: Future<Output = Result<Outcome>> + Send + 'static,
     {
         let boxed: BoxJob = Box::new(move |conn, tpl| Box::pin(job(conn, tpl)));
-        self.spawn_boxed(srv, db, label.into(), boxed, None);
+        self.spawn_boxed(srv, db, None, label.into(), boxed, None);
+    }
+
+    /// Lance `job` rattaché à l'onglet actif (son résultat sera déposé dans cet onglet).
+    fn spawn_for_tab<F, Fut>(&mut self, srv: usize, db: &str, label: impl Into<String>, job: F)
+    where
+        F: FnOnce(Arc<Db>, Arc<Templates>) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<Outcome>> + Send + 'static,
+    {
+        let tab_id = self.tabs.active_id();
+        let boxed: BoxJob = Box::new(move |conn, tpl| Box::pin(job(conn, tpl)));
+        self.spawn_boxed(srv, db, Some(tab_id), label.into(), boxed, None);
     }
 
     fn spawn_boxed(
         &mut self,
         srv: usize,
         db: &str,
+        tab_id: Option<TabId>,
         label: String,
         job: BoxJob,
         override_password: Option<String>,
@@ -578,16 +633,27 @@ impl App {
             return;
         }
         let key: ConnKey = (srv, db.to_string());
-        if self.current.as_ref() != Some(&key) && self.view == View::Dashboard {
+        if self.current() != Some(&key) && self.view == View::Dashboard {
             self.dashboard.reset();
         }
-        self.current = Some(key.clone());
+        if let Some(id) = tab_id {
+            if let Some(tab) = self.tabs.get_mut_by_id(id) {
+                tab.target = Some(key.clone());
+                tab.running = true;
+                tab.clear_error();
+            }
+        } else if self.tabs.active().target.is_none()
+            || (self.tabs.len() == 1 && self.tabs.active().is_editor_empty())
+        {
+            self.tabs.active_mut().target = Some(key.clone());
+        }
 
         let existing = self.conns.get(&key).cloned();
         let task_label = label.clone();
         self.busy = Some(Busy {
             label,
             started: Instant::now(),
+            tab_id,
             cancel: existing.as_ref().map(|d| d.canceller()),
         });
 
@@ -612,6 +678,7 @@ impl App {
                         });
                         let _ = tx.send(Done {
                             key,
+                            tab_id,
                             new_conn: None,
                             outcome: Err(e),
                             elapsed_ms,
@@ -624,7 +691,7 @@ impl App {
             let start = Instant::now();
             let outcome = job(conn, templates).await;
             let elapsed_ms = start.elapsed().as_millis() as u64;
-            let _ = tx.send(Done { key, new_conn, outcome, elapsed_ms, auth_retry: None });
+            let _ = tx.send(Done { key, tab_id, new_conn, outcome, elapsed_ms, auth_retry: None });
         });
     }
 
@@ -660,13 +727,25 @@ impl App {
             }
             return;
         }
+        if self.tabs.is_confirming_close() {
+            match self.tabs.handle_confirm_key(key) {
+                ConfirmAction::Consumed => {}
+                ConfirmAction::Closed(msg) => {
+                    self.view = View::Query;
+                    self.export.close();
+                    self.status = msg;
+                }
+                ConfirmAction::Cancelled(msg) => self.status = msg,
+            }
+            return;
+        }
         if key.code == KeyCode::F(3) {
             self.history.toggle();
             return;
         }
         if self.history.open {
             if let HistoryAction::Load(sql) = self.history.on_key(key) {
-                self.editor = TextArea::from(sql.split('\n').map(str::to_string).collect::<Vec<_>>());
+                self.tabs.active_mut().set_editor_text(&sql);
                 self.view = View::Query;
                 self.focus = Focus::Editor;
                 self.status = "Requête chargée depuis l'historique.".into();
@@ -681,7 +760,7 @@ impl App {
             self.cancel();
             return;
         }
-        if self.edit.is_modal() {
+        if self.tabs.active().edit.is_modal() {
             self.on_edit_modal_key(key);
             return;
         }
@@ -690,9 +769,13 @@ impl App {
             return;
         }
         if self.export.is_modal() {
-            if let Some(msg) = self.export.handle_modal_key(key, &self.result) {
+            if let Some(msg) = self.export.handle_modal_key(key, &self.tabs.active().result) {
                 self.status = msg;
             }
+            return;
+        }
+        if let Some(shortcut) = tabs::match_shortcut(key) {
+            self.on_tab_shortcut(shortcut);
             return;
         }
         if key.code == KeyCode::F(5) {
@@ -724,7 +807,7 @@ impl App {
         {
             self.dashboard.tab = Tab::ALL[c as usize - '1' as usize];
             self.dashboard.last_refresh = None; // rafraîchit tout de suite
-            self.result = QueryResult::default();
+            self.tabs.active_mut().result = QueryResult::default();
             self.reset_result_view();
             return;
         }
@@ -734,7 +817,7 @@ impl App {
                 if key.code == KeyCode::Esc {
                     self.focus = Focus::Tree;
                 } else {
-                    self.editor.input(key);
+                    self.tabs.active_mut().editor.input(key);
                 }
                 Ok(())
             }
@@ -783,33 +866,133 @@ impl App {
     }
 
     fn on_results_key(&mut self, key: KeyEvent) {
-        let n = self.result.rows.len();
-        let sel = self.result_state.selected().unwrap_or(0);
         match key.code {
-            KeyCode::Up | KeyCode::Char('k') => self.result_state.select(Some(sel.saturating_sub(1))),
-            KeyCode::Down | KeyCode::Char('j') if n > 0 => {
-                self.result_state.select(Some((sel + 1).min(n - 1)))
+            KeyCode::Up | KeyCode::Char('k') => {
+                let tab = self.tabs.active_mut();
+                let sel = tab.result_state.selected().unwrap_or(0);
+                tab.result_state.select(Some(sel.saturating_sub(1)));
             }
-            KeyCode::PageUp => self.result_state.select(Some(sel.saturating_sub(20))),
-            KeyCode::PageDown if n > 0 => self.result_state.select(Some((sel + 20).min(n - 1))),
-            KeyCode::Home => self.result_state.select(Some(0)),
-            KeyCode::End if n > 0 => self.result_state.select(Some(n - 1)),
-            KeyCode::Left | KeyCode::Char('h') => self.edit.move_left(&mut self.col_offset),
-            KeyCode::Right | KeyCode::Char('l') => self.edit.move_right(self.result.columns.len()),
+            KeyCode::Down | KeyCode::Char('j') => {
+                let tab = self.tabs.active_mut();
+                let n = tab.result.rows.len();
+                if n > 0 {
+                    let sel = tab.result_state.selected().unwrap_or(0);
+                    tab.result_state.select(Some((sel + 1).min(n - 1)));
+                }
+            }
+            KeyCode::PageUp => {
+                let tab = self.tabs.active_mut();
+                let sel = tab.result_state.selected().unwrap_or(0);
+                tab.result_state.select(Some(sel.saturating_sub(20)));
+            }
+            KeyCode::PageDown => {
+                let tab = self.tabs.active_mut();
+                let n = tab.result.rows.len();
+                if n > 0 {
+                    let sel = tab.result_state.selected().unwrap_or(0);
+                    tab.result_state.select(Some((sel + 20).min(n - 1)));
+                }
+            }
+            KeyCode::Home => self.tabs.active_mut().result_state.select(Some(0)),
+            KeyCode::End => {
+                let tab = self.tabs.active_mut();
+                let n = tab.result.rows.len();
+                if n > 0 {
+                    tab.result_state.select(Some(n - 1));
+                }
+            }
+            KeyCode::Left | KeyCode::Char('h') => {
+                let tab = self.tabs.active_mut();
+                tab.edit.move_left(&mut tab.col_offset);
+            }
+            KeyCode::Right | KeyCode::Char('l') => {
+                let tab = self.tabs.active_mut();
+                let cols = tab.result.columns.len();
+                tab.edit.move_right(cols);
+            }
             KeyCode::Char('e') => self.start_cell_edit(),
             KeyCode::Char('D') => self.start_row_delete(),
             KeyCode::Char('a') | KeyCode::Char('i') => self.start_row_insert(),
-            KeyCode::Char('x') => self.status = self.export.start_prompt(&self.result),
+            KeyCode::Char('x') => self.status = self.export.start_prompt(&self.tabs.active().result),
             KeyCode::Char('y') => {
-                self.status = self.export.copy_cell(&self.result, self.result_state.selected(), self.edit.selected_col);
+                let tab = self.tabs.active();
+                self.status = self.export.copy_cell(&tab.result, tab.result_state.selected(), tab.edit.selected_col);
             }
             KeyCode::Char('Y') => {
-                self.status = self.export.copy_row(&self.result, self.result_state.selected());
+                let tab = self.tabs.active();
+                self.status = self.export.copy_row(&tab.result, tab.result_state.selected());
             }
             KeyCode::Char('d') => self.toggle_dashboard(),
             KeyCode::Char('q') => self.quit = true,
             _ => {}
         }
+    }
+
+    // ---------- Onglets ----------
+
+    fn on_tab_shortcut(&mut self, shortcut: TabShortcut) {
+        match shortcut {
+            TabShortcut::New => {
+                let target = self.target_for_new_tab();
+                self.tabs.open(target);
+                self.view = View::Query;
+                self.focus = Focus::Editor;
+                let idx = self.tabs.active_index() + 1;
+                let total = self.tabs.len();
+                let title = self.tabs.active().title();
+                self.status = format!("Nouvel onglet « {title} » ({idx}/{total})");
+            }
+            TabShortcut::Close => match self.tabs.request_close_active() {
+                CloseOutcome::LastTab => {
+                    self.status = "Impossible de fermer le dernier onglet.".into();
+                }
+                CloseOutcome::NeedsConfirm { prompt } => {
+                    self.status = prompt;
+                }
+                CloseOutcome::Closed { closed_title, .. } => {
+                    self.view = View::Query;
+                    self.export.close();
+                    self.status = format!("Onglet « {closed_title} » fermé.");
+                }
+            },
+            TabShortcut::Next => {
+                if self.tabs.next() {
+                    self.after_tab_switch();
+                }
+            }
+            TabShortcut::Prev => {
+                if self.tabs.prev() {
+                    self.after_tab_switch();
+                }
+            }
+            TabShortcut::GoTo(n) => {
+                if self.tabs.select_one_based(n) {
+                    self.after_tab_switch();
+                }
+            }
+        }
+    }
+
+    fn target_for_new_tab(&self) -> Option<ConnKey> {
+        if let Some(node) = self.nodes.get(self.selected)
+            && let Some(db) = &node.db
+        {
+            return Some((node.server, db.clone()));
+        }
+        self.tabs.active().target.clone()
+    }
+
+    fn after_tab_switch(&mut self) {
+        self.view = View::Query;
+        self.export.close();
+        let idx = self.tabs.active_index() + 1;
+        let total = self.tabs.len();
+        let tab = self.tabs.active();
+        let title = tab.title();
+        self.status = match &tab.last_error {
+            Some(err) => format!("Onglet {idx}/{total} « {title} » · Erreur : {err}"),
+            None => format!("Onglet {idx}/{total} : {title}"),
+        };
     }
 
     // ---------- Arbre ----------
@@ -937,7 +1120,7 @@ impl App {
             };
             let db = self.servers[n.server].dbname.clone();
             let name = n.label.clone();
-            self.spawn(n.server, &db, format!("DDL de {name}"), move |conn, tpl| async move {
+            self.spawn_for_tab(n.server, &db, format!("DDL de {name}"), move |conn, tpl| async move {
                 let text = roles::fetch_role_ddl(&conn, &tpl, oid).await?;
                 Ok(Outcome::Editor { text, status: format!("DDL du rôle {name} · modifiable dans l'éditeur") })
             });
@@ -949,7 +1132,7 @@ impl App {
                 return;
             };
             let name = n.label.clone();
-            self.spawn(n.server, &db, format!("DDL de {name}"), move |conn, tpl| async move {
+            self.spawn_for_tab(n.server, &db, format!("DDL de {name}"), move |conn, tpl| async move {
                 let text = crate::ddl::fetch_table_ddl(&conn, &tpl, oid).await?;
                 Ok(Outcome::Editor { text, status: format!("DDL de {name} · modifiable dans l'éditeur") })
             });
@@ -960,7 +1143,7 @@ impl App {
             return;
         };
         let name = n.label.clone();
-        self.spawn(n.server, &db, format!("Définition de {name}"), move |conn, tpl| async move {
+        self.spawn_for_tab(n.server, &db, format!("Définition de {name}"), move |conn, tpl| async move {
             let sql = tpl.render("nodes", "definition.sql", conn.version_num, minijinja::context! { kind, oid })?;
             let text = conn.scalar(&sql).await?.ok_or_else(|| anyhow!("objet introuvable"))?;
             Ok(Outcome::Editor { text, status: format!("Définition de {name} · modifiable dans l'éditeur") })
@@ -971,18 +1154,22 @@ impl App {
         let Some((srv, db, schema, table)) = self.selected_table() else {
             return;
         };
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
         let is_table = self.nodes.get(self.selected).is_some_and(|n| n.kind == NodeKind::Table);
         match self.templates.render_str(
             "SELECT * FROM {{ conn|qtIdent(schema, table) }} LIMIT 100;",
             minijinja::context! { schema => &schema, table => &table },
         ) {
             Ok(sql) => {
-                self.editor = TextArea::from(sql.lines().map(str::to_string).collect::<Vec<_>>());
+                self.tabs.active_mut().set_editor_text(&sql);
                 if is_table {
                     self.view = View::Query;
                     let db_name = db.clone();
                     let label = format!("Aperçu de {table}");
-                    self.spawn(srv, &db, label, move |conn, _| async move {
+                    self.spawn_for_tab(srv, &db, label, move |conn, _| async move {
                         let start = Instant::now();
                         let pk_cols = edit::fetch_primary_key(&conn, &schema, &table).await?;
                         let res = conn.run(&sql).await?;
@@ -999,7 +1186,7 @@ impl App {
                         })
                     });
                 } else {
-                    self.current = Some((srv, db));
+                    self.tabs.active_mut().target = Some((srv, db));
                     self.run_editor(false);
                 }
             }
@@ -1020,7 +1207,7 @@ impl App {
             let db = self.servers[n.server].dbname.clone();
             let name = n.label.clone();
             self.view = View::Query;
-            self.spawn(n.server, &db, format!("Propriétés de {name}"), move |conn, tpl| async move {
+            self.spawn_for_tab(n.server, &db, format!("Propriétés de {name}"), move |conn, tpl| async move {
                 let res = roles::fetch_role_properties(&conn, &tpl, oid).await?;
                 Ok(Outcome::Rows { res, status: format!("Propriétés du rôle {name}") })
             });
@@ -1038,7 +1225,7 @@ impl App {
         let file = format!("{kind}.sql");
         let ctx = minijinja::context! { oid => n.oid, schema => n.schema, table => n.table, name => n.label };
         self.view = View::Query;
-        self.spawn(n.server, &db, format!("Propriétés de {name}"), move |conn, tpl| async move {
+        self.spawn_for_tab(n.server, &db, format!("Propriétés de {name}"), move |conn, tpl| async move {
             let sql = tpl.render("properties", &file, conn.version_num, ctx)?;
             let res = transpose(conn.run(&sql).await?).ok_or_else(|| anyhow!("objet introuvable"))?;
             Ok(Outcome::Rows { res, status: format!("Propriétés de {name}") })
@@ -1060,7 +1247,7 @@ impl App {
         };
         let name = n.label.clone();
         self.view = View::Query;
-        self.spawn(n.server, &db, format!("Droits de {name}"), move |conn, tpl| async move {
+        self.spawn_for_tab(n.server, &db, format!("Droits de {name}"), move |conn, tpl| async move {
             let (res, status) = roles::fetch_object_grants(&conn, &tpl, kind, oid, &name).await?;
             Ok(Outcome::Rows { res, status })
         });
@@ -1073,7 +1260,7 @@ impl App {
         };
         self.view = View::Query;
         let label = format!("Colonnes de {table}");
-        self.spawn(srv, &db, label.clone(), move |conn, tpl| async move {
+        self.spawn_for_tab(srv, &db, label.clone(), move |conn, tpl| async move {
             let ctx = minijinja::context! { schema, table };
             let sql = tpl.render("nodes", "columns.sql", conn.version_num, ctx)?;
             let res = conn.run(&sql).await?;
@@ -1087,14 +1274,14 @@ impl App {
     fn toggle_dashboard(&mut self) {
         if self.view == View::Dashboard {
             self.view = View::Query;
-            self.edit.clear_source();
-            self.result = QueryResult::default();
+            self.tabs.active_mut().edit.clear_source();
+            self.tabs.active_mut().result = QueryResult::default();
             self.reset_result_view();
             self.status = "Tableau de bord fermé.".into();
             return;
         }
         // Serveur visé : la connexion courante, sinon celui du nœud sélectionné.
-        let target = self.current.clone().or_else(|| {
+        let target = self.current().cloned().or_else(|| {
             let n = self.nodes.get(self.selected)?;
             Some((n.server, n.db.clone().unwrap_or_else(|| self.servers[n.server].dbname.clone())))
         });
@@ -1102,17 +1289,17 @@ impl App {
             self.status = "Aucun serveur configuré.".into();
             return;
         }
-        self.current = target;
+        self.tabs.active_mut().target = target;
         self.view = View::Dashboard;
-        self.edit.clear_source();
+        self.tabs.active_mut().edit.clear_source();
         self.dashboard.reset();
-        self.result = QueryResult::default();
+        self.tabs.active_mut().result = QueryResult::default();
         self.reset_result_view();
         self.focus = Focus::Results;
     }
 
     fn refresh_dashboard(&mut self) {
-        let Some((srv, db)) = self.current.clone() else {
+        let Some((srv, db)) = self.current().cloned() else {
             return;
         };
         let tab = self.dashboard.tab;
@@ -1128,12 +1315,12 @@ impl App {
     }
 
     fn explain_editor(&mut self, analyze: bool) {
-        let sql = self.editor.lines().join("\n");
+        let sql = self.tabs.active().editor_sql();
         if sql.trim().is_empty() {
             self.status = "Aucune requête dans l'éditeur.".into();
             return;
         }
-        let Some((srv, db)) = self.current.clone() else {
+        let Some((srv, db)) = self.current().cloned() else {
             self.status = "Aucune connexion : déplie d'abord une base dans l'arbre.".into();
             return;
         };
@@ -1142,18 +1329,18 @@ impl App {
             return;
         }
         let label = if analyze { "EXPLAIN ANALYZE" } else { "EXPLAIN" };
-        self.spawn(srv, &db, label, move |conn, _| async move {
+        self.spawn_for_tab(srv, &db, label, move |conn, _| async move {
             let plan = explain::fetch_explain(&conn, &sql, analyze).await?;
             Ok(Outcome::Explain(plan))
         });
     }
 
     fn run_editor(&mut self, record_history: bool) {
-        let sql = self.editor.lines().join("\n");
+        let sql = self.tabs.active().editor_sql();
         if sql.trim().is_empty() {
             return;
         }
-        let Some((srv, db)) = self.current.clone() else {
+        let Some((srv, db)) = self.current().cloned() else {
             self.status = "Aucune connexion : déplie d'abord une base dans l'arbre.".into();
             return;
         };
@@ -1169,7 +1356,7 @@ impl App {
             ));
         }
         self.view = View::Query;
-        self.spawn(srv, &db, "Exécution", move |conn, _| async move {
+        self.spawn_for_tab(srv, &db, "Exécution", move |conn, _| async move {
             let start = Instant::now();
             let res = conn.run(&sql).await?;
             let extra = if res.truncated { " (tronqué)" } else { "" };
@@ -1188,7 +1375,7 @@ impl App {
                 self.pending_history = None;
                 self.search.cancel_reveal();
                 if self.view == View::Dashboard
-                    && self.current.as_ref().is_none_or(|k| !self.conns.contains_key(k))
+                    && self.current().is_none_or(|k| !self.conns.contains_key(k))
                 {
                     self.view = View::Query;
                 }
@@ -1199,6 +1386,7 @@ impl App {
                     self.spawn_boxed(
                         server_idx,
                         &pending.key.1,
+                        pending.tab_id,
                         pending.label,
                         pending.job,
                         Some(password),
@@ -1215,7 +1403,9 @@ impl App {
             self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
             return;
         }
-        match self.edit.start_edit(self.result_state.selected(), &self.result, self.view == View::Dashboard) {
+        let in_dashboard = self.view == View::Dashboard;
+        let tab = self.tabs.active_mut();
+        match tab.edit.start_edit(tab.result_state.selected(), &tab.result, in_dashboard) {
             Ok(msg) | Err(msg) => self.status = msg,
         }
     }
@@ -1225,7 +1415,9 @@ impl App {
             self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
             return;
         }
-        match self.edit.start_delete(self.result_state.selected(), &self.result, self.view == View::Dashboard) {
+        let in_dashboard = self.view == View::Dashboard;
+        let tab = self.tabs.active_mut();
+        match tab.edit.start_delete(tab.result_state.selected(), &tab.result, in_dashboard) {
             Ok(msg) | Err(msg) => self.status = msg,
         }
     }
@@ -1235,7 +1427,7 @@ impl App {
             self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
             return;
         }
-        let target = match self.edit.prepare_insert(self.view == View::Dashboard) {
+        let target = match self.tabs.active().edit.prepare_insert(self.view == View::Dashboard) {
             Ok(t) => t,
             Err(msg) => {
                 self.status = msg;
@@ -1248,21 +1440,21 @@ impl App {
         let schema = target.schema.clone();
         let table = target.table.clone();
         let label = format!("Colonnes de {table}");
-        self.spawn(srv, &db_arg, label, move |conn, _| async move {
+        self.spawn_for_tab(srv, &db_arg, label, move |conn, _| async move {
             let columns = crate::insert::fetch_table_columns(&conn, &schema, &table).await?;
             Ok(Outcome::InsertFormReady { server: srv, db, schema, table, columns })
         });
     }
 
     fn on_edit_modal_key(&mut self, key: KeyEvent) {
-        match self.edit.handle_modal_key(key) {
+        match self.tabs.active_mut().edit.handle_modal_key(key) {
             ModalAction::Consumed => {}
             ModalAction::Cancel(msg) => self.status = msg,
             ModalAction::SubmitUpdate(req) => {
                 let srv = req.server;
                 let db = req.db.clone();
                 let label = format!("Mise à jour de {}.{}", req.table, req.col_name);
-                self.spawn(srv, &db, label, move |conn, _| async move {
+                self.spawn_for_tab(srv, &db, label, move |conn, _| async move {
                     let row = edit::update_cell(&conn, &req).await?;
                     Ok(Outcome::CellUpdated { row_idx: req.row_idx, row })
                 });
@@ -1271,7 +1463,7 @@ impl App {
                 let srv = req.server;
                 let db = req.db.clone();
                 let label = format!("Suppression dans {}", req.table);
-                self.spawn(srv, &db, label, move |conn, _| async move {
+                self.spawn_for_tab(srv, &db, label, move |conn, _| async move {
                     let affected = edit::delete_row(&conn, &req).await?;
                     Ok(Outcome::RowDeleted { row_idx: req.row_idx, affected })
                 });
@@ -1280,7 +1472,7 @@ impl App {
                 let srv = req.server;
                 let db = req.db.clone();
                 let label = format!("Insertion dans {}", req.table);
-                self.spawn(srv, &db, label, move |conn, _| async move {
+                self.spawn_for_tab(srv, &db, label, move |conn, _| async move {
                     let row = crate::insert::insert_row(&conn, &req).await?;
                     Ok(Outcome::RowInserted { row })
                 });
@@ -1388,11 +1580,6 @@ impl App {
         self.search.cancel_reveal();
     }
 
-    fn set_result(&mut self, res: QueryResult) {
-        self.result = res;
-        self.reset_result_view();
-    }
-
     // ---------- Sauvegarde et restauration ----------
 
     fn server_version(&self, srv: usize) -> Option<u32> {
@@ -1462,13 +1649,16 @@ impl App {
     }
 
     fn reset_result_view(&mut self) {
-        self.col_offset = 0;
-        self.edit.reset_cursor();
+        self.tabs.active_mut().reset_result_view();
         self.export.close();
-        self.result_state = TableState::default();
-        if !self.result.rows.is_empty() {
-            self.result_state.select(Some(0));
-        }
+    }
+}
+
+fn format_routed_status(routed: &Routed, status: String) -> String {
+    if routed.is_active {
+        status
+    } else {
+        format!("[{}] {status}", routed.tab_title)
     }
 }
 
