@@ -39,6 +39,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.backup.is_open() {
         app.backup.draw(f, main);
     }
+    if app.forms.is_open() {
+        app.forms.draw(f, main);
+    }
     if app.auth.is_open() {
         crate::auth::draw(f, &app.auth, main);
     }

@@ -25,6 +25,7 @@ use crate::db::{Canceller, Db, QueryResult};
 use crate::edit::{self, GridEdit, ModalAction};
 use crate::explain::{self, ExplainPanel, ExplainPlan};
 use crate::export::GridExport;
+use crate::forms::{self, CreateResolution, DropResolution, FormAction, FormInit, FormPanel, RefreshPlan};
 use crate::history::{self, Action as HistoryAction, History};
 use crate::roles;
 use crate::search::{self, RevealAction, Search, SearchAction, SearchResult};
@@ -184,10 +185,10 @@ pub struct Node {
 }
 
 /// Identifie un nœud de façon stable, même si l'arbre bouge pendant un chargement.
-type NodeKey = (NodeKind, usize, Option<String>, Option<String>, Option<String>, String);
+pub type NodeKey = (NodeKind, usize, Option<String>, Option<String>, Option<String>, String);
 
 impl Node {
-    fn key(&self) -> NodeKey {
+    pub fn key(&self) -> NodeKey {
         (self.kind, self.server, self.db.clone(), self.schema.clone(), self.table.clone(), self.label.clone())
     }
 
@@ -247,6 +248,8 @@ enum Outcome {
         truncated: bool,
     },
     Dashboard(Snapshot),
+    FormReady(FormInit),
+    FormExecuted(RefreshPlan),
 }
 
 type BoxJob = Box<
@@ -309,6 +312,7 @@ pub struct App {
     pub auth: AuthState,
     pending_auth_job: Option<PendingJob>,
     pub backup: BackupPanel,
+    pub forms: FormPanel,
     pub status: String,
     pub quit: bool,
 }
@@ -342,11 +346,12 @@ impl App {
         };
 
         let (tx, rx) = channel();
+        let templates = Arc::new(Templates::new());
         Ok(Self {
             rt: Runtime::new()?,
             tx,
             rx,
-            templates: Arc::new(Templates::new()),
+            templates: templates.clone(),
             servers: config.servers,
             conns: HashMap::new(),
             current: None,
@@ -369,6 +374,7 @@ impl App {
             auth: AuthState::default(),
             pending_auth_job: None,
             backup: BackupPanel::default(),
+            forms: FormPanel::new(templates),
             status,
             quit: false,
         })
@@ -401,6 +407,7 @@ impl App {
             && !self.auth.is_open()
             && !self.search.open
             && !self.backup.is_open()
+            && !self.forms.is_open()
             && !self.search.has_pending_reveal()
             && self.dashboard.due()
         {
@@ -435,6 +442,7 @@ impl App {
                 self.auth.on_connect_failed(done.key.0);
                 self.search.on_error();
                 let msg = format!("{e:#}");
+                self.forms.on_error(&msg);
                 let warn = pending.and_then(|p| self.history.record(p.finish_err(msg.clone(), done.elapsed_ms)).err());
                 self.status = match warn {
                     Some(w) => format!("Erreur : {msg} (historique non sauvegardé : {w:#})"),
@@ -444,7 +452,11 @@ impl App {
                 self.dashboard.last_refresh = Some(Instant::now());
             }
             Ok(Outcome::Children { parent, kind, items }) => {
+                let parent_key = parent.clone();
                 self.insert_children(parent, kind, items);
+                if let Some(plan) = self.forms.take_pending_refresh_for(&parent_key) {
+                    self.finish_form_refresh(&parent_key, plan);
+                }
                 if self.search.has_pending_reveal() {
                     self.advance_search_reveal();
                 }
@@ -543,6 +555,13 @@ impl App {
                     self.status = format!("{} · rafraîchi toutes les {} s", label, dashboard::REFRESH.as_secs());
                 }
             }
+            Ok(Outcome::FormReady(init)) => {
+                self.status = self.forms.open(init);
+            }
+            Ok(Outcome::FormExecuted(refresh)) => {
+                self.forms.on_executed(refresh.clone());
+                self.start_form_refresh(refresh);
+            }
         }
         if let Some(note) = auth_note {
             if self.status.is_empty() {
@@ -630,6 +649,7 @@ impl App {
 
     fn cancel(&mut self) {
         self.search.cancel_reveal();
+        self.forms.clear_submitting();
         let Some(busy) = &self.busy else { return };
         match busy.cancel.clone() {
             Some(canceller) => {
@@ -652,6 +672,10 @@ impl App {
         }
         if self.auth.is_open() {
             self.on_auth_key(key);
+            return;
+        }
+        if self.forms.is_open() {
+            self.on_form_key(key);
             return;
         }
         if self.backup.is_open() {
@@ -773,8 +797,10 @@ impl App {
             KeyCode::Char('s') => self.show_definition(),
             KeyCode::Char('d') => self.toggle_dashboard(),
             KeyCode::Char('/') => self.open_search(),
-            KeyCode::Char('n') => self.step_search_match(1),
+            KeyCode::Char('n') => self.on_tree_n(),
             KeyCode::Char('N') => self.step_search_match(-1),
+            KeyCode::F(2) => self.open_rename_form(),
+            KeyCode::Delete => self.open_drop_form(),
             KeyCode::Char('b') => self.open_backup(),
             KeyCode::Char('R') => self.open_restore(),
             _ => {}
@@ -1187,6 +1213,7 @@ impl App {
                 self.pending_auth_job = None;
                 self.pending_history = None;
                 self.search.cancel_reveal();
+                self.forms.clear_submitting();
                 if self.view == View::Dashboard
                     && self.current.as_ref().is_none_or(|k| !self.conns.contains_key(k))
                 {
@@ -1469,6 +1496,142 @@ impl App {
         if !self.result.rows.is_empty() {
             self.result_state.select(Some(0));
         }
+    }
+
+    // ---------- Formulaires (création, renommage, suppression) ----------
+
+    fn on_tree_n(&mut self) {
+        let Some(node) = self.nodes.get(self.selected) else {
+            return;
+        };
+        let srv = node.server;
+        let user = self.servers[srv].user.clone();
+        let maint_db = self.servers[srv].dbname.clone();
+        let ver = self.server_version(srv).unwrap_or(0);
+        match forms::resolve_create(&self.nodes, self.selected, &user, &maint_db, ver) {
+            CreateResolution::Open(init) => {
+                if self.busy.is_some() {
+                    self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+                    return;
+                }
+                self.status = self.forms.open(*init);
+            }
+            CreateResolution::Rejected(msg) => self.status = msg,
+            CreateResolution::NotACreateTarget => self.step_search_match(1),
+        }
+    }
+
+    fn open_rename_form(&mut self) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        let ver = self.nodes.get(self.selected).and_then(|n| self.server_version(n.server)).unwrap_or(0);
+        match forms::resolve_rename(&self.nodes, self.selected, ver) {
+            Ok(init) => self.status = self.forms.open(init),
+            Err(msg) => self.status = msg,
+        }
+    }
+
+    fn open_drop_form(&mut self) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        let ver = self.nodes.get(self.selected).and_then(|n| self.server_version(n.server)).unwrap_or(0);
+        match forms::resolve_drop(&self.nodes, self.selected, ver) {
+            DropResolution::Open(init) => self.status = self.forms.open(*init),
+            DropResolution::Rejected(msg) => self.status = msg,
+            DropResolution::FetchFunction { server, db, schema, oid, fallback_label, parent_key } => {
+                let db_arg = db.clone();
+                self.spawn(server, &db_arg, format!("Signature de {fallback_label}"), move |conn, tpl| async move {
+                    let (name, args, is_procedure) =
+                        forms::fetch_function_signature(&conn, &tpl, oid).await?;
+                    Ok(Outcome::FormReady(FormInit {
+                        server,
+                        db,
+                        version_num: conn.version_num,
+                        refresh_parent: parent_key,
+                        expand_schema_first: None,
+                        kind: forms::FormInitKind::Drop(forms::DropTarget::Function {
+                            schema,
+                            name,
+                            args,
+                            is_procedure,
+                        }),
+                    }))
+                });
+            }
+        }
+    }
+
+    fn on_form_key(&mut self, key: KeyEvent) {
+        if key.code == KeyCode::Esc && self.busy.is_some() {
+            self.cancel();
+            return;
+        }
+        match self.forms.on_key(key) {
+            FormAction::Consumed => {}
+            FormAction::Closed(msg) => self.status = msg,
+            FormAction::Execute(req) => {
+                let srv = req.server;
+                let db = req.db.clone();
+                let sql = req.sql;
+                let refresh = req.refresh;
+                self.spawn(srv, &db, req.task_label, move |conn, _| async move {
+                    forms::execute_form_sql(&conn, &sql).await?;
+                    Ok(Outcome::FormExecuted(refresh))
+                });
+            }
+        }
+    }
+
+    fn collapse_at(&mut self, idx: usize) {
+        let Some(node) = self.nodes.get(idx) else {
+            return;
+        };
+        if !node.expanded {
+            return;
+        }
+        let depth = node.depth;
+        let start = idx + 1;
+        let end = self.nodes[start..]
+            .iter()
+            .position(|n| n.depth <= depth)
+            .map_or(self.nodes.len(), |p| start + p);
+        let removed = end - start;
+        self.nodes.drain(start..end);
+        self.nodes[idx].expanded = false;
+        if self.selected >= start && self.selected < end {
+            self.selected = idx;
+        } else if self.selected >= end {
+            self.selected -= removed;
+        }
+    }
+
+    fn start_form_refresh(&mut self, plan: RefreshPlan) {
+        if let Some(schema_key) = &plan.expand_schema_first
+            && let Some(schema_idx) = self.nodes.iter().position(|n| n.key() == *schema_key)
+            && !self.nodes[schema_idx].expanded
+        {
+            self.expand_at(schema_idx);
+        }
+        if let Some(parent_idx) = self.nodes.iter().position(|n| n.key() == plan.parent_key) {
+            self.collapse_at(parent_idx);
+            self.expand_at(parent_idx);
+            self.status = plan.success_status;
+        } else {
+            let _ = self.forms.take_pending_refresh_for(&plan.parent_key);
+            self.status = plan.success_status;
+        }
+    }
+
+    fn finish_form_refresh(&mut self, parent: &NodeKey, plan: RefreshPlan) {
+        if let Some(parent_idx) = self.nodes.iter().position(|n| n.key() == *parent) {
+            self.selected = plan.find_selected_index(&self.nodes, parent_idx);
+            self.focus = Focus::Tree;
+        }
+        self.status = plan.success_status;
     }
 }
 
