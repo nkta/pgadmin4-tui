@@ -90,6 +90,8 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
                 NodeKind::Index => ("↯ ", Color::LightGreen),
                 NodeKind::Constraint => ("⚷ ", Color::LightYellow),
                 NodeKind::Trigger => ("↻ ", Color::LightMagenta),
+                NodeKind::LoginRole => ("👤 ", Color::LightCyan),
+                NodeKind::GroupRole => ("👥 ", Color::Gray),
             };
             ListItem::new(Line::from(vec![
                 Span::raw("  ".repeat(n.depth)),

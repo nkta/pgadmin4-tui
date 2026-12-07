@@ -66,8 +66,9 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `y` / `Y` dans les résultats | Copier la cellule courante (`y`) ou la ligne courante en TSV (`Y`) dans le presse-papier |
 | `Entrée` sur une table, vue ou séquence | Aperçu des 100 premières lignes |
 | `Entrée` sur une fonction, un index, une contrainte, un trigger | Définition SQL dans l'éditeur |
-| `s` sur une table ou une vue | DDL complet (table) ou définition SQL (vue) dans l'éditeur |
-| `p` sur n'importe quel objet | Propriétés (liste « Propriété / Valeur ») |
+| `s` sur une table, une vue ou un rôle | DDL complet (table, rôle) ou définition SQL (vue) dans l'éditeur |
+| `p` sur n'importe quel objet (y compris un rôle) | Propriétés (liste « Propriété / Valeur ») |
+| `g` sur une table, vue, séquence, fonction, schéma ou base | Droits (ACL décodés : bénéficiaire, privilèges, `GRANT OPTION`, accordé par) |
 | `c` sur une table ou une vue | Colonnes en détail |
 | `d` | Ouvrir / fermer le tableau de bord |
 | `1` à `5` | Onglet du tableau de bord (activité, verrous, tx préparées, configuration, réplication) |
@@ -165,6 +166,15 @@ Depuis la zone **Navigateur**, appuyer sur `/` ouvre une invite de recherche en 
 - **Saut dans l'arbre (`Entrée`)** : déplie automatiquement l'arbre jusqu'à l'objet sélectionné (en chargeant les nœuds intermédiaires manquants si besoin) et place le curseur dessus.
 - **Résultat suivant / précédent (`n` / `N`)** : dans l'arbre après une recherche, `n` passe au résultat suivant et `N` au précédent (en bouclant), en dépliant l'arbre à la demande.
 
+## Rôles et droits
+
+Comme les nœuds « Login/Group Roles » et l'onglet « Sécurité » de pgAdmin4 :
+
+- **Dossier « Rôles » dans l'arbre** : sous chaque serveur, un dossier **Rôles** apparaît après les bases et liste les rôles de `pg_roles` (en masquant par défaut les rôles système `pg_*`). Les rôles autorisés à se connecter (`LOGIN`) et les rôles de groupe (`NOLOGIN`) utilisent des icônes distinctes (`👤` / `👥`).
+- **Propriétés d'un rôle (`p`)** : affiche dans la zone **Résultats** les attributs du rôle (`LOGIN`, `SUPERUSER`, `INHERIT`, `CREATEDB`, `CREATEROLE`, `REPLICATION`, `BYPASSRLS`), sa limite de connexions, sa date d'expiration, ses appartenances (**Membre de** / **Membres**, avec options `ADMIN`, `NOINHERIT`, `NOSET`), ses paramètres `ALTER ROLE … SET` (globaux et par base) et son commentaire.
+- **DDL complet d'un rôle (`s`)** : génère dans l'éditeur le script SQL rejouable du rôle (`CREATE ROLE … WITH …`, `GRANT` des rôles d'appartenance avec options PG 16+, `ALTER ROLE … [IN DATABASE …] SET …`, `COMMENT ON ROLE`), à partir des templates versionnés de `templates/roles/` (`default`, `9.5_plus`, `16_plus`).
+- **Droits sur les objets (`g`)** : sur une table, vue, vue matérialisée, séquence, fonction, schéma ou base, décode les ACL via `aclexplode` (et `acldefault` si l'ACL catalogue est `NULL`, avec mention « droits par défaut ») et affiche un tableau clair : **Bénéficiaire** (`PUBLIC` ou nom de rôle), **Privilèges** en clair (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `REFERENCES`, `TRIGGER`, `MAINTAIN`, `USAGE`, `CREATE`, `CONNECT`, `TEMPORARY`, `EXECUTE`…), **GRANT OPTION** (`oui` / `non`) et **Accordé par** (plus la colonne **Colonne** lorsque des droits au niveau colonne existent sur une table ou une vue).
+
 ## Structure
 
 | Fichier | Rôle |
@@ -178,6 +188,7 @@ Depuis la zone **Navigateur**, appuyer sur `/` ouvre une invite de recherche en 
 | `src/insert.rs` | Formulaire et requête paramétrée d'insertion de lignes dans la grille |
 | `src/explain.rs` | Plan d'exécution PostgreSQL (`F7` / `F8`, parsing JSON, temps exclusifs, panneau arborescent) |
 | `src/history.rs` | Historique des requêtes (persistance JSONL et panneau `F3`) |
+| `src/roles.rs` | Rôles serveur (arbre, propriétés, DDL) et décodage des droits (ACL) |
 | `src/search.rs` | Recherche d'objets dans l'arbre (`/` et `n` / `N`) |
 | `src/db.rs` | Connexion et requêtes (`tokio-postgres`) |
 | `src/ddl.rs` | Génération du DDL complet d'une table |
@@ -188,6 +199,7 @@ Depuis la zone **Navigateur**, appuyer sur `/` ouvre une invite de recherche en 
 | `templates/` | Templates SQL, classés par version |
 | `templates/ddl/` | Requêtes catalogue versionnées pour le DDL des tables |
 | `templates/properties/` | Une requête de propriétés par type d'objet |
+| `templates/roles/` | Requêtes versionnées pour les rôles (`nodes`, `properties`, `memberships`, `variables`) et droits (`grants`) |
 | `templates/search/` | Requête catalogue pour la recherche d'objets dans l'arbre |
 
 ## DDL complet d'une table
@@ -221,6 +233,6 @@ Leur licence (PostgreSQL License) est dans `NOTICE`.
 
 - Une seule requête à la fois.
 - Résultats limités à 10 000 lignes.
-- Objets de l'arbre : tables, vues, vues matérialisées, fonctions, séquences ;
+- Objets de l'arbre : bases, rôles (Login / Group), tables, vues, vues matérialisées, fonctions, séquences ;
   sous une table : colonnes, index, contraintes, triggers.
-- Pas encore : types, domaines, extensions, rôles, tablespaces.
+- Pas encore : types, domaines, extensions, tablespaces.
