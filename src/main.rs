@@ -3,6 +3,7 @@ mod config;
 mod dashboard;
 mod db;
 mod edit;
+mod history;
 mod templates;
 mod tls;
 mod ui;

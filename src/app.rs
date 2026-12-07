@@ -20,6 +20,7 @@ use crate::config::{Config, Server};
 use crate::dashboard::{self, Dashboard, Snapshot, Tab};
 use crate::db::{Canceller, Db, QueryResult};
 use crate::edit::{self, GridEdit, ModalAction};
+use crate::history::{self, Action as HistoryAction, History};
 use crate::templates::Templates;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -219,6 +220,7 @@ struct Done {
     key: ConnKey,
     new_conn: Option<Arc<Db>>,
     outcome: Result<Outcome>,
+    elapsed_ms: u64,
 }
 
 pub struct Busy {
@@ -248,6 +250,8 @@ pub struct App {
     pub col_offset: usize,
     pub edit: GridEdit,
     pub dashboard: Dashboard,
+    pub history: History,
+    pending_history: Option<history::Pending>,
     pub status: String,
     pub quit: bool,
 }
@@ -277,7 +281,7 @@ impl App {
         let status = if config.servers.is_empty() {
             format!("Aucun serveur. Édite {}", crate::config::path().display())
         } else {
-            "→ : déplier · Tab : changer de zone · F5 : exécuter · d : tableau de bord · q : quitter".into()
+            "→ : déplier · Tab : zone · F5 : exécuter · F3 : historique · d : tableau de bord · q : quitter".into()
         };
 
         let (tx, rx) = channel();
@@ -300,6 +304,8 @@ impl App {
             col_offset: 0,
             edit: GridEdit::default(),
             dashboard: Dashboard::new(),
+            history: History::load(),
+            pending_history: None,
             status,
             quit: false,
         })
@@ -331,9 +337,15 @@ impl App {
         if let Some(db) = done.new_conn {
             self.conns.insert(done.key.clone(), db);
         }
+        let pending = self.pending_history.take();
         match done.outcome {
             Err(e) => {
-                self.status = format!("Erreur : {e:#}");
+                let msg = format!("{e:#}");
+                let warn = pending.and_then(|p| self.history.record(p.finish_err(msg.clone(), done.elapsed_ms)).err());
+                self.status = match warn {
+                    Some(w) => format!("Erreur : {msg} (historique non sauvegardé : {w:#})"),
+                    None => format!("Erreur : {msg}"),
+                };
                 // Évite de relancer en boucle une requête de tableau de bord qui échoue.
                 self.dashboard.last_refresh = Some(Instant::now());
             }
@@ -343,7 +355,11 @@ impl App {
                 self.status = status;
             }
             Ok(Outcome::Rows { res, status }) => {
-                self.status = status;
+                let warn = pending.and_then(|p| self.history.record(p.finish_ok(&res, done.elapsed_ms)).err());
+                self.status = match warn {
+                    Some(w) => format!("{status} (historique non sauvegardé : {w:#})"),
+                    None => status,
+                };
                 self.edit.clear_source();
                 self.set_result(res);
             }
@@ -427,6 +443,7 @@ impl App {
         let templates = self.templates.clone();
         let tx = self.tx.clone();
         self.rt.spawn(async move {
+            let connect_start = Instant::now();
             let (conn, new_conn) = match existing {
                 Some(c) => (c, None),
                 None => match Db::connect(&server, &key.1).await {
@@ -435,13 +452,16 @@ impl App {
                         (c.clone(), Some(c))
                     }
                     Err(e) => {
-                        let _ = tx.send(Done { key, new_conn: None, outcome: Err(e) });
+                        let elapsed_ms = connect_start.elapsed().as_millis() as u64;
+                        let _ = tx.send(Done { key, new_conn: None, outcome: Err(e), elapsed_ms });
                         return;
                     }
                 },
             };
+            let start = Instant::now();
             let outcome = job(conn, templates).await;
-            let _ = tx.send(Done { key, new_conn, outcome });
+            let elapsed_ms = start.elapsed().as_millis() as u64;
+            let _ = tx.send(Done { key, new_conn, outcome, elapsed_ms });
         });
     }
 
@@ -463,6 +483,19 @@ impl App {
     pub fn on_key(&mut self, key: KeyEvent) {
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             self.quit = true;
+            return;
+        }
+        if key.code == KeyCode::F(3) {
+            self.history.toggle();
+            return;
+        }
+        if self.history.open {
+            if let HistoryAction::Load(sql) = self.history.on_key(key) {
+                self.editor = TextArea::from(sql.split('\n').map(str::to_string).collect::<Vec<_>>());
+                self.view = View::Query;
+                self.focus = Focus::Editor;
+                self.status = "Requête chargée depuis l'historique.".into();
+            }
             return;
         }
         if key.code == KeyCode::Esc && self.busy.is_some() {
@@ -708,7 +741,7 @@ impl App {
                     });
                 } else {
                     self.current = Some((srv, db));
-                    self.execute_editor();
+                    self.run_editor(false);
                 }
             }
             Err(e) => self.status = format!("Erreur : {e:#}"),
@@ -797,6 +830,10 @@ impl App {
     // ---------- Éditeur ----------
 
     fn execute_editor(&mut self) {
+        self.run_editor(true);
+    }
+
+    fn run_editor(&mut self, record_history: bool) {
         let sql = self.editor.lines().join("\n");
         if sql.trim().is_empty() {
             return;
@@ -808,6 +845,13 @@ impl App {
         if self.busy.is_some() {
             self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
             return;
+        }
+        if record_history {
+            self.pending_history = Some(history::Pending::start(
+                sql.clone(),
+                self.server_name(srv).to_string(),
+                db.clone(),
+            ));
         }
         self.view = View::Query;
         self.spawn(srv, &db, "Exécution", move |conn, _| async move {

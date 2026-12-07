@@ -53,6 +53,7 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `d` | Ouvrir / fermer le tableau de bord |
 | `1` à `5` | Onglet du tableau de bord (activité, verrous, tx préparées, configuration, réplication) |
 | `F5` | Exécuter la requête |
+| `F3` | Ouvrir / fermer l'historique des requêtes (`/` filtrer, `Entrée` recharger, `Échap` fermer) |
 | `Échap` | Annuler la requête en cours, sinon quitter l'éditeur |
 | `q` / `Ctrl+C` | Quitter |
 
@@ -67,6 +68,25 @@ Comme dans la grille de données de pgAdmin4, les cellules d'une table peuvent �
 - `D` (majuscule) demande confirmation (`o` / `n`) puis exécute un `DELETE` paramétré en tâche de fond.
 - Aucune valeur n'est concaténée dans le SQL : tous les paramètres sont transmis en mode paramétré et les identifiants sont quotés (`quote_ident` / `qtIdent`).
 
+## Historique des requêtes
+
+Chaque requête exécutée depuis l'éditeur avec `F5` est enregistrée avec son texte SQL,
+le serveur, la base, la date/heure (UTC), la durée d'exécution et le nombre de lignes
+(ou le message d'erreur). Les requêtes internes (aperçu de table, propriétés, colonnes,
+navigation dans l'arbre, tableau de bord) ne sont pas enregistrées.
+
+- **Persistance** : fichier JSON Lines (`history.jsonl`) dans le dossier de données utilisateur
+  (`$XDG_DATA_HOME/pgadmin4-tui/history.jsonl`, soit `~/.local/share/pgadmin4-tui/history.jsonl`
+  par défaut sous Linux), limité aux 1 000 dernières entrées.
+- **Panneau (`F3`)** : accessible depuis n'importe quelle zone ; affiche les entrées de la plus
+  récente à la plus ancienne (colonnes : date, serveur/base, durée, statut, début de la requête)
+  avec un aperçu complet de la requête sélectionnée.
+- **Touches dans le panneau** :
+  - `↑` / `↓` (ou `k` / `j`), `PageUp` / `PageDown`, `Home` / `End` : naviguer
+  - `/` : filtrer par texte (SQL, serveur, base ou erreur) ; `Entrée` valide le filtre, `Échap` l'annule
+  - `Entrée` : recharger la requête dans l'éditeur
+  - `Échap` ou `F3` : fermer le panneau
+
 ## Structure
 
 | Fichier | Rôle |
@@ -76,6 +96,7 @@ Comme dans la grille de données de pgAdmin4, les cellules d'une table peuvent �
 | `src/ui.rs` | Affichage |
 | `src/dashboard.rs` | Tableau de bord (templates pgAdmin) |
 | `src/edit.rs` | Curseur de cellule, édition et suppression dans la grille |
+| `src/history.rs` | Historique des requêtes (persistance JSONL et panneau `F3`) |
 | `src/db.rs` | Connexion et requêtes (`tokio-postgres`) |
 | `src/config.rs` | Liste des serveurs |
 | `src/tls.rs` | Connexion chiffrée (rustls) |
