@@ -6,6 +6,7 @@ edition = "2024"
 [dependencies]
 anyhow = "1.0.105"
 dirs = "7.0.0"
+jiff = "0.2"
 minijinja = "3.1.0"
 ratatui = "0.30.2"
 ratatui-textarea = "0.9.5"

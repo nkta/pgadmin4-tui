@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result};
+use jiff::Timestamp;
+use jiff::tz::{Offset, TimeZone};
 use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
@@ -362,9 +364,76 @@ pub fn format_unix_utc(unix_secs: u64) -> String {
     format!("{y:04}-{m:02}-{d:02}T{hour:02}:{min:02}:{sec:02}Z")
 }
 
-/// Met en forme la date ISO 8601 pour l'affichage tabulaire (`AAAA-MM-JJ HH:MM:SS`).
-pub fn format_date_display(ts: &str) -> String {
-    ts.strip_suffix('Z').unwrap_or(ts).replace('T', " ")
+/// Convertit un horodatage ISO 8601 UTC dans le fuseau donné (`AAAA-MM-JJ HH:MM:SS`).
+/// Retombe sur la chaîne nettoyée si l'horodatage n'est pas parsable.
+pub fn format_date_in_tz(ts: &str, tz: &TimeZone) -> String {
+    match ts.parse::<Timestamp>() {
+        Ok(instant) => {
+            let dt = instant.to_zoned(tz.clone()).datetime();
+            format!(
+                "{:04}-{:02}-{:02} {:02}:{:02}:{:02}",
+                dt.year(),
+                dt.month(),
+                dt.day(),
+                dt.hour(),
+                dt.minute(),
+                dt.second(),
+            )
+        }
+        Err(_) => ts.strip_suffix('Z').unwrap_or(ts).replace('T', " "),
+    }
+}
+
+/// Convertit un horodatage ISO 8601 UTC pour l'aperçu détaillé (`AAAA-MM-JJ HH:MM:SS <fuseau>`).
+pub fn format_date_detail_in_tz(ts: &str, tz: &TimeZone) -> String {
+    match ts.parse::<Timestamp>() {
+        Ok(instant) => {
+            let dt = instant.to_zoned(tz.clone()).datetime();
+            let tz_label = format_tz_label(tz, instant);
+            format!(
+                "{:04}-{:02}-{:02} {:02}:{:02}:{:02} {tz_label}",
+                dt.year(),
+                dt.month(),
+                dt.day(),
+                dt.hour(),
+                dt.minute(),
+                dt.second(),
+            )
+        }
+        Err(_) => ts.strip_suffix('Z').unwrap_or(ts).replace('T', " "),
+    }
+}
+
+/// Construit l'en-tête de la colonne date pour un fuseau et un instant donnés
+/// (ex. « Date (CET) » ou « Date (+01:00) »).
+pub fn date_column_header(tz: &TimeZone, at: Timestamp) -> String {
+    format!("Date ({})", format_tz_label(tz, at))
+}
+
+/// Libellé court du fuseau à un instant donné : abréviation alphabétique (ex. `CET`, `CEST`, `UTC`)
+/// si disponible, sinon décalage ISO (`+01:00`, `-05:00`, `+05:30`).
+pub fn format_tz_label(tz: &TimeZone, at: Timestamp) -> String {
+    let info = tz.to_offset_info(at);
+    let abbr = info.abbreviation();
+    if !abbr.is_empty() && abbr.chars().all(|c| c.is_ascii_alphabetic()) {
+        abbr.to_string()
+    } else {
+        format_offset(info.offset())
+    }
+}
+
+fn format_offset(offset: Offset) -> String {
+    let total_secs = offset.seconds();
+    let sign = if total_secs < 0 { '-' } else { '+' };
+    let abs = total_secs.unsigned_abs();
+    let hours = abs / 3600;
+    let mins = (abs % 3600) / 60;
+    let secs = abs % 60;
+    if secs == 0 {
+        format!("{sign}{hours:02}:{mins:02}")
+    } else {
+        format!("{sign}{hours:02}:{mins:02}:{secs:02}")
+    }
 }
 
 /// Met en forme une durée en millisecondes (`12 ms`, `1.45 s`, `2m 05s`).
@@ -455,6 +524,12 @@ fn write_all_jsonl(path: &Path, entries: &[Entry]) -> Result<()> {
 
 /// Dessine le panneau d'historique en surimpression centrée dans `area`.
 pub fn draw(f: &mut Frame, history: &mut History, area: Rect) {
+    let tz = TimeZone::system();
+    let now = Timestamp::now();
+    draw_with_tz(f, history, area, &tz, now);
+}
+
+fn draw_with_tz(f: &mut Frame, history: &mut History, area: Rect, tz: &TimeZone, now: Timestamp) {
     let popup = centered_rect(area, 92, 84);
     f.render_widget(Clear, popup);
 
@@ -527,16 +602,25 @@ pub fn draw(f: &mut Frame, history: &mut History, area: Rect) {
             table_area,
         );
     } else {
-        draw_table(f, history, &indices, table_area);
+        draw_table(f, history, &indices, tz, now, table_area);
     }
 
     if show_detail {
-        draw_detail(f, history.selected_entry(), chunks[part]);
+        draw_detail(f, history.selected_entry(), tz, chunks[part]);
     }
 }
 
-fn draw_table(f: &mut Frame, history: &mut History, indices: &[usize], area: Rect) {
-    let header = Row::new(["Date (UTC)", "Serveur/Base", "Durée", "Statut", "Requête"])
+fn draw_table(
+    f: &mut Frame,
+    history: &mut History,
+    indices: &[usize],
+    tz: &TimeZone,
+    now: Timestamp,
+    area: Rect,
+) {
+    let date_header = date_column_header(tz, now);
+    let date_w = 19u16.max(date_header.chars().count() as u16);
+    let header = Row::new([date_header.as_str(), "Serveur/Base", "Durée", "Statut", "Requête"])
         .style(Style::default().add_modifier(Modifier::BOLD).fg(Color::Yellow));
 
     let target_w = indices
@@ -552,7 +636,7 @@ fn draw_table(f: &mut Frame, history: &mut History, indices: &[usize], area: Rec
 
     let rows = indices.iter().map(|&idx| {
         let e = &history.entries[idx];
-        let date = format_date_display(&e.timestamp);
+        let date = format_date_in_tz(&e.timestamp, tz);
         let target = format!("{}/{}", e.server, e.database);
         let dur = format_duration(e.duration_ms);
         let status = if e.error.is_some() {
@@ -571,7 +655,7 @@ fn draw_table(f: &mut Frame, history: &mut History, indices: &[usize], area: Rec
     });
 
     let widths = [
-        Constraint::Length(19),
+        Constraint::Length(date_w),
         Constraint::Length(target_w),
         Constraint::Length(8),
         Constraint::Length(12),
@@ -585,10 +669,14 @@ fn draw_table(f: &mut Frame, history: &mut History, indices: &[usize], area: Rec
     f.render_stateful_widget(table, area, &mut history.table_state);
 }
 
-fn draw_detail(f: &mut Frame, entry: Option<&Entry>, area: Rect) {
+fn draw_detail(f: &mut Frame, entry: Option<&Entry>, tz: &TimeZone, area: Rect) {
+    let title = match entry {
+        Some(e) => format!(" Aperçu · {} ", format_date_detail_in_tz(&e.timestamp, tz)),
+        None => " Aperçu de la requête sélectionnée ".into(),
+    };
     let block = Block::bordered()
         .border_style(Style::default().fg(Color::DarkGray))
-        .title(" Aperçu de la requête sélectionnée ");
+        .title(title);
     let Some(e) = entry else {
         f.render_widget(block, area);
         return;
@@ -650,8 +738,60 @@ mod tests {
         assert_eq!(format_unix_utc(1_709_210_096), "2024-02-29T12:34:56Z");
         // Année bissextile séculaire : 29 février 2000 00:00:00 UTC
         assert_eq!(format_unix_utc(951_782_400), "2000-02-29T00:00:00Z");
-        // Affichage lisible
-        assert_eq!(format_date_display("2024-02-29T12:34:56Z"), "2024-02-29 12:34:56");
+        // Affichage lisible en UTC
+        assert_eq!(
+            format_date_in_tz("2024-02-29T12:34:56Z", &TimeZone::UTC),
+            "2024-02-29 12:34:56"
+        );
+    }
+
+    #[test]
+    fn converts_utc_to_fixed_offsets_and_handles_invalid() {
+        let plus_1 = TimeZone::fixed(Offset::constant(1));
+        let plus_2 = TimeZone::fixed(Offset::constant(2));
+        let minus_5 = TimeZone::fixed(Offset::constant(-5));
+        let plus_5_30 = TimeZone::fixed(Offset::from_seconds(5 * 3600 + 30 * 60).unwrap());
+
+        assert_eq!(format_date_in_tz("2026-12-07T21:00:00Z", &plus_1), "2026-12-07 22:00:00");
+        // Passage au nouvel an
+        assert_eq!(format_date_in_tz("2026-12-31T23:30:00Z", &plus_2), "2027-01-01 01:30:00");
+        // Retour au jour précédent (année non bissextile)
+        assert_eq!(format_date_in_tz("2026-03-01T02:15:00Z", &minus_5), "2026-02-28 21:15:00");
+        // Fuseau avec demi-heure (Inde +05:30)
+        assert_eq!(format_date_in_tz("2026-06-10T10:15:00Z", &plus_5_30), "2026-06-10 15:45:00");
+
+        // En-têtes et aperçus avec décalage fixe
+        let instant: Timestamp = "2026-12-07T21:00:00Z".parse().unwrap();
+        assert_eq!(date_column_header(&plus_1, instant), "Date (+01:00)");
+        assert_eq!(date_column_header(&minus_5, instant), "Date (-05:00)");
+        assert_eq!(date_column_header(&plus_5_30, instant), "Date (+05:30)");
+        assert_eq!(date_column_header(&TimeZone::UTC, instant), "Date (UTC)");
+        assert_eq!(
+            format_date_detail_in_tz("2026-12-07T21:00:00Z", &plus_1),
+            "2026-12-07 22:00:00 +01:00"
+        );
+
+        // Horodatage invalide : fallback sans panique
+        assert_eq!(format_date_in_tz("date-invalide", &plus_1), "date-invalide");
+        assert_eq!(format_date_in_tz("2026-99-99T00:00:00Z", &plus_1), "2026-99-99 00:00:00");
+        assert_eq!(format_date_detail_in_tz("date-invalide", &plus_1), "date-invalide");
+    }
+
+    #[test]
+    fn converts_utc_with_paris_dst_winter_and_summer() {
+        let paris = TimeZone::get("Europe/Paris").expect("fuseau Europe/Paris disponible");
+
+        // Heure d'hiver (CET, UTC+1)
+        let winter: Timestamp = "2026-01-15T12:00:00Z".parse().unwrap();
+        assert_eq!(format_date_in_tz("2026-01-15T12:00:00Z", &paris), "2026-01-15 13:00:00");
+        assert_eq!(format_date_detail_in_tz("2026-01-15T12:00:00Z", &paris), "2026-01-15 13:00:00 CET");
+        assert_eq!(date_column_header(&paris, winter), "Date (CET)");
+
+        // Heure d'été (CEST, UTC+2)
+        let summer: Timestamp = "2026-07-15T12:00:00Z".parse().unwrap();
+        assert_eq!(format_date_in_tz("2026-07-15T12:00:00Z", &paris), "2026-07-15 14:00:00");
+        assert_eq!(format_date_detail_in_tz("2026-07-15T12:00:00Z", &paris), "2026-07-15 14:00:00 CEST");
+        assert_eq!(date_column_header(&paris, summer), "Date (CEST)");
     }
 
     #[test]
@@ -830,7 +970,7 @@ mod tests {
             .map(|c| c.symbol())
             .collect();
         assert!(screen.contains("Historique des requêtes"));
-        assert!(screen.contains("Date (UTC)"));
+        assert!(screen.contains("Date ("));
         assert!(screen.contains("Serveur/Base"));
         assert!(screen.contains("Durée"));
         assert!(screen.contains("Statut"));
@@ -838,6 +978,81 @@ mod tests {
         assert!(screen.contains("Erreur"));
         assert!(screen.contains("5 ligne(s)"));
         assert!(screen.contains("SELECT * FROM boom;"));
+
+        let _ = fs::remove_dir_all(p.parent().unwrap());
+    }
+
+    #[test]
+    fn renders_local_time_in_table_and_preview_while_storing_utc() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let p = temp_history_path("render-tz");
+        let _ = fs::remove_dir_all(p.parent().unwrap());
+
+        let mut h = History::load_from(p.clone());
+        let winter_entry = Entry {
+            sql: "SELECT 1;".into(),
+            server: "local".into(),
+            database: "demo".into(),
+            timestamp: "2026-12-07T21:00:00Z".into(),
+            duration_ms: 10,
+            rows: Some(1),
+            error: None,
+        };
+        let summer_entry = Entry {
+            sql: "SELECT 2;".into(),
+            server: "local".into(),
+            database: "demo".into(),
+            timestamp: "2026-07-15T12:00:00Z".into(),
+            duration_ms: 15,
+            rows: Some(1),
+            error: None,
+        };
+        h.record(winter_entry).unwrap();
+        h.record(summer_entry).unwrap();
+
+        // Le stockage JSONL reste en UTC inchangé.
+        let disk = fs::read_to_string(&p).unwrap();
+        assert!(disk.contains("\"timestamp\":\"2026-12-07T21:00:00Z\""));
+        assert!(disk.contains("\"timestamp\":\"2026-07-15T12:00:00Z\""));
+
+        // Affichage en Europe/Paris à une date d'hiver (en-tête CET).
+        let paris = TimeZone::get("Europe/Paris").expect("fuseau Europe/Paris disponible");
+        let now_winter: Timestamp = "2026-12-07T22:00:00Z".parse().unwrap();
+        h.toggle(); // sélectionne la plus récente ajoutée (summer_entry)
+
+        let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
+        terminal
+            .draw(|f| draw_with_tz(f, &mut h, f.area(), &paris, now_winter))
+            .unwrap();
+        let screen: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(screen.contains("Date (CET)"));
+        assert!(screen.contains("2026-12-07 22:00:00"));
+        assert!(screen.contains("2026-07-15 14:00:00"));
+        assert!(screen.contains("Aperçu · 2026-07-15 14:00:00 CEST"));
+        assert!(!screen.contains("2026-12-07 21:00:00"));
+        assert!(!screen.contains("Date (UTC)"));
+
+        // En descendant sur la requête d'hiver, l'aperçu passe en CET.
+        h.on_key(key(KeyCode::Down));
+        terminal
+            .draw(|f| draw_with_tz(f, &mut h, f.area(), &paris, now_winter))
+            .unwrap();
+        let screen_winter: String = terminal
+            .backend()
+            .buffer()
+            .content()
+            .iter()
+            .map(|c| c.symbol())
+            .collect();
+        assert!(screen_winter.contains("Aperçu · 2026-12-07 22:00:00 CET"));
 
         let _ = fs::remove_dir_all(p.parent().unwrap());
     }
