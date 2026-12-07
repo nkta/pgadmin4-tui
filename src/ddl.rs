@@ -123,6 +123,47 @@ pub struct TriggerDef {
     pub comment: Option<String>,
 }
 
+/// Politique de sécurité au niveau des lignes (`CREATE POLICY`, PG 9.5+).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PolicyDef {
+    pub name: String,
+    pub permissive: bool,
+    pub command: String,
+    pub roles: Vec<String>,
+    pub using_expr: Option<String>,
+    pub with_check_expr: Option<String>,
+    pub comment: Option<String>,
+}
+
+/// État d'activation d'une règle (`pg_rewrite.ev_enabled`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RuleState {
+    Origin,
+    Disabled,
+    Replica,
+    Always,
+}
+
+/// Règle de réécriture (`CREATE RULE`), hors règle système `_RETURN`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuleDef {
+    pub name: String,
+    pub definition: String,
+    pub state: RuleState,
+    pub comment: Option<String>,
+}
+
+/// Objet de statistiques étendues (`CREATE STATISTICS`, PG 10+).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatisticDef {
+    pub schema: String,
+    pub name: String,
+    pub owner: String,
+    pub definition: String,
+    pub stat_target: Option<i32>,
+    pub comment: Option<String>,
+}
+
 /// Partition enfant d'une table partitionnée.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PartitionDef {
@@ -147,6 +188,9 @@ pub struct TableDdl {
     pub grants: Vec<GrantRow>,
     pub indexes: Vec<IndexDef>,
     pub triggers: Vec<TriggerDef>,
+    pub policies: Vec<PolicyDef>,
+    pub rules: Vec<RuleDef>,
+    pub statistics: Vec<StatisticDef>,
     pub partitions: Vec<PartitionDef>,
     pub version_num: u32,
 }
@@ -174,6 +218,23 @@ pub async fn fetch_table_ddl(db: &Db, tpl: &Templates, oid: u32) -> Result<Strin
     let sql = tpl.render("ddl", "triggers.sql", db.version_num, ctx.clone())?;
     let triggers = parse_triggers(&db.run(&sql).await?);
 
+    let policies = if db.version_num >= 90500 {
+        let sql = tpl.render("ddl", "policies.sql", db.version_num, ctx.clone())?;
+        parse_policies(&db.run(&sql).await?)
+    } else {
+        Vec::new()
+    };
+
+    let sql = tpl.render("ddl", "rules.sql", db.version_num, ctx.clone())?;
+    let rules = parse_rules(&db.run(&sql).await?);
+
+    let statistics = if db.version_num >= 100000 {
+        let sql = tpl.render("ddl", "statistics.sql", db.version_num, ctx.clone())?;
+        parse_statistics(&db.run(&sql).await?)
+    } else {
+        Vec::new()
+    };
+
     let partitions = if meta.is_partitioned && db.version_num >= 100000 {
         let sql = tpl.render("ddl", "partitions.sql", db.version_num, ctx)?;
         parse_partitions(&db.run(&sql).await?)
@@ -188,6 +249,9 @@ pub async fn fetch_table_ddl(db: &Db, tpl: &Templates, oid: u32) -> Result<Strin
         grants,
         indexes,
         triggers,
+        policies,
+        rules,
+        statistics,
         partitions,
         version_num: db.version_num,
     };
@@ -353,6 +417,64 @@ pub fn parse_triggers(res: &QueryResult) -> Vec<TriggerDef> {
                 definition: cell(row, 1)?.to_string(),
                 state,
                 comment: cell_raw(row, 3).map(str::to_string),
+            })
+        })
+        .collect()
+}
+
+pub fn parse_policies(res: &QueryResult) -> Vec<PolicyDef> {
+    res.rows
+        .iter()
+        .filter_map(|row| {
+            Some(PolicyDef {
+                name: cell(row, 0)?.to_string(),
+                permissive: cell_bool(row, 1),
+                command: cell(row, 2)?.to_string(),
+                roles: parse_json_strings(cell_raw(row, 3)),
+                using_expr: cell(row, 4).map(str::to_string),
+                with_check_expr: cell(row, 5).map(str::to_string),
+                comment: cell_raw(row, 6).map(str::to_string),
+            })
+        })
+        .collect()
+}
+
+pub fn parse_rules(res: &QueryResult) -> Vec<RuleDef> {
+    res.rows
+        .iter()
+        .filter_map(|row| {
+            let name = cell(row, 0)?.to_string();
+            if name == "_RETURN" {
+                return None;
+            }
+            let state = match cell(row, 2) {
+                Some("D") => RuleState::Disabled,
+                Some("R") => RuleState::Replica,
+                Some("A") => RuleState::Always,
+                _ => RuleState::Origin,
+            };
+            Some(RuleDef {
+                name,
+                definition: cell(row, 1)?.to_string(),
+                state,
+                comment: cell_raw(row, 3).map(str::to_string),
+            })
+        })
+        .collect()
+}
+
+pub fn parse_statistics(res: &QueryResult) -> Vec<StatisticDef> {
+    res.rows
+        .iter()
+        .filter_map(|row| {
+            let stat_target = cell_i64(row, 4).and_then(|v| i32::try_from(v).ok());
+            Some(StatisticDef {
+                schema: cell(row, 0)?.to_string(),
+                name: cell(row, 1)?.to_string(),
+                owner: cell(row, 2)?.to_string(),
+                definition: cell(row, 3)?.to_string(),
+                stat_target,
+                comment: cell_raw(row, 5).map(str::to_string),
             })
         })
         .collect()
@@ -637,15 +759,7 @@ pub fn render_table_ddl(ddl: &TableDdl) -> String {
     // 2. Propriétaire
     blocks.push(format!("ALTER TABLE {fq}\n    OWNER TO {};", quote_ident(&m.owner)));
 
-    // 3. Sécurité au niveau des lignes (RLS)
-    if m.rls_enabled {
-        blocks.push(format!("ALTER TABLE {fq}\n    ENABLE ROW LEVEL SECURITY;"));
-    }
-    if m.rls_forced {
-        blocks.push(format!("ALTER TABLE {fq}\n    FORCE ROW LEVEL SECURITY;"));
-    }
-
-    // 4. Commentaires (table, colonnes, contraintes)
+    // 3. Commentaires (table, colonnes, contraintes)
     if let Some(desc) = &m.description {
         blocks.push(format!("COMMENT ON TABLE {fq}\n    IS {};", quote_literal(desc)));
     }
@@ -718,7 +832,100 @@ pub fn render_table_ddl(ddl: &TableDdl) -> String {
         blocks.push(s);
     }
 
-    // 8. Partitions (et sous-partitions)
+    // 7. Sécurité au niveau des lignes (RLS) et politiques (PG 9.5+)
+    if m.rls_enabled {
+        blocks.push(format!("ALTER TABLE {fq}\n    ENABLE ROW LEVEL SECURITY;"));
+    }
+    if m.rls_forced {
+        blocks.push(format!("ALTER TABLE {fq}\n    FORCE ROW LEVEL SECURITY;"));
+    }
+    for pol in &ddl.policies {
+        let mut s = format!("CREATE POLICY {}\n    ON {fq}", quote_ident(&pol.name));
+        if ddl.version_num >= 100000 {
+            let mode = if pol.permissive { "PERMISSIVE" } else { "RESTRICTIVE" };
+            s.push_str(&format!("\n    AS {mode}"));
+        }
+        s.push_str(&format!("\n    FOR {}", pol.command));
+        let roles = if pol.roles.is_empty() {
+            "PUBLIC".to_string()
+        } else {
+            pol.roles.iter().map(|r| quote_ident(r)).collect::<Vec<_>>().join(", ")
+        };
+        s.push_str(&format!("\n    TO {roles}"));
+        if let Some(using) = &pol.using_expr {
+            s.push_str(&format!("\n    USING ({using})"));
+        }
+        if let Some(check) = &pol.with_check_expr {
+            s.push_str(&format!("\n    WITH CHECK ({check})"));
+        }
+        s.push(';');
+        if let Some(desc) = &pol.comment {
+            s.push_str(&format!(
+                "\n\nCOMMENT ON POLICY {} ON {fq}\n    IS {};",
+                quote_ident(&pol.name),
+                quote_literal(desc)
+            ));
+        }
+        blocks.push(s);
+    }
+
+    // 8. Règles de réécriture (hors _RETURN)
+    for rule in &ddl.rules {
+        let mut s = ensure_semicolon(&rule.definition);
+        match rule.state {
+            RuleState::Origin => {}
+            RuleState::Disabled => {
+                s.push_str(&format!(
+                    "\n\nALTER TABLE {fq}\n    DISABLE RULE {};",
+                    quote_ident(&rule.name)
+                ));
+            }
+            RuleState::Replica => {
+                s.push_str(&format!(
+                    "\n\nALTER TABLE {fq}\n    ENABLE REPLICA RULE {};",
+                    quote_ident(&rule.name)
+                ));
+            }
+            RuleState::Always => {
+                s.push_str(&format!(
+                    "\n\nALTER TABLE {fq}\n    ENABLE ALWAYS RULE {};",
+                    quote_ident(&rule.name)
+                ));
+            }
+        }
+        if let Some(desc) = &rule.comment {
+            s.push_str(&format!(
+                "\n\nCOMMENT ON RULE {} ON {fq}\n    IS {};",
+                quote_ident(&rule.name),
+                quote_literal(desc)
+            ));
+        }
+        blocks.push(s);
+    }
+
+    // 9. Statistiques étendues (PG 10+)
+    for stat in &ddl.statistics {
+        let stat_fq = fq_ident(&stat.schema, &stat.name);
+        let mut s = ensure_semicolon(&stat.definition);
+        s.push_str(&format!(
+            "\n\nALTER STATISTICS {stat_fq}\n    OWNER TO {};",
+            quote_ident(&stat.owner)
+        ));
+        if let Some(target) = stat.stat_target {
+            s.push_str(&format!(
+                "\n\nALTER STATISTICS {stat_fq}\n    SET STATISTICS {target};"
+            ));
+        }
+        if let Some(desc) = &stat.comment {
+            s.push_str(&format!(
+                "\n\nCOMMENT ON STATISTICS {stat_fq}\n    IS {};",
+                quote_literal(desc)
+            ));
+        }
+        blocks.push(s);
+    }
+
+    // 10. Partitions (et sous-partitions)
     for part in &ddl.partitions {
         let p_fq = fq_ident(&part.schema, &part.name);
         let parent_fq = fq_ident(&part.parent_schema, &part.parent_name);
@@ -919,6 +1126,9 @@ mod tests {
                 state: TriggerState::Disabled,
                 comment: None,
             }],
+            policies: Vec::new(),
+            rules: Vec::new(),
+            statistics: Vec::new(),
             partitions: Vec::new(),
             version_num: 170000,
         };
@@ -960,6 +1170,9 @@ mod tests {
             grants: Vec::new(),
             indexes: Vec::new(),
             triggers: Vec::new(),
+            policies: Vec::new(),
+            rules: Vec::new(),
+            statistics: Vec::new(),
             partitions: vec![PartitionDef {
                 schema: "ddl_test".into(),
                 name: "user_2025".into(),
@@ -1077,19 +1290,370 @@ mod tests {
     }
 
     #[test]
+    fn render_rls_policies_rules_and_statistics_after_triggers() {
+        let mut meta = base_meta("ddl_test2", "dossiers");
+        meta.rls_enabled = true;
+        meta.rls_forced = true;
+
+        let ddl = TableDdl {
+            meta,
+            columns: vec![base_col("id", "bigint"), base_col("proprietaire", "text")],
+            constraints: Vec::new(),
+            grants: Vec::new(),
+            indexes: vec![IndexDef {
+                name: "idx_dossiers_prop".into(),
+                definition: "CREATE INDEX idx_dossiers_prop ON ddl_test2.dossiers USING btree (proprietaire)".into(),
+                comment: None,
+            }],
+            triggers: vec![TriggerDef {
+                name: "trg_maj".into(),
+                definition: "CREATE TRIGGER trg_maj BEFORE UPDATE ON ddl_test2.dossiers FOR EACH ROW EXECUTE FUNCTION ddl_test2.fn_maj()".into(),
+                state: TriggerState::Origin,
+                comment: None,
+            }],
+            policies: vec![
+                PolicyDef {
+                    name: "p_lecture".into(),
+                    permissive: true,
+                    command: "SELECT".into(),
+                    roles: Vec::new(),
+                    using_expr: Some("true".into()),
+                    with_check_expr: None,
+                    comment: None,
+                },
+                PolicyDef {
+                    name: "p_strict".into(),
+                    permissive: false,
+                    command: "ALL".into(),
+                    roles: vec!["postgres".into(), "Role Spec".into()],
+                    using_expr: Some("(proprietaire = CURRENT_USER)".into()),
+                    with_check_expr: Some("(id > 0)".into()),
+                    comment: Some("Politique restrictive d'accès".into()),
+                },
+            ],
+            rules: vec![RuleDef {
+                name: "r_bloque_del".into(),
+                definition: "CREATE RULE r_bloque_del AS\n    ON DELETE TO ddl_test2.dossiers DO INSTEAD NOTHING;".into(),
+                state: RuleState::Disabled,
+                comment: Some("Empêche la suppression".into()),
+            }],
+            statistics: vec![StatisticDef {
+                schema: "ddl_test2".into(),
+                name: "st_id_prop".into(),
+                owner: "postgres".into(),
+                definition: "CREATE STATISTICS ddl_test2.st_id_prop (dependencies, ndistinct) ON id, proprietaire FROM ddl_test2.dossiers".into(),
+                stat_target: Some(250),
+                comment: Some("Corrélation id / propriétaire".into()),
+            }],
+            partitions: Vec::new(),
+            version_num: 170000,
+        };
+
+        let sql = render_table_ddl(&ddl);
+
+        let pos_idx = sql.find("CREATE INDEX idx_dossiers_prop").unwrap();
+        let pos_trg = sql.find("CREATE TRIGGER trg_maj").unwrap();
+        let pos_enable_rls = sql.find("ALTER TABLE ddl_test2.dossiers\n    ENABLE ROW LEVEL SECURITY;").unwrap();
+        let pos_force_rls = sql.find("ALTER TABLE ddl_test2.dossiers\n    FORCE ROW LEVEL SECURITY;").unwrap();
+        let pos_pol1 = sql.find("CREATE POLICY p_lecture").unwrap();
+        let pos_pol2 = sql.find("CREATE POLICY p_strict").unwrap();
+        let pos_rule = sql.find("CREATE RULE r_bloque_del").unwrap();
+        let pos_stat = sql.find("CREATE STATISTICS ddl_test2.st_id_prop").unwrap();
+
+        assert!(pos_idx < pos_trg);
+        assert!(pos_trg < pos_enable_rls);
+        assert!(pos_enable_rls < pos_force_rls);
+        assert!(pos_force_rls < pos_pol1);
+        assert!(pos_pol1 < pos_pol2);
+        assert!(pos_pol2 < pos_rule);
+        assert!(pos_rule < pos_stat);
+
+        assert!(sql.contains(
+            "CREATE POLICY p_lecture\n    ON ddl_test2.dossiers\n    AS PERMISSIVE\n    FOR SELECT\n    TO PUBLIC\n    USING (true);"
+        ));
+        assert!(sql.contains(
+            "CREATE POLICY p_strict\n    ON ddl_test2.dossiers\n    AS RESTRICTIVE\n    FOR ALL\n    TO postgres, \"Role Spec\"\n    USING ((proprietaire = CURRENT_USER))\n    WITH CHECK ((id > 0));"
+        ));
+        assert!(sql.contains(
+            "COMMENT ON POLICY p_strict ON ddl_test2.dossiers\n    IS 'Politique restrictive d''accès';"
+        ));
+        assert!(sql.contains(
+            "ALTER TABLE ddl_test2.dossiers\n    DISABLE RULE r_bloque_del;"
+        ));
+        assert!(sql.contains(
+            "COMMENT ON RULE r_bloque_del ON ddl_test2.dossiers\n    IS 'Empêche la suppression';"
+        ));
+        assert!(sql.contains(
+            "CREATE STATISTICS ddl_test2.st_id_prop (dependencies, ndistinct) ON id, proprietaire FROM ddl_test2.dossiers;"
+        ));
+        assert!(sql.contains(
+            "ALTER STATISTICS ddl_test2.st_id_prop\n    OWNER TO postgres;"
+        ));
+        assert!(sql.contains(
+            "ALTER STATISTICS ddl_test2.st_id_prop\n    SET STATISTICS 250;"
+        ));
+        assert!(sql.contains(
+            "COMMENT ON STATISTICS ddl_test2.st_id_prop\n    IS 'Corrélation id / propriétaire';"
+        ));
+    }
+
+    #[test]
+    fn render_policy_omits_as_clause_before_pg10() {
+        let mut meta = base_meta("public", "items");
+        meta.rls_enabled = true;
+        let ddl = TableDdl {
+            meta,
+            columns: vec![base_col("id", "integer")],
+            constraints: Vec::new(),
+            grants: Vec::new(),
+            indexes: Vec::new(),
+            triggers: Vec::new(),
+            policies: vec![PolicyDef {
+                name: "p_ins".into(),
+                permissive: true,
+                command: "INSERT".into(),
+                roles: Vec::new(),
+                using_expr: None,
+                with_check_expr: Some("(id > 0)".into()),
+                comment: None,
+            }],
+            rules: Vec::new(),
+            statistics: Vec::new(),
+            partitions: Vec::new(),
+            version_num: 90600,
+        };
+        let sql = render_table_ddl(&ddl);
+        assert!(sql.contains(
+            "CREATE POLICY p_ins\n    ON public.items\n    FOR INSERT\n    TO PUBLIC\n    WITH CHECK ((id > 0));"
+        ));
+        assert!(!sql.contains("AS PERMISSIVE"));
+    }
+
+    #[test]
+    fn parse_policies_rules_and_statistics_from_query_result() {
+        let pol_res = QueryResult {
+            columns: vec![],
+            rows: vec![
+                vec![
+                    Some("p_pub".into()),
+                    Some("t".into()),
+                    Some("SELECT".into()),
+                    Some("[]".into()),
+                    Some("true".into()),
+                    None,
+                    None,
+                ],
+                vec![
+                    Some("p_res".into()),
+                    Some("f".into()),
+                    Some("UPDATE".into()),
+                    Some("[\"alice\",\"bob\"]".into()),
+                    Some("(a > 0)".into()),
+                    Some("(b > 0)".into()),
+                    Some("Restreint".into()),
+                ],
+            ],
+            ..Default::default()
+        };
+        let policies = parse_policies(&pol_res);
+        assert_eq!(policies.len(), 2);
+        assert!(policies[0].permissive);
+        assert!(policies[0].roles.is_empty());
+        assert!(!policies[1].permissive);
+        assert_eq!(policies[1].roles, vec!["alice", "bob"]);
+        assert_eq!(policies[1].comment.as_deref(), Some("Restreint"));
+
+        let rule_res = QueryResult {
+            columns: vec![],
+            rows: vec![
+                vec![
+                    Some("_RETURN".into()),
+                    Some("CREATE RULE _RETURN AS ON SELECT TO v DO INSTEAD SELECT 1;".into()),
+                    Some("O".into()),
+                    None,
+                ],
+                vec![
+                    Some("r_rep".into()),
+                    Some("CREATE RULE r_rep AS ON DELETE TO t DO INSTEAD NOTHING;".into()),
+                    Some("R".into()),
+                    Some("En réplication".into()),
+                ],
+            ],
+            ..Default::default()
+        };
+        let rules = parse_rules(&rule_res);
+        assert_eq!(rules.len(), 1);
+        assert_eq!(rules[0].name, "r_rep");
+        assert_eq!(rules[0].state, RuleState::Replica);
+        assert_eq!(rules[0].comment.as_deref(), Some("En réplication"));
+
+        let stat_res = QueryResult {
+            columns: vec![],
+            rows: vec![vec![
+                Some("ddl_test2".into()),
+                Some("st_ab".into()),
+                Some("postgres".into()),
+                Some("CREATE STATISTICS ddl_test2.st_ab ON a, b FROM ddl_test2.t".into()),
+                Some("200".into()),
+                Some("Stats ab".into()),
+            ]],
+            ..Default::default()
+        };
+        let stats = parse_statistics(&stat_res);
+        assert_eq!(stats.len(), 1);
+        assert_eq!(stats[0].stat_target, Some(200));
+        assert_eq!(stats[0].comment.as_deref(), Some("Stats ab"));
+    }
+
+    #[test]
     fn templates_resolve_across_versions() {
         let tpl = Templates::new();
         let ctx = minijinja::context! { oid => 16384u32 };
-        for v in [90600u32, 100000, 120000, 170000] {
+        assert!(tpl.render("ddl", "policies.sql", 90400, ctx.clone()).is_err());
+        assert!(tpl.render("ddl", "statistics.sql", 90600, ctx.clone()).is_err());
+
+        for v in [90500u32, 90600, 100000, 120000, 130000, 170000] {
             assert!(tpl.render("ddl", "table.sql", v, ctx.clone()).is_ok());
             assert!(tpl.render("ddl", "columns.sql", v, ctx.clone()).is_ok());
             assert!(tpl.render("ddl", "constraints.sql", v, ctx.clone()).is_ok());
             assert!(tpl.render("ddl", "grants.sql", v, ctx.clone()).is_ok());
             assert!(tpl.render("ddl", "indexes.sql", v, ctx.clone()).is_ok());
             assert!(tpl.render("ddl", "triggers.sql", v, ctx.clone()).is_ok());
+            assert!(tpl.render("ddl", "rules.sql", v, ctx.clone()).is_ok());
+
+            let pol_sql = tpl.render("ddl", "policies.sql", v, ctx.clone()).unwrap();
+            if v >= 100000 {
+                assert!(pol_sql.contains("polpermissive"));
+            } else {
+                assert!(!pol_sql.contains("polpermissive"));
+            }
+
             if v >= 100000 {
                 assert!(tpl.render("ddl", "partitions.sql", v, ctx.clone()).is_ok());
+                let stat_sql = tpl.render("ddl", "statistics.sql", v, ctx.clone()).unwrap();
+                if v >= 130000 {
+                    assert!(stat_sql.contains("stxstattarget"));
+                } else {
+                    assert!(!stat_sql.contains("stxstattarget"));
+                }
             }
         }
+    }
+
+    #[test]
+    #[ignore = "nécessite PostgreSQL sur localhost:55432 (bases demo et ddl_replay2, schéma ddl_test2)"]
+    fn integration_postgres_ddl_rls_rules_statistics_replay() {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+
+        use crate::config::Server;
+        use crate::tls::SslMode;
+
+        let server = Server {
+            name: "test".into(),
+            host: "localhost".into(),
+            port: 55432,
+            user: "postgres".into(),
+            password: Some("postgres".into()),
+            dbname: "demo".into(),
+            sslmode: SslMode::Disable,
+            sslrootcert: None,
+            sslcert: None,
+            sslkey: None,
+        };
+
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let tpl = Templates::new();
+
+        let ddl_orig = rt.block_on(async {
+            let db = Db::connect(&server, "demo").await.unwrap();
+            let oid: u32 = db
+                .scalar("SELECT 'ddl_test2.dossiers'::regclass::oid::text")
+                .await
+                .unwrap()
+                .unwrap()
+                .parse()
+                .unwrap();
+            fetch_table_ddl(&db, &tpl, oid).await.unwrap()
+        });
+
+        println!("--- DDL généré ---\n{ddl_orig}\n--- Fin DDL ---");
+
+        assert!(ddl_orig.contains("ENABLE ROW LEVEL SECURITY;"));
+        assert!(ddl_orig.contains("FORCE ROW LEVEL SECURITY;"));
+        assert!(ddl_orig.contains("CREATE POLICY p_lecture_public"));
+        assert!(ddl_orig.contains("AS PERMISSIVE"));
+        assert!(ddl_orig.contains("CREATE POLICY p_ecriture_proprietaire"));
+        assert!(ddl_orig.contains("AS RESTRICTIVE"));
+        assert!(ddl_orig.contains("COMMENT ON POLICY p_ecriture_proprietaire ON ddl_test2.dossiers"));
+        assert!(ddl_orig.contains("CREATE RULE r_interdire_suppression"));
+        assert!(ddl_orig.contains("COMMENT ON RULE r_interdire_suppression ON ddl_test2.dossiers"));
+        assert!(ddl_orig.contains("CREATE STATISTICS ddl_test2.st_cat_prop"));
+        assert!(ddl_orig.contains("SET STATISTICS 200;"));
+        assert!(ddl_orig.contains("COMMENT ON STATISTICS ddl_test2.st_cat_prop"));
+
+        // Réinitialise le schéma dans ddl_replay2 puis rejoue le DDL via psql -v ON_ERROR_STOP=1.
+        let reset = Command::new("docker")
+            .args([
+                "exec",
+                "pgtui-test",
+                "psql",
+                "-U",
+                "postgres",
+                "-d",
+                "ddl_replay2",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-c",
+                "DROP SCHEMA IF EXISTS ddl_test2 CASCADE; CREATE SCHEMA ddl_test2;",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            reset.status.success(),
+            "reset ddl_replay2 échoué : {}",
+            String::from_utf8_lossy(&reset.stderr)
+        );
+
+        let mut child = Command::new("docker")
+            .args([
+                "exec",
+                "-i",
+                "pgtui-test",
+                "psql",
+                "-U",
+                "postgres",
+                "-d",
+                "ddl_replay2",
+                "-v",
+                "ON_ERROR_STOP=1",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.as_mut().unwrap().write_all(ddl_orig.as_bytes()).unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert!(
+            output.status.success(),
+            "replay psql échoué :\nstdout={}\nstderr={}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+
+        let ddl_replayed = rt.block_on(async {
+            let db = Db::connect(&server, "ddl_replay2").await.unwrap();
+            let oid: u32 = db
+                .scalar("SELECT 'ddl_test2.dossiers'::regclass::oid::text")
+                .await
+                .unwrap()
+                .unwrap()
+                .parse()
+                .unwrap();
+            fetch_table_ddl(&db, &tpl, oid).await.unwrap()
+        });
+
+        assert_eq!(ddl_orig, ddl_replayed, "le DDL régénéré après replay diffère !");
     }
 }

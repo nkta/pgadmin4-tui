@@ -111,18 +111,21 @@ navigation dans l'arbre, tableau de bord) ne sont pas enregistrées.
 Appuyer sur `s` sur un nœud **Table** dans l'arbre ouvre son script SQL complet dans l'éditeur (comme l'onglet « SQL » de pgAdmin4), sans passer par `pg_dump` :
 
 - `CREATE [UNLOGGED] TABLE` avec colonnes (type, `COLLATE`, `NOT NULL`, `DEFAULT`, `SERIAL` / `IDENTITY` avec options de séquence, colonnes générées `STORED`/`VIRTUAL`), contraintes locales (`PRIMARY KEY`, `UNIQUE`, `FOREIGN KEY` avec `ON UPDATE` / `ON DELETE`, `CHECK`, `EXCLUDE`), héritage (`INHERITS`), partitionnement (`PARTITION BY`), méthode d'accès (`USING`), options (`WITH`), `TABLESPACE`.
-- `ALTER TABLE ... OWNER TO` et sécurité par ligne (`ENABLE` / `FORCE ROW LEVEL SECURITY`).
-- `COMMENT ON TABLE`, `COMMENT ON COLUMN`, `COMMENT ON CONSTRAINT`, `COMMENT ON INDEX`, `COMMENT ON TRIGGER`.
+- `ALTER TABLE ... OWNER TO`.
+- `COMMENT ON TABLE`, `COMMENT ON COLUMN`, `COMMENT ON CONSTRAINT`, `COMMENT ON INDEX`, `COMMENT ON TRIGGER`, `COMMENT ON POLICY`, `COMMENT ON RULE`, `COMMENT ON STATISTICS`.
 - Privilèges (`GRANT` / `REVOKE`) au niveau table et colonne.
 - `CREATE INDEX` (hors index générés par les contraintes) et `CREATE TRIGGER` (avec état désactivé / replica / always).
+- Sécurité au niveau des lignes (`ALTER TABLE ... ENABLE` / `FORCE ROW LEVEL SECURITY`) et politiques (`CREATE POLICY` avec `AS PERMISSIVE` / `RESTRICTIVE`, `FOR`, `TO`, `USING`, `WITH CHECK`, PG 9.5+).
+- Règles de réécriture (`CREATE RULE`, hors règle système `_RETURN`, avec état désactivé / replica / always).
+- Statistiques étendues (`CREATE STATISTICS`, `OWNER TO`, `SET STATISTICS`, PG 10+).
 - Partitions et sous-partitions (`CREATE TABLE ... PARTITION OF ...`) si la table est partitionnée.
 
-Les requêtes catalogue se trouvent dans `templates/ddl/` (`default`, `10_plus`, `12_plus`).
+Les requêtes catalogue se trouvent dans `templates/ddl/` (`default`, `9.5_plus`, `10_plus`, `12_plus`, `13_plus`).
 
 ## Templates SQL
 
 - Même principe que pgAdmin : `templates/<objet>/<version>/<fichier>.sql`.
-- Dossiers de version : `default`, `10_plus`, … `18_plus`.
+- Dossiers de version : `default`, `9.5_plus`, `10_plus`, … `18_plus`.
 - Le plus récent compatible avec le serveur est choisi.
 - Filtres disponibles : `qtIdent`, `qtLiteral`, `qtTypeIdent`, `hasAny`, et `_()`.
 - Autre dossier de templates : variable `PGADMIN4_TUI_TEMPLATES`.
