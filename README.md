@@ -42,7 +42,9 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | Touche | Action |
 |---|---|
 | `Tab` | Changer de zone (arbre → requête → résultats) |
-| `→` / `←` | Déplier / replier un nœud |
+| `→` / `←` | Déplier / replier un nœud (arbre) · déplacer le curseur de cellule (résultats) |
+| `e` dans les résultats | Éditer la cellule sélectionnée (`Entrée` valide, `Ctrl+N` met `NULL`, `Échap` annule) |
+| `D` dans les résultats | Supprimer la ligne sélectionnée après confirmation (`o` / `n`) |
 | `Entrée` sur une table, vue ou séquence | Aperçu des 100 premières lignes |
 | `Entrée` sur une fonction, un index, une contrainte, un trigger | Définition SQL dans l'éditeur |
 | `s` sur une vue | Définition SQL dans l'éditeur |
@@ -54,6 +56,17 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `Échap` | Annuler la requête en cours, sinon quitter l'éditeur |
 | `q` / `Ctrl+C` | Quitter |
 
+## Édition des données
+
+Comme dans la grille de données de pgAdmin4, les cellules d'une table peuvent être modifiées directement depuis la zone **Résultats** :
+
+- L'édition n'est activée que pour l'aperçu d'une **table** (`Entrée` sur une table dans l'arbre) possédant une **clé primaire** (simple ou composite). Le titre de la zone résultats affiche alors `· modifiable`.
+- Pour tout autre résultat (requête libre exécutée via `F5`, vue, propriétés, tableau de bord ou table sans clé primaire), la barre d'état indique pourquoi l'édition est indisponible.
+- `←` / `→` (ou `h` / `l`) déplacent le curseur de cellule et font défiler les colonnes horizontalement.
+- `e` ouvre la zone de saisie sur la cellule courante : `Entrée` exécute un `UPDATE` paramétré en tâche de fond et rafraîchit la ligne, `Ctrl+N` passe la valeur à `NULL` (`Retour arrière` permet de repasser à une chaîne vide), `Échap` annule.
+- `D` (majuscule) demande confirmation (`o` / `n`) puis exécute un `DELETE` paramétré en tâche de fond.
+- Aucune valeur n'est concaténée dans le SQL : tous les paramètres sont transmis en mode paramétré et les identifiants sont quotés (`quote_ident` / `qtIdent`).
+
 ## Structure
 
 | Fichier | Rôle |
@@ -62,6 +75,7 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `src/app.rs` | État, arbre, touches |
 | `src/ui.rs` | Affichage |
 | `src/dashboard.rs` | Tableau de bord (templates pgAdmin) |
+| `src/edit.rs` | Curseur de cellule, édition et suppression dans la grille |
 | `src/db.rs` | Connexion et requêtes (`tokio-postgres`) |
 | `src/config.rs` | Liste des serveurs |
 | `src/tls.rs` | Connexion chiffrée (rustls) |

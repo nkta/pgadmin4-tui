@@ -112,11 +112,29 @@ fn draw_editor(f: &mut Frame, app: &mut App, area: Rect) {
 }
 
 fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
+    let available = area.width.saturating_sub(2) as usize;
+    let vis = crate::edit::compute_visible_columns(
+        &app.result,
+        available,
+        &mut app.col_offset,
+        app.edit.selected_col,
+    );
     let res = &app.result;
     let counts = if res.columns.is_empty() {
         String::new()
     } else {
-        format!("· {} ligne(s) · colonnes {}+/{} ", res.rows.len(), app.col_offset + 1, res.columns.len())
+        let editable = if app.view == View::Query && app.edit.is_editable() {
+            " · modifiable"
+        } else {
+            ""
+        };
+        format!(
+            "· {} ligne(s) · col {}/{}{} ",
+            res.rows.len(),
+            app.edit.selected_col + 1,
+            res.columns.len(),
+            editable
+        )
     };
     let outer = if app.view == View::Dashboard {
         let mut spans = vec![Span::raw(" Tableau de bord ")];
@@ -145,42 +163,7 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
     }
     let area = area_table;
 
-    // Largeur de chaque colonne (contenu des 200 premières lignes, entre 3 et 40),
-    // puis on ne garde que les colonnes qui tiennent à l'écran, pour ne pas les écraser.
-    let available = area.width as usize;
-    let mut used = 0;
-    let mut cols = Vec::new();
-    let mut widths = Vec::new();
-    for c in app.col_offset..res.columns.len() {
-        let content = res
-            .rows
-            .iter()
-            .take(200)
-            .map(|r| r[c].as_deref().map_or(4, |s| s.chars().count()))
-            .max()
-            .unwrap_or(0);
-        let w = content.max(res.columns[c].chars().count()).clamp(3, 40);
-        if !cols.is_empty() && used + w > available {
-            // Dernière colonne partiellement visible s'il reste un peu de place.
-            let rest = available.saturating_sub(used);
-            if rest >= 6 {
-                cols.push(c);
-                widths.push(Constraint::Length(rest as u16));
-            }
-            break;
-        }
-        used += w + 2;
-        cols.push(c);
-        widths.push(Constraint::Length(w as u16));
-    }
-    // La dernière colonne du résultat prend toute la place restante (valeurs longues).
-    if !cols.is_empty()
-        && cols.last() == res.columns.len().checked_sub(1).as_ref()
-        && let Some(last) = widths.last_mut()
-    {
-        *last = Constraint::Fill(1);
-    }
-
+    let cols = &vis.cols;
     let header = Row::new(cols.iter().map(|&c| res.columns[c].clone()))
         .style(Style::default().add_modifier(Modifier::BOLD).fg(Color::Yellow));
     let rows = res.rows.iter().map(|r| {
@@ -190,9 +173,23 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
         }))
     });
 
-    let table = Table::new(rows, widths)
+    let sel_col = if res.rows.is_empty() {
+        None
+    } else {
+        cols.iter().position(|&c| c == app.edit.selected_col)
+    };
+    app.result_state.select_column(sel_col);
+
+    let cell_style = Style::default()
+        .fg(Color::Black)
+        .bg(Color::Cyan)
+        .add_modifier(Modifier::BOLD)
+        .remove_modifier(Modifier::REVERSED);
+    let table = Table::new(rows, vis.widths)
         .header(header)
         .column_spacing(2)
-        .row_highlight_style(Style::default().add_modifier(Modifier::REVERSED));
+        .row_highlight_style(Style::default().add_modifier(Modifier::REVERSED))
+        .cell_highlight_style(cell_style);
     f.render_stateful_widget(table, area, &mut app.result_state);
+    app.edit.draw_overlay(f, area);
 }

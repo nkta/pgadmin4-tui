@@ -97,7 +97,7 @@ fn needs_quoting(ident: &str) -> bool {
     !(valid_start && valid_rest) || RESERVED.contains(&ident)
 }
 
-fn quote_ident(ident: &str) -> String {
+pub fn quote_ident(ident: &str) -> String {
     if needs_quoting(ident) {
         format!("\"{}\"", ident.replace('"', "\"\""))
     } else {

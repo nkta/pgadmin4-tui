@@ -19,6 +19,7 @@ use tokio::runtime::Runtime;
 use crate::config::{Config, Server};
 use crate::dashboard::{self, Dashboard, Snapshot, Tab};
 use crate::db::{Canceller, Db, QueryResult};
+use crate::edit::{self, GridEdit, ModalAction};
 use crate::templates::Templates;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -200,6 +201,17 @@ enum Outcome {
     /// Texte à placer dans l'éditeur (définition d'un objet).
     Editor { text: String, status: String },
     Rows { res: QueryResult, status: String },
+    TablePreview {
+        res: QueryResult,
+        status: String,
+        server: usize,
+        db: String,
+        schema: String,
+        table: String,
+        pk_cols: Vec<String>,
+    },
+    CellUpdated { row_idx: usize, row: Option<Vec<Option<String>>> },
+    RowDeleted { row_idx: usize, affected: u64 },
     Dashboard(Snapshot),
 }
 
@@ -234,6 +246,7 @@ pub struct App {
     pub result: QueryResult,
     pub result_state: TableState,
     pub col_offset: usize,
+    pub edit: GridEdit,
     pub dashboard: Dashboard,
     pub status: String,
     pub quit: bool,
@@ -285,6 +298,7 @@ impl App {
             result: QueryResult::default(),
             result_state: TableState::default(),
             col_offset: 0,
+            edit: GridEdit::default(),
             dashboard: Dashboard::new(),
             status,
             quit: false,
@@ -330,10 +344,42 @@ impl App {
             }
             Ok(Outcome::Rows { res, status }) => {
                 self.status = status;
+                self.edit.clear_source();
                 self.set_result(res);
+            }
+            Ok(Outcome::TablePreview { res, status, server, db, schema, table, pk_cols }) => {
+                self.status = status;
+                self.set_result(res);
+                self.edit.set_table_source(server, db, schema, table, pk_cols, &self.result.columns);
+            }
+            Ok(Outcome::CellUpdated { row_idx, row }) => match (row, self.result.rows.get_mut(row_idx)) {
+                (Some(updated), Some(slot)) => {
+                    *slot = updated;
+                    self.status = "Cellule mise à jour.".into();
+                }
+                _ => {
+                    self.status = "Aucune ligne modifiée (ligne supprimée ou clé modifiée).".into();
+                }
+            },
+            Ok(Outcome::RowDeleted { row_idx, affected }) => {
+                if affected == 0 {
+                    self.status = "Aucune ligne supprimée (ligne introuvable).".into();
+                } else {
+                    if row_idx < self.result.rows.len() {
+                        self.result.rows.remove(row_idx);
+                        if self.result.rows.is_empty() {
+                            self.result_state.select(None);
+                            self.result_state.select_column(None);
+                        } else {
+                            self.result_state.select(Some(row_idx.min(self.result.rows.len() - 1)));
+                        }
+                    }
+                    self.status = format!("Ligne supprimée ({affected} ligne(s)).");
+                }
             }
             Ok(Outcome::Dashboard(snap)) => {
                 if self.view == View::Dashboard {
+                    self.edit.clear_source();
                     self.dashboard.apply(&snap);
                     let keep = self.result_state.selected();
                     let same_shape = self.result.columns == snap.table.columns;
@@ -342,6 +388,7 @@ impl App {
                         // Garde la ligne sélectionnée entre deux rafraîchissements.
                         let max = self.result.rows.len().saturating_sub(1);
                         self.result_state.select(keep.map(|k| k.min(max)));
+                        self.edit.clamp_col(self.result.columns.len());
                     } else {
                         self.reset_result_view();
                     }
@@ -420,6 +467,10 @@ impl App {
         }
         if key.code == KeyCode::Esc && self.busy.is_some() {
             self.cancel();
+            return;
+        }
+        if self.edit.is_modal() {
+            self.on_edit_modal_key(key);
             return;
         }
         if key.code == KeyCode::F(5) {
@@ -504,12 +555,10 @@ impl App {
             KeyCode::PageDown if n > 0 => self.result_state.select(Some((sel + 20).min(n - 1))),
             KeyCode::Home => self.result_state.select(Some(0)),
             KeyCode::End if n > 0 => self.result_state.select(Some(n - 1)),
-            KeyCode::Left | KeyCode::Char('h') => self.col_offset = self.col_offset.saturating_sub(1),
-            KeyCode::Right | KeyCode::Char('l') => {
-                if self.col_offset + 1 < self.result.columns.len() {
-                    self.col_offset += 1;
-                }
-            }
+            KeyCode::Left | KeyCode::Char('h') => self.edit.move_left(&mut self.col_offset),
+            KeyCode::Right | KeyCode::Char('l') => self.edit.move_right(self.result.columns.len()),
+            KeyCode::Char('e') => self.start_cell_edit(),
+            KeyCode::Char('D') => self.start_row_delete(),
             KeyCode::Char('d') => self.toggle_dashboard(),
             KeyCode::Char('q') => self.quit = true,
             _ => {}
@@ -630,14 +679,37 @@ impl App {
         let Some((srv, db, schema, table)) = self.selected_table() else {
             return;
         };
+        let is_table = self.nodes.get(self.selected).is_some_and(|n| n.kind == NodeKind::Table);
         match self.templates.render_str(
             "SELECT * FROM {{ conn|qtIdent(schema, table) }} LIMIT 100;",
-            minijinja::context! { schema, table },
+            minijinja::context! { schema => &schema, table => &table },
         ) {
             Ok(sql) => {
                 self.editor = TextArea::from(sql.lines().map(str::to_string).collect::<Vec<_>>());
-                self.current = Some((srv, db));
-                self.execute_editor();
+                if is_table {
+                    self.view = View::Query;
+                    let db_name = db.clone();
+                    let label = format!("Aperçu de {table}");
+                    self.spawn(srv, &db, label, move |conn, _| async move {
+                        let start = Instant::now();
+                        let pk_cols = edit::fetch_primary_key(&conn, &schema, &table).await?;
+                        let res = conn.run(&sql).await?;
+                        let extra = if res.truncated { " (tronqué)" } else { "" };
+                        let status = format!("{}{extra} · {} ms", res.message, start.elapsed().as_millis());
+                        Ok(Outcome::TablePreview {
+                            res,
+                            status,
+                            server: srv,
+                            db: db_name,
+                            schema,
+                            table,
+                            pk_cols,
+                        })
+                    });
+                } else {
+                    self.current = Some((srv, db));
+                    self.execute_editor();
+                }
             }
             Err(e) => self.status = format!("Erreur : {e:#}"),
         }
@@ -688,6 +760,7 @@ impl App {
     fn toggle_dashboard(&mut self) {
         if self.view == View::Dashboard {
             self.view = View::Query;
+            self.edit.clear_source();
             self.result = QueryResult::default();
             self.reset_result_view();
             self.status = "Tableau de bord fermé.".into();
@@ -704,6 +777,7 @@ impl App {
         }
         self.current = target;
         self.view = View::Dashboard;
+        self.edit.clear_source();
         self.dashboard.reset();
         self.result = QueryResult::default();
         self.reset_result_view();
@@ -745,6 +819,53 @@ impl App {
         });
     }
 
+    // ---------- Édition de la grille ----------
+
+    fn start_cell_edit(&mut self) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        match self.edit.start_edit(self.result_state.selected(), &self.result, self.view == View::Dashboard) {
+            Ok(msg) | Err(msg) => self.status = msg,
+        }
+    }
+
+    fn start_row_delete(&mut self) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        match self.edit.start_delete(self.result_state.selected(), &self.result, self.view == View::Dashboard) {
+            Ok(msg) | Err(msg) => self.status = msg,
+        }
+    }
+
+    fn on_edit_modal_key(&mut self, key: KeyEvent) {
+        match self.edit.handle_modal_key(key) {
+            ModalAction::Consumed => {}
+            ModalAction::Cancel(msg) => self.status = msg,
+            ModalAction::SubmitUpdate(req) => {
+                let srv = req.server;
+                let db = req.db.clone();
+                let label = format!("Mise à jour de {}.{}", req.table, req.col_name);
+                self.spawn(srv, &db, label, move |conn, _| async move {
+                    let row = edit::update_cell(&conn, &req).await?;
+                    Ok(Outcome::CellUpdated { row_idx: req.row_idx, row })
+                });
+            }
+            ModalAction::SubmitDelete(req) => {
+                let srv = req.server;
+                let db = req.db.clone();
+                let label = format!("Suppression dans {}", req.table);
+                self.spawn(srv, &db, label, move |conn, _| async move {
+                    let affected = edit::delete_row(&conn, &req).await?;
+                    Ok(Outcome::RowDeleted { row_idx: req.row_idx, affected })
+                });
+            }
+        }
+    }
+
     fn set_result(&mut self, res: QueryResult) {
         self.result = res;
         self.reset_result_view();
@@ -752,6 +873,7 @@ impl App {
 
     fn reset_result_view(&mut self) {
         self.col_offset = 0;
+        self.edit.reset_cursor();
         self.result_state = TableState::default();
         if !self.result.rows.is_empty() {
             self.result_state.select(Some(0));

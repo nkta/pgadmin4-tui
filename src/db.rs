@@ -1,6 +1,8 @@
 //! Accès PostgreSQL via `tokio-postgres`.
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
+use tokio_postgres::types::private::BytesMut;
+use tokio_postgres::types::{Format, IsNull, ToSql, Type, to_sql_checked};
 use tokio_postgres::{CancelToken, Client, SimpleQueryMessage};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
@@ -131,5 +133,70 @@ impl Db {
     pub async fn scalar(&self, sql: &str) -> Result<Option<String>> {
         let res = self.run(sql).await?;
         Ok(res.rows.into_iter().next().and_then(|r| r.into_iter().next().flatten()))
+    }
+
+    /// Exécute une requête paramétrée (paramètres au format texte) et lit toutes les colonnes en texte.
+    /// Les colonnes renvoyées doivent être compatibles `text` (ex. via `pg_catalog.format('%s', col)`).
+    pub async fn query_text_params(
+        &self,
+        sql: &str,
+        params: &[Option<String>],
+    ) -> Result<Vec<Vec<Option<String>>>> {
+        let wrapped: Vec<TextParam<'_>> = params.iter().map(|p| TextParam(p.as_deref())).collect();
+        let refs: Vec<&(dyn ToSql + Sync)> = wrapped.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
+        let rows = self.client.query(sql, &refs).await.map_err(format_pg_error)?;
+        Ok(rows
+            .iter()
+            .map(|r| (0..r.len()).map(|i| r.get::<_, Option<String>>(i)).collect())
+            .collect())
+    }
+
+    /// Exécute une instruction paramétrée (UPDATE / DELETE) et renvoie le nombre de lignes affectées.
+    pub async fn execute_text_params(&self, sql: &str, params: &[Option<String>]) -> Result<u64> {
+        let wrapped: Vec<TextParam<'_>> = params.iter().map(|p| TextParam(p.as_deref())).collect();
+        let refs: Vec<&(dyn ToSql + Sync)> = wrapped.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
+        self.client.execute(sql, &refs).await.map_err(format_pg_error)
+    }
+}
+
+/// Paramètre envoyé au format texte PostgreSQL (`Format::Text`), accepté pour tout type de colonne.
+#[derive(Debug)]
+struct TextParam<'a>(Option<&'a str>);
+
+impl ToSql for TextParam<'_> {
+    fn to_sql(
+        &self,
+        _ty: &Type,
+        out: &mut BytesMut,
+    ) -> std::result::Result<IsNull, Box<dyn std::error::Error + Sync + Send>> {
+        match self.0 {
+            Some(s) => {
+                out.extend_from_slice(s.as_bytes());
+                Ok(IsNull::No)
+            }
+            None => Ok(IsNull::Yes),
+        }
+    }
+
+    fn accepts(_ty: &Type) -> bool {
+        true
+    }
+
+    fn encode_format(&self, _ty: &Type) -> Format {
+        Format::Text
+    }
+
+    to_sql_checked!();
+}
+
+/// Met en forme une erreur PostgreSQL avec son détail éventuel.
+fn format_pg_error(err: tokio_postgres::Error) -> anyhow::Error {
+    if let Some(db) = err.as_db_error() {
+        match db.detail() {
+            Some(detail) => anyhow!("{} ({detail})", db.message()),
+            None => anyhow!("{}", db.message()),
+        }
+    } else {
+        err.into()
     }
 }
