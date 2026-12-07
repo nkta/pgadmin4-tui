@@ -118,6 +118,25 @@ impl NodeKind {
         matches!(self, NodeKind::Table | NodeKind::View | NodeKind::MatView | NodeKind::Sequence)
     }
 
+    /// Nom du template de `templates/properties/` (sans `.sql`).
+    fn properties_kind(self) -> Option<&'static str> {
+        Some(match self {
+            NodeKind::Server => "server",
+            NodeKind::Database => "database",
+            NodeKind::Schema => "schema",
+            NodeKind::Table => "table",
+            NodeKind::View => "view",
+            NodeKind::MatView => "mview",
+            NodeKind::Function => "function",
+            NodeKind::Sequence => "sequence",
+            NodeKind::Column => "column",
+            NodeKind::Index => "index",
+            NodeKind::Constraint => "constraint",
+            NodeKind::Trigger => "trigger",
+            NodeKind::Folder(_) => return None,
+        })
+    }
+
     /// Nom passé au template `definition.sql`.
     fn definition_kind(self) -> Option<&'static str> {
         Some(match self {
@@ -464,7 +483,8 @@ impl App {
                 Some((_, false)) => self.expand(),
                 None => {}
             },
-            KeyCode::Char('p') => self.table_properties()?,
+            KeyCode::Char('p') => self.properties(),
+            KeyCode::Char('c') => self.table_columns()?,
             KeyCode::Char('s') => self.show_definition(),
             KeyCode::Char('d') => self.toggle_dashboard(),
             _ => {}
@@ -623,12 +643,37 @@ impl App {
         }
     }
 
-    fn table_properties(&mut self) -> Result<()> {
+    /// Propriétés de l'objet sélectionné, sous forme de liste « Propriété / Valeur ».
+    fn properties(&mut self) {
+        let Some(n) = self.nodes.get(self.selected).cloned() else {
+            return;
+        };
+        let Some(kind) = n.kind.properties_kind() else {
+            self.status = "Pas de propriétés pour un dossier : sélectionne un objet.".into();
+            return;
+        };
+        let db = match n.kind {
+            NodeKind::Server => self.servers[n.server].dbname.clone(),
+            _ => n.db.clone().unwrap_or_default(),
+        };
+        let name = n.label.clone();
+        let file = format!("{kind}.sql");
+        let ctx = minijinja::context! { oid => n.oid, schema => n.schema, table => n.table, name => n.label };
+        self.view = View::Query;
+        self.spawn(n.server, &db, format!("Propriétés de {name}"), move |conn, tpl| async move {
+            let sql = tpl.render("properties", &file, conn.version_num, ctx)?;
+            let res = transpose(conn.run(&sql).await?).ok_or_else(|| anyhow!("objet introuvable"))?;
+            Ok(Outcome::Rows { res, status: format!("Propriétés de {name}") })
+        });
+    }
+
+    /// Colonnes d'une table ou d'une vue, en détail (une ligne par colonne).
+    fn table_columns(&mut self) -> Result<()> {
         let Some((srv, db, schema, table)) = self.selected_table() else {
             return Err(anyhow!("sélectionne une table ou une vue"));
         };
         self.view = View::Query;
-        let label = format!("Propriétés de {table}");
+        let label = format!("Colonnes de {table}");
         self.spawn(srv, &db, label.clone(), move |conn, tpl| async move {
             let ctx = minijinja::context! { schema, table };
             let sql = tpl.render("nodes", "columns.sql", conn.version_num, ctx)?;
@@ -712,4 +757,22 @@ impl App {
             self.result_state.select(Some(0));
         }
     }
+}
+
+/// Retourne une ligne de résultat en liste « Propriété / Valeur ».
+/// Les valeurs NULL sont omises. `None` si le résultat est vide.
+fn transpose(res: QueryResult) -> Option<QueryResult> {
+    let row = res.rows.into_iter().next()?;
+    let rows = res
+        .columns
+        .into_iter()
+        .zip(row)
+        .filter(|(_, v)| v.is_some())
+        .map(|(k, v)| vec![Some(k), v])
+        .collect();
+    Some(QueryResult {
+        columns: vec!["Propriété".into(), "Valeur".into()],
+        rows,
+        ..QueryResult::default()
+    })
 }

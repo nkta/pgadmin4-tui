@@ -172,6 +172,13 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
         cols.push(c);
         widths.push(Constraint::Length(w as u16));
     }
+    // La dernière colonne du résultat prend toute la place restante (valeurs longues).
+    if !cols.is_empty()
+        && cols.last() == res.columns.len().checked_sub(1).as_ref()
+        && let Some(last) = widths.last_mut()
+    {
+        *last = Constraint::Fill(1);
+    }
 
     let header = Row::new(cols.iter().map(|&c| res.columns[c].clone()))
         .style(Style::default().add_modifier(Modifier::BOLD).fg(Color::Yellow));

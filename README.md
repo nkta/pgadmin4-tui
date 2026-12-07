@@ -31,7 +31,8 @@ dbname = "postgres"
 | `Entrée` sur une table, vue ou séquence | Aperçu des 100 premières lignes |
 | `Entrée` sur une fonction, un index, une contrainte, un trigger | Définition SQL dans l'éditeur |
 | `s` sur une vue | Définition SQL dans l'éditeur |
-| `p` sur une table ou une vue | Propriétés (colonnes) |
+| `p` sur n'importe quel objet | Propriétés (liste « Propriété / Valeur ») |
+| `c` sur une table ou une vue | Colonnes en détail |
 | `d` | Ouvrir / fermer le tableau de bord |
 | `1` à `5` | Onglet du tableau de bord (activité, verrous, tx préparées, configuration, réplication) |
 | `F5` | Exécuter la requête |
@@ -50,6 +51,7 @@ dbname = "postgres"
 | `src/config.rs` | Liste des serveurs |
 | `src/templates.rs` | Moteur de templates compatible pgAdmin |
 | `templates/` | Templates SQL, classés par version |
+| `templates/properties/` | Une requête de propriétés par type d'objet |
 
 ## Templates SQL
 
