@@ -5,6 +5,7 @@ mod db;
 mod ddl;
 mod edit;
 mod explain;
+mod export;
 mod history;
 mod insert;
 mod templates;
