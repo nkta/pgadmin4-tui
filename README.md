@@ -71,16 +71,24 @@ Comme dans la grille de données de pgAdmin4, les cellules d'une table peuvent �
 ## Historique des requêtes
 
 Chaque requête exécutée depuis l'éditeur avec `F5` est enregistrée avec son texte SQL,
-le serveur, la base, la date/heure (UTC), la durée d'exécution et le nombre de lignes
-(ou le message d'erreur). Les requêtes internes (aperçu de table, propriétés, colonnes,
-navigation dans l'arbre, tableau de bord) ne sont pas enregistrées.
+le serveur, la base, l'horodatage (stocké en UTC, affiché à l'heure locale), la durée
+d'exécution et le nombre de lignes (ou le message d'erreur). Les requêtes internes
+(aperçu de table, propriétés, colonnes, navigation dans l'arbre, tableau de bord) ne sont
+pas enregistrées.
 
 - **Persistance** : fichier JSON Lines (`history.jsonl`) dans le dossier de données utilisateur
   (`$XDG_DATA_HOME/pgadmin4-tui/history.jsonl`, soit `~/.local/share/pgadmin4-tui/history.jsonl`
-  par défaut sous Linux), limité aux 1 000 dernières entrées.
+  par défaut sous Linux), limité aux 1 000 dernières entrées. Les horodatages restent enregistrés
+  en UTC au format ISO 8601 (`AAAA-MM-JJTHH:MM:SSZ`) pour préserver la compatibilité avec les
+  fichiers existants.
+- **Heure locale** : le panneau convertit chaque date à l'heure locale de l'utilisateur (fuseau
+  système ou variable d'environnement `TZ`, en tenant compte des changements d'heure été/hiver).
+  L'en-tête de colonne indique le fuseau courant (ex. `Date (CET)`, `Date (CEST)` ou décalage
+  `Date (+01:00)`), et le titre de l'aperçu précise la date locale et le fuseau de la requête
+  sélectionnée.
 - **Panneau (`F3`)** : accessible depuis n'importe quelle zone ; affiche les entrées de la plus
-  récente à la plus ancienne (colonnes : date, serveur/base, durée, statut, début de la requête)
-  avec un aperçu complet de la requête sélectionnée.
+  récente à la plus ancienne (colonnes : date locale, serveur/base, durée, statut, début de la
+  requête) avec un aperçu complet de la requête sélectionnée.
 - **Touches dans le panneau** :
   - `↑` / `↓` (ou `k` / `j`), `PageUp` / `PageDown`, `Home` / `End` : naviguer
   - `/` : filtrer par texte (SQL, serveur, base ou erreur) ; `Entrée` valide le filtre, `Échap` l'annule
