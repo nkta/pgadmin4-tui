@@ -27,6 +27,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     draw_tree(f, app, left);
     draw_editor(f, app, top);
     draw_results(f, app, bottom);
+    if app.history.open {
+        crate::history::draw(f, &mut app.history, main);
+    }
 
     let text = match &app.busy {
         Some(b) => {
