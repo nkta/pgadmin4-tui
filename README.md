@@ -18,9 +18,23 @@ name = "local"
 host = "localhost"
 port = 5432
 user = "postgres"
-password = "postgres"   # optionnel, sinon PGPASSWORD
+# password = "postgres"   # facultatif : sinon ~/.pgpass, PGPASSWORD, ou demandé à la connexion
 dbname = "postgres"
 ```
+
+## Authentification et mot de passe
+
+Il n'est pas nécessaire d'écrire les mots de passe en clair dans `config.toml`. Pour chaque connexion `(serveur, base)`, le mot de passe est recherché dans l'ordre suivant :
+
+1. **Mot de passe de la session** (déjà saisi dans la fenêtre modale pour ce serveur) ;
+2. **`password` dans `config.toml`** (conservé pour compatibilité) ;
+3. **Fichier `~/.pgpass`** (ou chemin indiqué par la variable d'environnement `PGPASSFILE`), au format exact de libpq :
+   - Format : `hostname:port:database:username:password` (première ligne correspondante retenue, commentaires `#`, jokers `*`, échappements `\:` et `\\` dans tous les champs).
+   - Sécurité sous Unix : comme libpq, le fichier est **ignoré** s'il est accessible au groupe ou aux autres (droits `0600` ou `0400` requis).
+4. **Variable d'environnement `PGPASSWORD`** ;
+5. **Invite interactive** : si aucune source ne fournit de mot de passe (ou si l'authentification échoue avec un mot de passe invalide), une fenêtre modale « *Mot de passe pour user@host:port* » s'ouvre avec saisie masquée (`●`).
+   - Le mot de passe saisi est conservé **uniquement en mémoire** pour toute la durée de la session (réutilisé pour les autres bases du même serveur) et n'est jamais écrit sur disque par défaut.
+   - Une case optionnelle **`[ ] Enregistrer dans ~/.pgpass (0600)`** (`Tab` + `Espace` ou `Ctrl+S`), décochée par défaut, permet — uniquement si l'utilisateur la coche explicitement et une fois la connexion réussie — d'enregistrer l'entrée `host:port:*:user:password` dans `~/.pgpass` (ou `$PGPASSFILE`) avec les permissions Unix `0600`.
 
 ## Connexion chiffrée (TLS)
 
@@ -61,6 +75,7 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `F7` | Plan d'exécution estimé (`EXPLAIN (FORMAT JSON)`) |
 | `F8` / `Maj+F7` | Plan d'exécution réel (`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`) |
 | `F3` | Ouvrir / fermer l'historique des requêtes (`/` filtrer, `Entrée` recharger, `Échap` fermer) |
+| Modale mot de passe | `Entrée` valider · `Tab`/`Espace` ou `Ctrl+S` enregistrer dans `~/.pgpass` (0600) · `Ctrl+U` vider · `Échap` annuler |
 | `Échap` | Annuler la requête en cours, sinon quitter l'éditeur |
 | `q` / `Ctrl+C` | Quitter |
 
@@ -167,6 +182,7 @@ Depuis la zone **Navigateur**, appuyer sur `/` ouvre une invite de recherche en 
 | `src/db.rs` | Connexion et requêtes (`tokio-postgres`) |
 | `src/ddl.rs` | Génération du DDL complet d'une table |
 | `src/config.rs` | Liste des serveurs |
+| `src/auth.rs` | Résolution du mot de passe (`.pgpass`, `PGPASSWORD`), cache session et modale masquée (`●`) |
 | `src/tls.rs` | Connexion chiffrée (rustls) |
 | `src/templates.rs` | Moteur de templates compatible pgAdmin |
 | `templates/` | Templates SQL, classés par version |

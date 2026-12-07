@@ -36,6 +36,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.search.open {
         crate::search::draw(f, &mut app.search, main);
     }
+    if app.auth.is_open() {
+        crate::auth::draw(f, &app.auth, main);
+    }
 
     let text = match &app.busy {
         Some(b) => {

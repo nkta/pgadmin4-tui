@@ -43,14 +43,23 @@ pub struct QueryResult {
 }
 
 impl Db {
+    #[allow(dead_code)]
     pub async fn connect(server: &Server, dbname: &str) -> Result<Self> {
+        Self::connect_with_password(server, dbname, None).await
+    }
+
+    pub async fn connect_with_password(
+        server: &Server,
+        dbname: &str,
+        session_password: Option<&str>,
+    ) -> Result<Self> {
         let mut cfg = tokio_postgres::Config::new();
         cfg.host(&server.host)
             .port(server.port)
             .user(&server.user)
             .dbname(dbname)
             .application_name("pgadmin4-tui");
-        if let Some(pw) = server.password() {
+        if let Some(pw) = crate::auth::resolve_password(server, dbname, session_password).password {
             cfg.password(pw);
         }
         cfg.ssl_mode(server.sslmode.postgres());

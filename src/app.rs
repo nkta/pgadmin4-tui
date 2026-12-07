@@ -6,6 +6,7 @@
 
 use std::collections::HashMap;
 use std::future::Future;
+use std::pin::Pin;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
@@ -16,6 +17,7 @@ use ratatui::widgets::TableState;
 use ratatui_textarea::TextArea;
 use tokio::runtime::Runtime;
 
+use crate::auth::{AuthAction, AuthFailure, AuthState};
 use crate::config::{Config, Server};
 use crate::dashboard::{self, Dashboard, Snapshot, Tab};
 use crate::db::{Canceller, Db, QueryResult};
@@ -234,11 +236,29 @@ enum Outcome {
     Dashboard(Snapshot),
 }
 
+type BoxJob = Box<
+    dyn FnOnce(Arc<Db>, Arc<Templates>) -> Pin<Box<dyn Future<Output = Result<Outcome>> + Send>>
+        + Send,
+>;
+
+struct PendingJob {
+    key: ConnKey,
+    label: String,
+    job: BoxJob,
+}
+
+struct AuthRetry {
+    failure: AuthFailure,
+    label: String,
+    job: BoxJob,
+}
+
 struct Done {
     key: ConnKey,
     new_conn: Option<Arc<Db>>,
     outcome: Result<Outcome>,
     elapsed_ms: u64,
+    auth_retry: Option<AuthRetry>,
 }
 
 pub struct Busy {
@@ -273,6 +293,8 @@ pub struct App {
     pub history: History,
     pending_history: Option<history::Pending>,
     pub search: Search,
+    pub auth: AuthState,
+    pending_auth_job: Option<PendingJob>,
     pub status: String,
     pub quit: bool,
 }
@@ -330,6 +352,8 @@ impl App {
             history: History::load(),
             pending_history: None,
             search: Search::new(),
+            auth: AuthState::default(),
+            pending_auth_job: None,
             status,
             quit: false,
         })
@@ -351,9 +375,12 @@ impl App {
         while let Ok(done) = self.rx.try_recv() {
             self.on_done(done);
         }
-        self.tick_search();
+        if !self.auth.is_open() {
+            self.tick_search();
+        }
         if self.view == View::Dashboard
             && self.busy.is_none()
+            && !self.auth.is_open()
             && !self.search.open
             && !self.search.has_pending_reveal()
             && self.dashboard.due()
@@ -364,12 +391,29 @@ impl App {
 
     fn on_done(&mut self, done: Done) {
         let label = self.busy.take().map(|b| b.label).unwrap_or_default();
-        if let Some(db) = done.new_conn {
+        let auth_note = if let Some(db) = done.new_conn {
             self.conns.insert(done.key.clone(), db);
+            self.auth.on_connect_success(done.key.0)
+        } else {
+            None
+        };
+        if let Some(retry) = done.auth_retry {
+            let srv_idx = done.key.0;
+            let server = &self.servers[srv_idx];
+            let warning = crate::auth::pgpass_warning_for(server, &done.key.1);
+            self.auth.open_prompt(srv_idx, server, &retry.failure, warning);
+            self.pending_auth_job = Some(PendingJob {
+                key: done.key,
+                label: retry.label,
+                job: retry.job,
+            });
+            self.status = format!("Mot de passe requis pour {}@{}:{}", server.user, server.host, server.port);
+            return;
         }
         let pending = self.pending_history.take();
         match done.outcome {
             Err(e) => {
+                self.auth.on_connect_failed(done.key.0);
                 self.search.on_error();
                 let msg = format!("{e:#}");
                 let warn = pending.and_then(|p| self.history.record(p.finish_err(msg.clone(), done.elapsed_ms)).err());
@@ -470,6 +514,13 @@ impl App {
                 }
             }
         }
+        if let Some(note) = auth_note {
+            if self.status.is_empty() {
+                self.status = note;
+            } else {
+                self.status.push_str(&format!(" · {note}"));
+            }
+        }
     }
 
     // ---------- Tâches de fond ----------
@@ -478,8 +529,20 @@ impl App {
     fn spawn<F, Fut>(&mut self, srv: usize, db: &str, label: impl Into<String>, job: F)
     where
         F: FnOnce(Arc<Db>, Arc<Templates>) -> Fut + Send + 'static,
-        Fut: Future<Output = Result<Outcome>> + Send,
+        Fut: Future<Output = Result<Outcome>> + Send + 'static,
     {
+        let boxed: BoxJob = Box::new(move |conn, tpl| Box::pin(job(conn, tpl)));
+        self.spawn_boxed(srv, db, label.into(), boxed, None);
+    }
+
+    fn spawn_boxed(
+        &mut self,
+        srv: usize,
+        db: &str,
+        label: String,
+        job: BoxJob,
+        override_password: Option<String>,
+    ) {
         if self.busy.is_some() {
             self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
             return;
@@ -491,12 +554,15 @@ impl App {
         self.current = Some(key.clone());
 
         let existing = self.conns.get(&key).cloned();
+        let task_label = label.clone();
         self.busy = Some(Busy {
-            label: label.into(),
+            label,
             started: Instant::now(),
             cancel: existing.as_ref().map(|d| d.canceller()),
         });
 
+        let session_pw =
+            override_password.or_else(|| self.auth.session_password(srv).map(str::to_string));
         let server = self.servers[srv].clone();
         let templates = self.templates.clone();
         let tx = self.tx.clone();
@@ -504,14 +570,23 @@ impl App {
             let connect_start = Instant::now();
             let (conn, new_conn) = match existing {
                 Some(c) => (c, None),
-                None => match Db::connect(&server, &key.1).await {
+                None => match Db::connect_with_password(&server, &key.1, session_pw.as_deref()).await {
                     Ok(c) => {
                         let c = Arc::new(c);
                         (c.clone(), Some(c))
                     }
                     Err(e) => {
                         let elapsed_ms = connect_start.elapsed().as_millis() as u64;
-                        let _ = tx.send(Done { key, new_conn: None, outcome: Err(e), elapsed_ms });
+                        let auth_retry = crate::auth::classify_connect_error(&e).map(|failure| {
+                            AuthRetry { failure, label: task_label, job }
+                        });
+                        let _ = tx.send(Done {
+                            key,
+                            new_conn: None,
+                            outcome: Err(e),
+                            elapsed_ms,
+                            auth_retry,
+                        });
                         return;
                     }
                 },
@@ -519,7 +594,7 @@ impl App {
             let start = Instant::now();
             let outcome = job(conn, templates).await;
             let elapsed_ms = start.elapsed().as_millis() as u64;
-            let _ = tx.send(Done { key, new_conn, outcome, elapsed_ms });
+            let _ = tx.send(Done { key, new_conn, outcome, elapsed_ms, auth_retry: None });
         });
     }
 
@@ -542,6 +617,10 @@ impl App {
     pub fn on_key(&mut self, key: KeyEvent) {
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             self.quit = true;
+            return;
+        }
+        if self.auth.is_open() {
+            self.on_auth_key(key);
             return;
         }
         if key.code == KeyCode::F(3) {
@@ -993,6 +1072,36 @@ impl App {
             let status = format!("{}{extra} · {} ms", res.message, start.elapsed().as_millis());
             Ok(Outcome::Rows { res, status })
         });
+    }
+
+    // ---------- Authentification ----------
+
+    fn on_auth_key(&mut self, key: KeyEvent) {
+        match self.auth.on_key(key) {
+            AuthAction::Consumed => {}
+            AuthAction::Cancel => {
+                self.pending_auth_job = None;
+                self.pending_history = None;
+                self.search.cancel_reveal();
+                if self.view == View::Dashboard
+                    && self.current.as_ref().is_none_or(|k| !self.conns.contains_key(k))
+                {
+                    self.view = View::Query;
+                }
+                self.status = "Connexion annulée.".into();
+            }
+            AuthAction::Submit { server_idx, password } => {
+                if let Some(pending) = self.pending_auth_job.take() {
+                    self.spawn_boxed(
+                        server_idx,
+                        &pending.key.1,
+                        pending.label,
+                        pending.job,
+                        Some(password),
+                    );
+                }
+            }
+        }
     }
 
     // ---------- Édition de la grille ----------

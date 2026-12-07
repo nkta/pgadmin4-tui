@@ -15,7 +15,7 @@ name = "local"
 host = "localhost"
 port = 5432
 user = "postgres"
-# password = "postgres"   # sinon : variable d'environnement PGPASSWORD
+# password = "postgres"   # facultatif : sinon ~/.pgpass, PGPASSWORD, ou demandé à la connexion
 dbname = "postgres"
 # Chiffrement, comme libpq : disable, prefer (défaut), require, verify-ca, verify-full.
 # sslmode = "verify-full"
@@ -42,10 +42,9 @@ pub struct Server {
 }
 
 impl Server {
+    #[allow(dead_code)]
     pub fn password(&self) -> Option<String> {
-        self.password
-            .clone()
-            .or_else(|| std::env::var("PGPASSWORD").ok())
+        crate::auth::resolve_password(self, &self.dbname, None).password
     }
 }
 
