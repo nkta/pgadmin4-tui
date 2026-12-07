@@ -213,6 +213,14 @@ enum Outcome {
     },
     CellUpdated { row_idx: usize, row: Option<Vec<Option<String>>> },
     RowDeleted { row_idx: usize, affected: u64 },
+    InsertFormReady {
+        server: usize,
+        db: String,
+        schema: String,
+        table: String,
+        columns: Vec<crate::insert::ColumnInfo>,
+    },
+    RowInserted { row: Option<Vec<Option<String>>> },
     Dashboard(Snapshot),
 }
 
@@ -393,6 +401,21 @@ impl App {
                     self.status = format!("Ligne supprimée ({affected} ligne(s)).");
                 }
             }
+            Ok(Outcome::InsertFormReady { server, db, schema, table, columns }) => {
+                match self.edit.open_insert(&(server, db, schema, table), columns, &self.result.columns) {
+                    Ok(msg) | Err(msg) => self.status = msg,
+                }
+            }
+            Ok(Outcome::RowInserted { row }) => match row {
+                Some(inserted) => {
+                    self.result.rows.push(inserted);
+                    self.result_state.select(Some(self.result.rows.len() - 1));
+                    self.status = "Ligne insérée.".into();
+                }
+                None => {
+                    self.status = "Insertion effectuée, mais aucune ligne retournée.".into();
+                }
+            },
             Ok(Outcome::Dashboard(snap)) => {
                 if self.view == View::Dashboard {
                     self.edit.clear_source();
@@ -592,6 +615,7 @@ impl App {
             KeyCode::Right | KeyCode::Char('l') => self.edit.move_right(self.result.columns.len()),
             KeyCode::Char('e') => self.start_cell_edit(),
             KeyCode::Char('D') => self.start_row_delete(),
+            KeyCode::Char('a') | KeyCode::Char('i') => self.start_row_insert(),
             KeyCode::Char('d') => self.toggle_dashboard(),
             KeyCode::Char('q') => self.quit = true,
             _ => {}
@@ -897,6 +921,30 @@ impl App {
         }
     }
 
+    fn start_row_insert(&mut self) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        let target = match self.edit.prepare_insert(self.view == View::Dashboard) {
+            Ok(t) => t,
+            Err(msg) => {
+                self.status = msg;
+                return;
+            }
+        };
+        let srv = target.server;
+        let db = target.db.clone();
+        let db_arg = db.clone();
+        let schema = target.schema.clone();
+        let table = target.table.clone();
+        let label = format!("Colonnes de {table}");
+        self.spawn(srv, &db_arg, label, move |conn, _| async move {
+            let columns = crate::insert::fetch_table_columns(&conn, &schema, &table).await?;
+            Ok(Outcome::InsertFormReady { server: srv, db, schema, table, columns })
+        });
+    }
+
     fn on_edit_modal_key(&mut self, key: KeyEvent) {
         match self.edit.handle_modal_key(key) {
             ModalAction::Consumed => {}
@@ -917,6 +965,15 @@ impl App {
                 self.spawn(srv, &db, label, move |conn, _| async move {
                     let affected = edit::delete_row(&conn, &req).await?;
                     Ok(Outcome::RowDeleted { row_idx: req.row_idx, affected })
+                });
+            }
+            ModalAction::SubmitInsert(req) => {
+                let srv = req.server;
+                let db = req.db.clone();
+                let label = format!("Insertion dans {}", req.table);
+                self.spawn(srv, &db, label, move |conn, _| async move {
+                    let row = crate::insert::insert_row(&conn, &req).await?;
+                    Ok(Outcome::RowInserted { row })
                 });
             }
         }

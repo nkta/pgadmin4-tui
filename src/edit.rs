@@ -16,6 +16,7 @@ use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
 use ratatui_textarea::{CursorMove, TextArea};
 
 use crate::db::{Db, QueryResult};
+use crate::insert::{ColumnInfo, InsertForm, InsertRequest};
 use crate::templates::quote_ident;
 
 /// Requête paramétrée pour récupérer les colonnes de la clé primaire (dans l'ordre de la clé).
@@ -88,6 +89,8 @@ pub enum ModalAction {
     SubmitUpdate(UpdateRequest),
     /// Lancer un `DELETE` en tâche de fond.
     SubmitDelete(DeleteRequest),
+    /// Lancer un `INSERT` en tâche de fond.
+    SubmitInsert(InsertRequest),
 }
 
 struct CellEditor {
@@ -112,6 +115,7 @@ enum EditMode {
     Idle,
     Editing(Box<CellEditor>),
     ConfirmDelete(DeleteConfirm),
+    Inserting(Box<InsertForm>),
 }
 
 /// État du curseur de cellule et de l'édition dans la grille de résultats.
@@ -203,18 +207,50 @@ impl GridEdit {
 
     /// Vérifie que la grille est modifiable et renvoie la cible courante, sinon un message clair.
     fn editable_target(&self, in_dashboard: bool) -> std::result::Result<&EditTarget, String> {
+        self.editable_target_for("Édition", in_dashboard)
+    }
+
+    fn editable_target_for(&self, action: &str, in_dashboard: bool) -> std::result::Result<&EditTarget, String> {
         if in_dashboard {
-            return Err("Édition impossible dans le tableau de bord.".into());
+            return Err(format!("{action} impossible dans le tableau de bord."));
         }
         match &self.source {
             ResultSource::Editable(t) => Ok(t),
             ResultSource::TableNoPk { schema, table } => Err(format!(
-                "Édition impossible : la table « {schema}.{table} » n'a pas de clé primaire."
+                "{action} impossible : la table « {schema}.{table} » n'a pas de clé primaire."
             )),
-            ResultSource::NotEditable => Err(
-                "Édition impossible : seul l'aperçu d'une table (Entrée dans l'arbre) est modifiable.".into(),
-            ),
+            ResultSource::NotEditable => Err(format!(
+                "{action} impossible : seul l'aperçu d'une table (Entrée dans l'arbre) est modifiable."
+            )),
         }
+    }
+
+    /// Vérifie que l'insertion est autorisée et renvoie la cible courante pour charger ses colonnes.
+    pub fn prepare_insert(&self, in_dashboard: bool) -> std::result::Result<EditTarget, String> {
+        self.editable_target_for("Insertion", in_dashboard).cloned()
+    }
+
+    /// Ouvre le formulaire modal d'insertion avec les colonnes chargées depuis PostgreSQL.
+    pub fn open_insert(
+        &mut self,
+        expected: &(usize, String, String, String),
+        columns: Vec<ColumnInfo>,
+        all_cols: &[String],
+    ) -> std::result::Result<String, String> {
+        let ResultSource::Editable(target) = &self.source else {
+            return Err("Cible d'insertion perdue.".into());
+        };
+        if (target.server, &target.db, &target.schema, &target.table)
+            != (expected.0, &expected.1, &expected.2, &expected.3)
+        {
+            return Err("La table affichée a changé avant l'ouverture du formulaire.".into());
+        }
+        let table = format!("{}.{}", target.schema, target.table);
+        let form = InsertForm::new(columns, all_cols.to_vec());
+        self.mode = EditMode::Inserting(Box::new(form));
+        Ok(format!(
+            "Insertion dans « {table} » · ↑/↓/Tab : champ · Ctrl+N : NULL · Entrée/Ctrl+S : insérer · Échap : annuler"
+        ))
     }
 
     /// Ouvre la zone de saisie sur la cellule courante.
@@ -361,6 +397,17 @@ impl GridEdit {
                 }
                 _ => ModalAction::Consumed,
             },
+            EditMode::Inserting(form) => {
+                let ResultSource::Editable(target) = &self.source else {
+                    self.mode = EditMode::Idle;
+                    return ModalAction::Cancel("Cible d'insertion perdue.".into());
+                };
+                let action = form.handle_key(key, target);
+                if !matches!(action, ModalAction::Consumed) {
+                    self.mode = EditMode::Idle;
+                }
+                action
+            }
         }
     }
 
@@ -428,6 +475,11 @@ impl GridEdit {
                     )),
                 ];
                 f.render_widget(Paragraph::new(text), inner);
+            }
+            EditMode::Inserting(form) => {
+                if let ResultSource::Editable(target) = &self.source {
+                    form.draw(f, area, target);
+                }
             }
         }
     }

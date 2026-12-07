@@ -5,6 +5,7 @@ mod db;
 mod ddl;
 mod edit;
 mod history;
+mod insert;
 mod templates;
 mod tls;
 mod ui;
