@@ -43,6 +43,8 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 |---|---|
 | `Tab` | Changer de zone (arbre → requête → résultats) |
 | `→` / `←` | Déplier / replier un nœud (arbre) · déplacer le curseur de cellule (résultats) |
+| `/` dans l'arbre | Rechercher des objets dans la base courante (`↑`/`↓` choisir, `Entrée` aller à l'objet, `Échap` fermer) |
+| `n` / `N` dans l'arbre | Résultat suivant / précédent de la dernière recherche |
 | `e` dans les résultats | Éditer la cellule sélectionnée (`Entrée` valide, `Ctrl+N` met `NULL`, `Échap` annule) |
 | `D` dans les résultats | Supprimer la ligne sélectionnée après confirmation (`o` / `n`) |
 | `a` / `i` dans les résultats | Insérer une ligne (`↑`/`↓`/`Tab` : champ, `Ctrl+N` : `NULL`, `Entrée`/`Ctrl+S` : insérer, `Échap` : annuler) |
@@ -106,6 +108,16 @@ pas enregistrées.
   - `Entrée` : recharger la requête dans l'éditeur
   - `Échap` ou `F3` : fermer le panneau
 
+## Recherche dans l'arbre
+
+Depuis la zone **Navigateur**, appuyer sur `/` ouvre une invite de recherche en bas de l'écran pour trouver rapidement des objets dans la base du nœud sélectionné (inspiré de l'outil *Search Objects* de pgAdmin4) :
+
+- **Objets recherchés** : tables, vues, vues matérialisées, fonctions (avec signature pour distinguer les surcharges), séquences, colonnes (de tables, vues et vues matérialisées), index et triggers, hors schémas système (`pg_*`, `information_schema`).
+- **Recherche à la saisie** : insensible à la casse, exécutée en tâche de fond via le template `templates/search/default/objects.sql` (avec échappement des jokers `_` et `%`, limitée aux 500 premiers résultats). Si le nœud sélectionné n'appartient pas à une base (ex. nœud serveur), la barre d'état invite à sélectionner d'abord une base.
+- **Affichage et navigation** : les résultats sont listés avec leur type, schéma, nom et chemin complet dans l'arbre ; `↑` / `↓` (et `PageUp` / `PageDown`) permettent de choisir, `←` / `→` / `Ctrl+U` éditent la saisie, `Échap` ferme.
+- **Saut dans l'arbre (`Entrée`)** : déplie automatiquement l'arbre jusqu'à l'objet sélectionné (en chargeant les nœuds intermédiaires manquants si besoin) et place le curseur dessus.
+- **Résultat suivant / précédent (`n` / `N`)** : dans l'arbre après une recherche, `n` passe au résultat suivant et `N` au précédent (en bouclant), en dépliant l'arbre à la demande.
+
 ## Structure
 
 | Fichier | Rôle |
@@ -117,6 +129,7 @@ pas enregistrées.
 | `src/edit.rs` | Curseur de cellule, édition et suppression dans la grille |
 | `src/insert.rs` | Formulaire et requête paramétrée d'insertion de lignes dans la grille |
 | `src/history.rs` | Historique des requêtes (persistance JSONL et panneau `F3`) |
+| `src/search.rs` | Recherche d'objets dans l'arbre (`/` et `n` / `N`) |
 | `src/db.rs` | Connexion et requêtes (`tokio-postgres`) |
 | `src/ddl.rs` | Génération du DDL complet d'une table |
 | `src/config.rs` | Liste des serveurs |
@@ -125,6 +138,7 @@ pas enregistrées.
 | `templates/` | Templates SQL, classés par version |
 | `templates/ddl/` | Requêtes catalogue versionnées pour le DDL des tables |
 | `templates/properties/` | Une requête de propriétés par type d'objet |
+| `templates/search/` | Requête catalogue pour la recherche d'objets dans l'arbre |
 
 ## DDL complet d'une table
 
