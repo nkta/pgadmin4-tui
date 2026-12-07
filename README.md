@@ -59,7 +59,10 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `Tab` | Changer de zone (arbre → requête → résultats) |
 | `→` / `←` | Déplier / replier un nœud (arbre) · déplacer le curseur de cellule (résultats) |
 | `/` dans l'arbre | Rechercher des objets dans la base courante (`↑`/`↓` choisir, `Entrée` aller à l'objet, `Échap` fermer) |
-| `n` / `N` dans l'arbre | Résultat suivant / précédent de la dernière recherche |
+| `n` dans l'arbre (serveur, base, schéma, Tables, Colonnes) | Créer un objet : nouvelle base, nouveau schéma, nouvelle table ou nouvelle colonne (avec aperçu SQL) |
+| `F2` dans l'arbre (table, colonne de table, schéma) | Renommer l'objet (`ALTER … RENAME`) avec aperçu SQL |
+| `Suppr` dans l'arbre (table, vue, colonne, index, schéma, fonction, séquence) | Supprimer l'objet (`DROP … [CASCADE]`) après confirmation du nom |
+| `n` / `N` dans l'arbre (autres nœuds) | Résultat suivant / précédent de la dernière recherche |
 | `e` dans les résultats | Éditer la cellule sélectionnée (`Entrée` valide, `Ctrl+N` met `NULL`, `Échap` annule) |
 | `D` dans les résultats | Supprimer la ligne sélectionnée après confirmation (`o` / `n`) |
 | `a` / `i` dans les résultats | Insérer une ligne (`↑`/`↓`/`Tab` : champ, `Ctrl+N` : `NULL`, `Entrée`/`Ctrl+S` : insérer, `Échap` : annuler) |
@@ -230,6 +233,29 @@ Comme les outils « Backup » et « Restore » de pgAdmin4, `pgadmin4-tui` pilot
   - `Échap` annule l'opération en cours en tuant le processus,
   - un **résumé** final affiche la durée, la taille du fichier (ou du dossier), le code de sortie et les dernières erreurs éventuelles.
 
+## Formulaires d'objets (création, renommage, suppression)
+
+Inspirés des boîtes de dialogue « Create / Properties / Drop » de pgAdmin4, des formulaires modaux permettent de créer, renommer et supprimer des objets directement depuis l'arbre, avec **aperçu en direct du SQL généré** (identifiants protégés par `qtIdent` / `quote_ident`, littéraux par `quote_literal`) avant exécution :
+
+- **Créer (`n` dans l'arbre)** :
+  - sur un **serveur** : **Nouvelle base** (`CREATE DATABASE`, nom, propriétaire, encodage avec suggestions, template) ;
+  - sur une **base** : **Nouveau schéma** (`CREATE SCHEMA`, nom, propriétaire, commentaire) ;
+  - sur un **schéma** ou son dossier **Tables** : **Nouvelle table** (`CREATE TABLE`, nom, commentaire, grille de colonnes avec nom, type + suggestions courantes, `NOT NULL`, `DEFAULT`, clé primaire simple ou composite) ;
+  - sur le dossier **Colonnes** d'une table : **Ajouter une colonne** (`ALTER TABLE … ADD COLUMN`, nom, type + suggestions, `NOT NULL`, `DEFAULT`, commentaire).
+  - Sur les autres nœuds de l'arbre, `n` continue de passer au résultat suivant de la dernière recherche `/`.
+- **Renommer (`F2` dans l'arbre)** : disponible sur une **table**, une **colonne de table** ou un **schéma** (`ALTER … RENAME`).
+- **Supprimer (`Suppr` dans l'arbre)** : disponible sur une **table**, **vue**, **vue matérialisée**, **colonne de table**, **index**, **schéma**, **fonction/procédure** (signature résolue dans `pg_proc`) ou **séquence**, avec case **CASCADE** et **confirmation obligatoire en saisissant exactement le nom de l'objet**.
+- **Raccourcis dans les formulaires** :
+  - `Tab` / `Maj+Tab` / `↑` / `↓` : naviguer entre les champs
+  - `Ctrl+A` / `Ctrl+D` (Nouvelle table) : ajouter / supprimer une ligne de colonne
+  - `Ctrl+T` ou `Alt+←` / `Alt+→` : faire défiler les suggestions courantes (types PostgreSQL, encodages, templates)
+  - `Espace` : cocher / décocher (`NOT NULL`, `PK`, `CASCADE`)
+  - `PageUp` / `PageDown` : faire défiler l'aperçu SQL
+  - `Ctrl+S` : exécuter en tâche de fond, rafraîchir automatiquement le nœud parent dans l'arbre et sélectionner l'objet créé ou renommé (ou le parent après suppression)
+  - `Échap` : annuler (ou annuler la requête en cours)
+
+Les templates SQL correspondants se trouvent dans `templates/forms/<objet>/<version>/` (`create.sql`, `update.sql`, `delete.sql`, `signature.sql`).
+
 ## Structure
 
 | Fichier | Rôle |
@@ -249,6 +275,7 @@ Comme les outils « Backup » et « Restore » de pgAdmin4, `pgadmin4-tui` pilot
 
 | `src/stats.rs` | Statistiques d'objets et de dossiers (`S`, transposition « Statistique / Valeur ») |
 | `src/backup.rs` | Sauvegarde et restauration (`b` / `R`, `pg_dump`, `pg_restore`, `psql`) |
+| `src/forms.rs` | Formulaires de création, renommage et suppression d'objets (`n`, `F2`, `Suppr`) avec aperçu SQL |
 | `src/db.rs` | Connexion et requêtes (`tokio-postgres`) |
 | `src/ddl.rs` | Génération du DDL complet d'une table |
 | `src/config.rs` | Liste des serveurs |
@@ -257,6 +284,7 @@ Comme les outils « Backup » et « Restore » de pgAdmin4, `pgadmin4-tui` pilot
 | `src/templates.rs` | Moteur de templates compatible pgAdmin |
 | `templates/` | Templates SQL, classés par version |
 | `templates/ddl/` | Requêtes catalogue versionnées pour le DDL des tables |
+| `templates/forms/` | Templates SQL versionnés pour les formulaires (`create.sql`, `update.sql`, `delete.sql`, `signature.sql`) |
 | `templates/properties/` | Une requête de propriétés par type d'objet |
 | `templates/roles/` | Requêtes versionnées pour les rôles (`nodes`, `properties`, `memberships`, `variables`) et droits (`grants`) |
 | `templates/search/` | Requête catalogue pour la recherche d'objets dans l'arbre |

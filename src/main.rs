@@ -8,6 +8,7 @@ mod ddl;
 mod edit;
 mod explain;
 mod export;
+mod forms;
 mod history;
 mod insert;
 mod roles;

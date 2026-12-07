@@ -1048,7 +1048,7 @@ mod tests {
 
         // S sur le serveur
         press(&mut app, KeyCode::Char('S'));
-        assert_eq!(app.result.columns, vec!["Statistique", "Valeur"]);
+        assert_eq!(app.result().columns, vec!["Statistique", "Valeur"]);
         assert!(app.status.contains("Statistiques du serveur"));
 
         // Déplier serveur -> base demo -> schéma ventes -> dossier Tables -> table clients
@@ -1061,7 +1061,7 @@ mod tests {
         select_node(&mut app, |n| n.kind == NodeKind::Schema && n.label == "ventes");
         press(&mut app, KeyCode::Char('S'));
         assert!(app.status.contains("Statistiques du schéma ventes"));
-        assert!(app.result.columns.contains(&"Taille totale".to_string()));
+        assert!(app.result().columns.contains(&"Taille totale".to_string()));
 
         press(&mut app, KeyCode::Right);
         // S sur le dossier Vues -> message explicite
@@ -1078,7 +1078,7 @@ mod tests {
         press(&mut app, KeyCode::Right);
         select_node(&mut app, |n| n.kind == NodeKind::Table && n.label == "clients");
         press(&mut app, KeyCode::Char('S'));
-        assert_eq!(app.result.columns, vec!["Statistique", "Valeur"]);
+        assert_eq!(app.result().columns, vec!["Statistique", "Valeur"]);
         assert!(app.status.contains("Statistiques de la table clients"));
 
         let screen = render_text(&mut app);
