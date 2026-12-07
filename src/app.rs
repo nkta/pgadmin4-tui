@@ -23,6 +23,7 @@ use crate::edit::{self, GridEdit, ModalAction};
 use crate::explain::{self, ExplainPanel, ExplainPlan};
 use crate::export::GridExport;
 use crate::history::{self, Action as HistoryAction, History};
+use crate::roles;
 use crate::search::{self, RevealAction, Search, SearchAction, SearchResult};
 use crate::templates::Templates;
 
@@ -55,6 +56,8 @@ pub enum NodeKind {
     Index,
     Constraint,
     Trigger,
+    LoginRole,
+    GroupRole,
 }
 
 /// Types de dossiers de l'arbre.
@@ -69,6 +72,7 @@ pub enum Coll {
     Indexes,
     Constraints,
     Triggers,
+    Roles,
 }
 
 impl Coll {
@@ -83,6 +87,7 @@ impl Coll {
             Coll::Indexes => "Index",
             Coll::Constraints => "Contraintes",
             Coll::Triggers => "Triggers",
+            Coll::Roles => "Rôles",
         }
     }
 
@@ -98,6 +103,7 @@ impl Coll {
             Coll::Indexes => ("indexes.sql", NodeKind::Index),
             Coll::Constraints => ("constraints.sql", NodeKind::Constraint),
             Coll::Triggers => ("triggers.sql", NodeKind::Trigger),
+            Coll::Roles => ("nodes.sql", NodeKind::LoginRole),
         }
     }
 }
@@ -115,6 +121,11 @@ impl NodeKind {
 
     pub fn is_leaf(self) -> bool {
         !matches!(self, NodeKind::Server | NodeKind::Database | NodeKind::Folder(_)) && self.folders().is_empty()
+    }
+
+    /// Rôle serveur (Login ou Group).
+    pub fn is_role(self) -> bool {
+        matches!(self, NodeKind::LoginRole | NodeKind::GroupRole)
     }
 
     /// Objet dont on peut afficher les lignes (aperçu).
@@ -137,7 +148,7 @@ impl NodeKind {
             NodeKind::Index => "index",
             NodeKind::Constraint => "constraint",
             NodeKind::Trigger => "trigger",
-            NodeKind::Folder(_) => return None,
+            NodeKind::LoginRole | NodeKind::GroupRole | NodeKind::Folder(_) => return None,
         })
     }
 
@@ -202,6 +213,7 @@ type ConnKey = (usize, String);
 /// Ce que renvoie une tâche de fond.
 enum Outcome {
     Children { parent: NodeKey, kind: NodeKind, items: Vec<(String, Option<u32>)> },
+    Roles { parent: NodeKey, items: Vec<roles::RoleNode> },
     /// Texte à placer dans l'éditeur (définition d'un objet).
     Editor { text: String, status: String },
     Rows { res: QueryResult, status: String },
@@ -385,6 +397,17 @@ impl App {
                 if self.search.has_pending_reveal() {
                     self.advance_search_reveal();
                 }
+            }
+            Ok(Outcome::Roles { parent, items }) => {
+                self.insert_nodes(parent, |p| {
+                    items
+                        .into_iter()
+                        .map(|r| {
+                            let kind = if r.can_login { NodeKind::LoginRole } else { NodeKind::GroupRole };
+                            p.child(kind, r.name, Some(r.oid))
+                        })
+                        .collect()
+                });
             }
             Ok(Outcome::Editor { text, status }) => {
                 self.editor = TextArea::from(text.lines().map(str::to_string).collect::<Vec<_>>());
@@ -652,6 +675,7 @@ impl App {
                 None => {}
             },
             KeyCode::Char('p') => self.properties(),
+            KeyCode::Char('g') => self.object_grants(),
             KeyCode::Char('c') => self.table_columns()?,
             KeyCode::Char('s') => self.show_definition(),
             KeyCode::Char('d') => self.toggle_dashboard(),
@@ -717,6 +741,15 @@ impl App {
             return;
         }
 
+        if node.kind == NodeKind::Folder(Coll::Roles) {
+            let db = self.servers[node.server].dbname.clone();
+            self.spawn(node.server, &db, "Chargement des rôles", move |conn, tpl| async move {
+                let items = roles::fetch_roles(&conn, &tpl, false).await?;
+                Ok(Outcome::Roles { parent, items })
+            });
+            return;
+        }
+
         let (db, file, kind) = match node.kind {
             NodeKind::Server => (self.servers[node.server].dbname.clone(), "databases.sql", NodeKind::Database),
             NodeKind::Database => (node.label.clone(), "schemas.sql", NodeKind::Schema),
@@ -741,7 +774,14 @@ impl App {
     }
 
     fn insert_children(&mut self, parent: NodeKey, kind: NodeKind, items: Vec<(String, Option<u32>)>) {
-        self.insert_nodes(parent, |p| items.into_iter().map(|(l, o)| p.child(kind, l, o)).collect());
+        let add_roles = parent.0 == NodeKind::Server;
+        self.insert_nodes(parent, |p| {
+            let mut nodes: Vec<Node> = items.into_iter().map(|(l, o)| p.child(kind, l, o)).collect();
+            if add_roles {
+                nodes.push(p.child(NodeKind::Folder(Coll::Roles), Coll::Roles.title().into(), None));
+            }
+            nodes
+        });
     }
 
     /// Insère sous `parent` les enfants construits par `make`, et le marque déplié.
@@ -795,6 +835,19 @@ impl App {
         let Some(n) = self.nodes.get(self.selected).cloned() else {
             return;
         };
+        if n.kind.is_role() {
+            let Some(oid) = n.oid else {
+                self.status = "Pas de définition SQL pour cet élément.".into();
+                return;
+            };
+            let db = self.servers[n.server].dbname.clone();
+            let name = n.label.clone();
+            self.spawn(n.server, &db, format!("DDL de {name}"), move |conn, tpl| async move {
+                let text = roles::fetch_role_ddl(&conn, &tpl, oid).await?;
+                Ok(Outcome::Editor { text, status: format!("DDL du rôle {name} · modifiable dans l'éditeur") })
+            });
+            return;
+        }
         if n.kind == NodeKind::Table {
             let (Some(oid), Some(db)) = (n.oid, n.db.clone()) else {
                 self.status = "Pas de définition SQL pour cet élément.".into();
@@ -864,6 +917,20 @@ impl App {
         let Some(n) = self.nodes.get(self.selected).cloned() else {
             return;
         };
+        if n.kind.is_role() {
+            let Some(oid) = n.oid else {
+                self.status = "Rôle introuvable.".into();
+                return;
+            };
+            let db = self.servers[n.server].dbname.clone();
+            let name = n.label.clone();
+            self.view = View::Query;
+            self.spawn(n.server, &db, format!("Propriétés de {name}"), move |conn, tpl| async move {
+                let res = roles::fetch_role_properties(&conn, &tpl, oid).await?;
+                Ok(Outcome::Rows { res, status: format!("Propriétés du rôle {name}") })
+            });
+            return;
+        }
         let Some(kind) = n.kind.properties_kind() else {
             self.status = "Pas de propriétés pour un dossier : sélectionne un objet.".into();
             return;
@@ -880,6 +947,27 @@ impl App {
             let sql = tpl.render("properties", &file, conn.version_num, ctx)?;
             let res = transpose(conn.run(&sql).await?).ok_or_else(|| anyhow!("objet introuvable"))?;
             Ok(Outcome::Rows { res, status: format!("Propriétés de {name}") })
+        });
+    }
+
+    /// Droits (ACL) sur une table, vue, séquence, fonction, schéma ou base.
+    fn object_grants(&mut self) {
+        let Some(n) = self.nodes.get(self.selected).cloned() else {
+            return;
+        };
+        let Some(kind) = roles::GrantObjectKind::from_node_kind(n.kind) else {
+            self.status = "Droits disponibles sur une table, vue, séquence, fonction, schéma ou base.".into();
+            return;
+        };
+        let (Some(oid), Some(db)) = (n.oid, n.db.clone()) else {
+            self.status = "Impossible de déterminer l'objet sélectionné.".into();
+            return;
+        };
+        let name = n.label.clone();
+        self.view = View::Query;
+        self.spawn(n.server, &db, format!("Droits de {name}"), move |conn, tpl| async move {
+            let (res, status) = roles::fetch_object_grants(&conn, &tpl, kind, oid, &name).await?;
+            Ok(Outcome::Rows { res, status })
         });
     }
 
