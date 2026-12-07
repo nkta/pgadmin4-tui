@@ -69,6 +69,7 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `Entrée` sur une fonction, un index, une contrainte, un trigger | Définition SQL dans l'éditeur |
 | `s` sur une table, une vue ou un rôle | DDL complet (table, rôle) ou définition SQL (vue) dans l'éditeur |
 | `p` sur n'importe quel objet (y compris un rôle) | Propriétés (liste « Propriété / Valeur ») |
+| `S` sur un serveur, une base, un schéma, un dossier ou un objet | Statistiques détaillées (« Statistique / Valeur » ou vue par objet triée par taille) |
 | `g` sur une table, vue, séquence, fonction, schéma ou base | Droits (ACL décodés : bénéficiaire, privilèges, `GRANT OPTION`, accordé par) |
 | `c` sur une table ou une vue | Colonnes en détail |
 | `b` sur une base, un schéma ou une table | Sauvegarde (`pg_dump`) : chemin, format (`custom`, `plain`, `directory`, `tar`) et options |
@@ -196,6 +197,23 @@ Comme les nœuds « Login/Group Roles » et l'onglet « Sécurité » de pgAdmin
 - **DDL complet d'un rôle (`s`)** : génère dans l'éditeur le script SQL rejouable du rôle (`CREATE ROLE … WITH …`, `GRANT` des rôles d'appartenance avec options PG 16+, `ALTER ROLE … [IN DATABASE …] SET …`, `COMMENT ON ROLE`), à partir des templates versionnés de `templates/roles/` (`default`, `9.5_plus`, `16_plus`).
 - **Droits sur les objets (`g`)** : sur une table, vue, vue matérialisée, séquence, fonction, schéma ou base, décode les ACL via `aclexplode` (et `acldefault` si l'ACL catalogue est `NULL`, avec mention « droits par défaut ») et affiche un tableau clair : **Bénéficiaire** (`PUBLIC` ou nom de rôle), **Privilèges** en clair (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `REFERENCES`, `TRIGGER`, `MAINTAIN`, `USAGE`, `CREATE`, `CONNECT`, `TEMPORARY`, `EXECUTE`…), **GRANT OPTION** (`oui` / `non`) et **Accordé par** (plus la colonne **Colonne** lorsque des droits au niveau colonne existent sur une table ou une vue).
 
+## Statistiques d'objets
+
+Comme l'onglet « Statistics » de pgAdmin4, appuyer sur `S` (majuscule) dans l'arbre affiche dans la grille **Résultats** les statistiques collectées par PostgreSQL :
+
+- **Objets individuels (tableau transposé « Statistique / Valeur »)** :
+  - **Serveur** : checkpoints (planifiés et demandés, temps d'écriture/sync), tampons écrits (`pg_stat_bgwriter` ; `pg_stat_checkpointer` à partir de PostgreSQL 17).
+  - **Base** : taille lisible (`pg_size_pretty`), connexions actives, commits / rollbacks, ratio de cache, blocs lus / touchés, tuples retournés / récupérés / insérés / mis à jour / supprimés, deadlocks, fichiers temporaires (nombre et taille), temps d'E/S, et métriques de sessions à partir de PostgreSQL 14.
+  - **Table et vue matérialisée** : tailles (totale, table, index, TOAST via `pg_size_pretty`), lignes estimées, parcours séquentiels / d'index (et horodatages dès PostgreSQL 16), tuples insérés / mis à jour / supprimés / HOT (et nouvelle page dès PG 16), tuples vivants / morts / modifiés depuis `ANALYZE` / insérés depuis `VACUUM` (PG 13+), dates et compteurs `VACUUM` / `AUTOVACUUM` / `ANALYZE` / `AUTOANALYZE`, ainsi que les blocs lus / touchés (`pg_statio` pour table, index et TOAST) et ratio de cache.
+  - **Index** (et **contrainte** adossée à un index : clé primaire, unique, exclusion) : taille, parcours d'index (`idx_scan` et `last_idx_scan` dès PG 16), tuples lus / récupérés, blocs lus / touchés et ratio de cache.
+  - **Fonction** : état de `track_functions`, nombre d'appels, temps total, temps propre et temps moyen par appel (un message dans la barre d'état signale si `track_functions = none`).
+  - **Séquence** : taille, blocs lus / touchés (`pg_statio_all_sequences`) et ratio de cache.
+  - **Colonne** : statistiques du planificateur (`pg_stats` : fraction `NULL`, largeur moyenne, valeurs distinctes, valeurs/fréquences fréquentes, corrélation, histogrammes d'intervalles dès PG 17).
+- **Schéma et dossiers de l'arbre (une ligne par objet)** :
+  - **Schéma**, **Tables**, **Vues matérialisées**, **Index**, **Séquences** et **Contraintes** : tableau récapitulatif (nom, taille, lignes estimées, tuples vivants/morts, scans, derniers vacuum/analyze…) **trié par taille décroissante**.
+  - **Fonctions** (triées par temps total) et **Colonnes** (triées par position).
+- Les requêtes SQL versionnées se trouvent dans `templates/stats/<objet>/<version>/stats.sql` (`default`, `10_plus`, `11_plus`, `13_plus`, `14_plus`, `16_plus`, `17_plus`), adaptées des templates `stats.sql` de pgAdmin4. Les valeurs `NULL` restent affichées (en gris italique) pour distinguer les compteurs non encore renseignés.
+
 ## Sauvegarde et restauration
 
 Comme les outils « Backup » et « Restore » de pgAdmin4, `pgadmin4-tui` pilote les utilitaires PostgreSQL locaux (`pg_dump`, `pg_restore` et `psql`) en tâche de fond :
@@ -228,6 +246,8 @@ Comme les outils « Backup » et « Restore » de pgAdmin4, `pgadmin4-tui` pilot
 | `src/roles.rs` | Rôles serveur (arbre, propriétés, DDL) et décodage des droits (ACL) |
 | `src/search.rs` | Recherche d'objets dans l'arbre (`/` et `n` / `N`) |
 | `src/tabs.rs` | Onglets de requête (`QueryTab`, `TabManager`, raccourcis, barre d'onglets, routage) |
+
+| `src/stats.rs` | Statistiques d'objets et de dossiers (`S`, transposition « Statistique / Valeur ») |
 | `src/backup.rs` | Sauvegarde et restauration (`b` / `R`, `pg_dump`, `pg_restore`, `psql`) |
 | `src/db.rs` | Connexion et requêtes (`tokio-postgres`) |
 | `src/ddl.rs` | Génération du DDL complet d'une table |
@@ -240,6 +260,7 @@ Comme les outils « Backup » et « Restore » de pgAdmin4, `pgadmin4-tui` pilot
 | `templates/properties/` | Une requête de propriétés par type d'objet |
 | `templates/roles/` | Requêtes versionnées pour les rôles (`nodes`, `properties`, `memberships`, `variables`) et droits (`grants`) |
 | `templates/search/` | Requête catalogue pour la recherche d'objets dans l'arbre |
+| `templates/stats/` | Requêtes statistiques versionnées par type d'objet (adaptées de pgAdmin4) |
 
 ## DDL complet d'une table
 

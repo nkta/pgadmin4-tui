@@ -31,6 +31,7 @@ use crate::search::{self, RevealAction, Search, SearchAction, SearchResult};
 use crate::tabs::{
     self, CloseOutcome, ConfirmAction, ConnKey, QueryTab, Routed, TabId, TabManager, TabShortcut,
 };
+use crate::stats;
 use crate::templates::Templates;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -854,6 +855,7 @@ impl App {
             KeyCode::Char('g') => self.object_grants(),
             KeyCode::Char('c') => self.table_columns()?,
             KeyCode::Char('s') => self.show_definition(),
+            KeyCode::Char('S') => self.object_stats(),
             KeyCode::Char('d') => self.toggle_dashboard(),
             KeyCode::Char('/') => self.open_search(),
             KeyCode::Char('n') => self.step_search_match(1),
@@ -1249,6 +1251,28 @@ impl App {
         self.view = View::Query;
         self.spawn_for_tab(n.server, &db, format!("Droits de {name}"), move |conn, tpl| async move {
             let (res, status) = roles::fetch_object_grants(&conn, &tpl, kind, oid, &name).await?;
+            Ok(Outcome::Rows { res, status })
+        });
+    }
+
+    /// Statistiques de l'objet ou du dossier sélectionné (`S`), inspiré de pgAdmin4.
+    fn object_stats(&mut self) {
+        let Some(n) = self.nodes.get(self.selected).cloned() else {
+            return;
+        };
+        let default_db = &self.servers[n.server].dbname;
+        let target = match stats::StatsTarget::from_node(&n, default_db) {
+            Ok(t) => t,
+            Err(msg) => {
+                self.status = msg.into();
+                return;
+            }
+        };
+        let db = target.db().to_string();
+        let label = target.busy_label();
+        self.view = View::Query;
+        self.spawn(n.server, &db, label, move |conn, tpl| async move {
+            let (res, status) = stats::fetch(&conn, &tpl, &target).await?;
             Ok(Outcome::Rows { res, status })
         });
     }

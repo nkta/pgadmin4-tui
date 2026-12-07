@@ -13,6 +13,7 @@ mod insert;
 mod roles;
 mod search;
 mod tabs;
+mod stats;
 mod templates;
 mod tls;
 mod ui;
