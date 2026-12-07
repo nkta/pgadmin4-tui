@@ -488,6 +488,7 @@ pub fn build_explain_sql(cleaned_sql: &str, analyze: bool) -> String {
 ///
 /// Ignore les commentaires (`--`, `/* ... */`), les chaînes (`'...'`, `$tag$...$tag$`)
 /// et les identifiants entre guillemets (`"..."`).
+#[cfg_attr(not(test), allow(dead_code))]
 pub fn is_modifying_query(sql: &str) -> bool {
     let tokens = tokenize_sql(sql);
     let Some(first) = tokens.iter().find(|t| t.kind == TokenKind::Word) else {
@@ -522,11 +523,12 @@ pub fn is_modifying_query(sql: &str) -> bool {
 /// Exécute `EXPLAIN` (ou `EXPLAIN ANALYZE, BUFFERS`) sur la connexion PostgreSQL
 /// et renvoie le plan parsé.
 ///
-/// Si `analyze` est vrai et que la requête modifie des données, la commande est
-/// entourée de `BEGIN` puis `ROLLBACK` (garanti même en cas d'erreur).
+/// Si `analyze` est vrai, la commande est TOUJOURS entourée de `BEGIN` puis
+/// `ROLLBACK` (garanti même en cas d'erreur) : la détection syntaxique ne voit pas
+/// un `SELECT` qui appelle une fonction modifiant des données.
 pub async fn fetch_explain(db: &Db, raw_sql: &str, analyze: bool) -> Result<ExplainPlan> {
     let cleaned = prepare_sql(raw_sql)?;
-    let needs_rollback = analyze && is_modifying_query(&cleaned);
+    let needs_rollback = analyze;
     let explain_sql = build_explain_sql(&cleaned, analyze);
 
     let res = if needs_rollback {
@@ -2261,7 +2263,7 @@ mod tests {
                 .await
                 .expect("EXPLAIN ANALYZE sur ventes.clients");
             assert!(ana.analyzed);
-            assert!(!ana.rolled_back);
+            assert!(ana.rolled_back); // ANALYZE toujours sous ROLLBACK
             assert!(ana.planning_time_ms.is_some());
             assert!(ana.execution_time_ms.is_some());
 

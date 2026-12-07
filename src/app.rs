@@ -23,6 +23,7 @@ use crate::edit::{self, GridEdit, ModalAction};
 use crate::explain::{self, ExplainPanel, ExplainPlan};
 use crate::export::GridExport;
 use crate::history::{self, Action as HistoryAction, History};
+use crate::search::{self, RevealAction, Search, SearchAction, SearchResult};
 use crate::templates::Templates;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -224,6 +225,12 @@ enum Outcome {
     },
     RowInserted { row: Option<Vec<Option<String>>> },
     Explain(ExplainPlan),
+    SearchResults {
+        generation: u64,
+        query: String,
+        results: Vec<SearchResult>,
+        truncated: bool,
+    },
     Dashboard(Snapshot),
 }
 
@@ -265,6 +272,7 @@ pub struct App {
     pub explain: ExplainPanel,
     pub history: History,
     pending_history: Option<history::Pending>,
+    pub search: Search,
     pub status: String,
     pub quit: bool,
 }
@@ -294,7 +302,7 @@ impl App {
         let status = if config.servers.is_empty() {
             format!("Aucun serveur. Édite {}", crate::config::path().display())
         } else {
-            "→ : déplier · Tab : zone · F5 : exécuter · F3 : historique · d : tableau de bord · q : quitter".into()
+            "→ : déplier · / : chercher · Tab : zone · F5 : exécuter · F3 : historique · d : tableau de bord · q : quitter".into()
         };
 
         let (tx, rx) = channel();
@@ -321,6 +329,7 @@ impl App {
             explain: ExplainPanel::default(),
             history: History::load(),
             pending_history: None,
+            search: Search::new(),
             status,
             quit: false,
         })
@@ -342,7 +351,13 @@ impl App {
         while let Ok(done) = self.rx.try_recv() {
             self.on_done(done);
         }
-        if self.view == View::Dashboard && self.busy.is_none() && self.dashboard.due() {
+        self.tick_search();
+        if self.view == View::Dashboard
+            && self.busy.is_none()
+            && !self.search.open
+            && !self.search.has_pending_reveal()
+            && self.dashboard.due()
+        {
             self.refresh_dashboard();
         }
     }
@@ -355,6 +370,7 @@ impl App {
         let pending = self.pending_history.take();
         match done.outcome {
             Err(e) => {
+                self.search.on_error();
                 let msg = format!("{e:#}");
                 let warn = pending.and_then(|p| self.history.record(p.finish_err(msg.clone(), done.elapsed_ms)).err());
                 self.status = match warn {
@@ -364,7 +380,12 @@ impl App {
                 // Évite de relancer en boucle une requête de tableau de bord qui échoue.
                 self.dashboard.last_refresh = Some(Instant::now());
             }
-            Ok(Outcome::Children { parent, kind, items }) => self.insert_children(parent, kind, items),
+            Ok(Outcome::Children { parent, kind, items }) => {
+                self.insert_children(parent, kind, items);
+                if self.search.has_pending_reveal() {
+                    self.advance_search_reveal();
+                }
+            }
             Ok(Outcome::Editor { text, status }) => {
                 self.editor = TextArea::from(text.lines().map(str::to_string).collect::<Vec<_>>());
                 self.status = status;
@@ -426,6 +447,9 @@ impl App {
             Ok(Outcome::Explain(plan)) => {
                 self.status = plan.status_line();
                 self.explain.open(plan);
+            }
+            Ok(Outcome::SearchResults { generation, query, results, truncated }) => {
+                self.search.apply_results(generation, query, results, truncated);
             }
             Ok(Outcome::Dashboard(snap)) => {
                 if self.view == View::Dashboard {
@@ -500,6 +524,7 @@ impl App {
     }
 
     fn cancel(&mut self) {
+        self.search.cancel_reveal();
         let Some(busy) = &self.busy else { return };
         match busy.cancel.clone() {
             Some(canceller) => {
@@ -530,6 +555,10 @@ impl App {
                 self.focus = Focus::Editor;
                 self.status = "Requête chargée depuis l'historique.".into();
             }
+            return;
+        }
+        if self.search.open {
+            self.on_search_key(key);
             return;
         }
         if key.code == KeyCode::Esc && self.busy.is_some() {
@@ -626,6 +655,9 @@ impl App {
             KeyCode::Char('c') => self.table_columns()?,
             KeyCode::Char('s') => self.show_definition(),
             KeyCode::Char('d') => self.toggle_dashboard(),
+            KeyCode::Char('/') => self.open_search(),
+            KeyCode::Char('n') => self.step_search_match(1),
+            KeyCode::Char('N') => self.step_search_match(-1),
             _ => {}
         }
         Ok(())
@@ -664,7 +696,11 @@ impl App {
     // ---------- Arbre ----------
 
     fn expand(&mut self) {
-        let Some(node) = self.nodes.get(self.selected).cloned() else {
+        self.expand_at(self.selected);
+    }
+
+    fn expand_at(&mut self, idx: usize) {
+        let Some(node) = self.nodes.get(idx).cloned() else {
             return;
         };
         if node.expanded || node.kind.is_leaf() {
@@ -1037,6 +1073,106 @@ impl App {
                 });
             }
         }
+    }
+
+    // ---------- Recherche dans l'arbre ----------
+
+    fn open_search(&mut self) {
+        let Some(node) = self.nodes.get(self.selected) else {
+            self.status = "Sélectionne d'abord une base dans l'arbre.".into();
+            return;
+        };
+        let Some(db) = node.db.clone() else {
+            self.status = "Sélectionne d'abord une base dans l'arbre.".into();
+            return;
+        };
+        let server = node.server;
+        let server_name = self.server_name(server).to_string();
+        self.search.open(server, server_name, db);
+    }
+
+    fn on_search_key(&mut self, key: KeyEvent) {
+        match self.search.on_key(key) {
+            SearchAction::None => {
+                if self.busy.is_none() {
+                    self.tick_search();
+                }
+            }
+            SearchAction::Close => {
+                if self.busy.is_some() {
+                    self.cancel();
+                }
+            }
+            SearchAction::Select { server, db, item, status } => {
+                self.search.start_reveal(server, &db, &item, status);
+                self.advance_search_reveal();
+            }
+        }
+    }
+
+    fn tick_search(&mut self) {
+        if self.busy.is_some() {
+            return;
+        }
+        let Some(q) = self.search.take_pending_query(Instant::now()) else {
+            return;
+        };
+        let query_text = q.query.clone();
+        let generation = q.generation;
+        self.spawn(q.server, &q.db, format!("Recherche « {} »", q.query), move |conn, tpl| async move {
+            let (results, truncated) = search::fetch_objects(&conn, &tpl, &query_text).await?;
+            Ok(Outcome::SearchResults { generation, query: query_text, results, truncated })
+        });
+    }
+
+    fn step_search_match(&mut self, delta: isize) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        match self.search.step_match(delta) {
+            Ok((server, db, item, status)) => {
+                self.search.start_reveal(server, &db, &item, status);
+                self.advance_search_reveal();
+            }
+            Err(msg) => self.status = msg,
+        }
+    }
+
+    fn advance_search_reveal(&mut self) {
+        for _ in 0..16 {
+            if self.busy.is_some() {
+                return;
+            }
+            match self.search.next_reveal_action(&self.nodes) {
+                None => return,
+                Some(RevealAction::Select(idx)) => {
+                    self.selected = idx;
+                    self.focus = Focus::Tree;
+                    if let Some(msg) = self.search.finish_reveal() {
+                        self.status = msg;
+                    }
+                    return;
+                }
+                Some(RevealAction::Expand(idx)) => {
+                    self.expand_at(idx);
+                    if self.busy.is_some() {
+                        return;
+                    }
+                    if !self.nodes.get(idx).is_some_and(|n| n.expanded) {
+                        self.search.cancel_reveal();
+                        self.status = "Impossible de déplier le nœud dans l'arbre.".into();
+                        return;
+                    }
+                }
+                Some(RevealAction::NotFound) => {
+                    self.search.cancel_reveal();
+                    self.status = "Objet introuvable dans l'arbre.".into();
+                    return;
+                }
+            }
+        }
+        self.search.cancel_reveal();
     }
 
     fn set_result(&mut self, res: QueryResult) {

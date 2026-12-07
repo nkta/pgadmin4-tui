@@ -149,6 +149,12 @@ impl GridExport {
                     self.mode = ExportMode::Idle;
                     return Some("Export annulé.".into());
                 }
+                if key.code == KeyCode::Char('u') && key.modifiers.contains(KeyModifiers::CONTROL) {
+                    // Ctrl+U : vider le chemin (ratatui-textarea l'utilise sinon pour « annuler »).
+                    prompt.input = new_single_line_textarea("");
+                    prompt.error = None;
+                    return None;
+                }
                 if key.code == KeyCode::Enter {
                     let raw = prompt.input.lines().join("");
                     let display_path = raw.trim().to_string();
@@ -265,7 +271,7 @@ impl GridExport {
                         err_area,
                     );
                     f.render_widget(
-                        Paragraph::new("Entrée : exporter (.csv, .tsv, .json, .md) · Échap : annuler")
+                        Paragraph::new("Entrée : exporter (.csv, .tsv, .json, .md) · Ctrl+U : vider · Échap : annuler")
                             .style(Style::default().fg(Color::DarkGray)),
                         hint_area,
                     );
@@ -274,7 +280,7 @@ impl GridExport {
                         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
                     f.render_widget(&prompt.input, input_area);
                     f.render_widget(
-                        Paragraph::new("Entrée : exporter (.csv, .tsv, .json, .md) · Échap : annuler")
+                        Paragraph::new("Entrée : exporter (.csv, .tsv, .json, .md) · Ctrl+U : vider · Échap : annuler")
                             .style(Style::default().fg(Color::DarkGray)),
                         hint_area,
                     );

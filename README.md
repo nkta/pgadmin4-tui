@@ -43,6 +43,8 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 |---|---|
 | `Tab` | Changer de zone (arbre → requête → résultats) |
 | `→` / `←` | Déplier / replier un nœud (arbre) · déplacer le curseur de cellule (résultats) |
+| `/` dans l'arbre | Rechercher des objets dans la base courante (`↑`/`↓` choisir, `Entrée` aller à l'objet, `Échap` fermer) |
+| `n` / `N` dans l'arbre | Résultat suivant / précédent de la dernière recherche |
 | `e` dans les résultats | Éditer la cellule sélectionnée (`Entrée` valide, `Ctrl+N` met `NULL`, `Échap` annule) |
 | `D` dans les résultats | Supprimer la ligne sélectionnée après confirmation (`o` / `n`) |
 | `a` / `i` dans les résultats | Insérer une ligne (`↑`/`↓`/`Tab` : champ, `Ctrl+N` : `NULL`, `Entrée`/`Ctrl+S` : insérer, `Échap` : annuler) |
@@ -128,7 +130,7 @@ Comme la fonction « Explain » de pgAdmin4 (avec mise en évidence inspirée d'
 
 - **`F7`** : exécute `EXPLAIN (FORMAT JSON)` sans exécuter la requête (coûts estimés, lignes estimées et largeur de ligne).
 - **`F8`** ou **`Maj+F7`** : exécute `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` pour mesurer les temps réels, les lignes réelles, les boucles et l'utilisation des tampons (`BUFFERS`). `F8` est proposé en plus de `Maj+F7` car certains émulateurs de terminal ne transmettent pas `Maj+F7` de façon fiable.
-- **Protection des données (`BEGIN … ROLLBACK`)** : `EXPLAIN ANALYZE` exécutant réellement la requête, toute instruction qui modifie des données ou le schéma (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, CTE modifiant des données, `SELECT INTO`, `CREATE TABLE AS`, `REFRESH MATERIALIZED VIEW`…) est automatiquement enveloppée dans une transaction `BEGIN … ROLLBACK` (y compris en cas d'erreur), avec un indicateur `ROLLBACK (données inchangées)` dans le panneau.
+- **Protection des données (`BEGIN … ROLLBACK`)** : `EXPLAIN ANALYZE` exécutant réellement la requête, il est **toujours** enveloppé dans une transaction `BEGIN … ROLLBACK` (y compris en cas d'erreur), même pour un `SELECT` (qui peut appeler une fonction modifiant des données). Indicateur `ROLLBACK (données inchangées)` dans le panneau.
 - **Affichage et mise en évidence** :
   - Une ligne par nœud avec indentation graphique, type de nœud (`Seq Scan`, `Index Scan sur …`, `Hash Join`, `Parallel Seq Scan`…), relation/index, coût estimé, lignes estimées vs réelles, facteur d'erreur d'estimation, temps exclusif (% du temps total), temps inclusif et boucles (avec prise en compte du parallélisme `Gather` / `Gather Merge`).
   - Mise en évidence en couleur des nœuds les plus coûteux en **temps exclusif** (jaune ≥ 10 %, rouge clair ≥ 25 %, rouge gras ≥ 50 %) et des **grosses erreurs d'estimation** (facteur > 10 en jaune, > 100 en rouge gras).
@@ -137,6 +139,16 @@ Comme la fonction « Explain » de pgAdmin4 (avec mise en évidence inspirée d'
   - `↑` / `↓` (ou `k` / `j`), `PageUp` / `PageDown`, `Home` / `End` : naviguer dans l'arbre
   - `Entrée` : ouvrir le détail du nœud sélectionné (métriques calculées et toutes ses propriétés JSON, défilables avec `↑`/`↓`/`PageUp`/`PageDown`)
   - `Échap` : fermer le détail, puis fermer le panneau
+
+## Recherche dans l'arbre
+
+Depuis la zone **Navigateur**, appuyer sur `/` ouvre une invite de recherche en bas de l'écran pour trouver rapidement des objets dans la base du nœud sélectionné (inspiré de l'outil *Search Objects* de pgAdmin4) :
+
+- **Objets recherchés** : tables, vues, vues matérialisées, fonctions (avec signature pour distinguer les surcharges), séquences, colonnes (de tables, vues et vues matérialisées), index et triggers, hors schémas système (`pg_*`, `information_schema`).
+- **Recherche à la saisie** : insensible à la casse, exécutée en tâche de fond via le template `templates/search/default/objects.sql` (avec échappement des jokers `_` et `%`, limitée aux 500 premiers résultats). Si le nœud sélectionné n'appartient pas à une base (ex. nœud serveur), la barre d'état invite à sélectionner d'abord une base.
+- **Affichage et navigation** : les résultats sont listés avec leur type, schéma, nom et chemin complet dans l'arbre ; `↑` / `↓` (et `PageUp` / `PageDown`) permettent de choisir, `←` / `→` / `Ctrl+U` éditent la saisie, `Échap` ferme.
+- **Saut dans l'arbre (`Entrée`)** : déplie automatiquement l'arbre jusqu'à l'objet sélectionné (en chargeant les nœuds intermédiaires manquants si besoin) et place le curseur dessus.
+- **Résultat suivant / précédent (`n` / `N`)** : dans l'arbre après une recherche, `n` passe au résultat suivant et `N` au précédent (en bouclant), en dépliant l'arbre à la demande.
 
 ## Structure
 
@@ -151,6 +163,7 @@ Comme la fonction « Explain » de pgAdmin4 (avec mise en évidence inspirée d'
 | `src/insert.rs` | Formulaire et requête paramétrée d'insertion de lignes dans la grille |
 | `src/explain.rs` | Plan d'exécution PostgreSQL (`F7` / `F8`, parsing JSON, temps exclusifs, panneau arborescent) |
 | `src/history.rs` | Historique des requêtes (persistance JSONL et panneau `F3`) |
+| `src/search.rs` | Recherche d'objets dans l'arbre (`/` et `n` / `N`) |
 | `src/db.rs` | Connexion et requêtes (`tokio-postgres`) |
 | `src/ddl.rs` | Génération du DDL complet d'une table |
 | `src/config.rs` | Liste des serveurs |
@@ -159,6 +172,7 @@ Comme la fonction « Explain » de pgAdmin4 (avec mise en évidence inspirée d'
 | `templates/` | Templates SQL, classés par version |
 | `templates/ddl/` | Requêtes catalogue versionnées pour le DDL des tables |
 | `templates/properties/` | Une requête de propriétés par type d'objet |
+| `templates/search/` | Requête catalogue pour la recherche d'objets dans l'arbre |
 
 ## DDL complet d'une table
 

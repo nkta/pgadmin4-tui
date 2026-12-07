@@ -33,6 +33,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.history.open {
         crate::history::draw(f, &mut app.history, main);
     }
+    if app.search.open {
+        crate::search::draw(f, &mut app.search, main);
+    }
 
     let text = match &app.busy {
         Some(b) => {

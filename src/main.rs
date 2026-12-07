@@ -8,6 +8,7 @@ mod explain;
 mod export;
 mod history;
 mod insert;
+mod search;
 mod templates;
 mod tls;
 mod ui;
