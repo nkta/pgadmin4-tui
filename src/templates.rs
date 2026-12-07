@@ -97,11 +97,22 @@ fn needs_quoting(ident: &str) -> bool {
     !(valid_start && valid_rest) || RESERVED.contains(&ident)
 }
 
-fn quote_ident(ident: &str) -> String {
+/// Quote un identifiant PostgreSQL uniquement si nécessaire.
+pub fn quote_ident(ident: &str) -> String {
     if needs_quoting(ident) {
         format!("\"{}\"", ident.replace('"', "\"\""))
     } else {
         ident.to_string()
+    }
+}
+
+/// Quote une chaîne en littéral SQL PostgreSQL (`'...'` ou `E'...'`).
+pub fn quote_literal(s: &str) -> String {
+    let escaped = s.replace('\'', "''");
+    if s.contains('\\') {
+        format!("E'{}'", escaped.replace('\\', "\\\\"))
+    } else {
+        format!("'{escaped}'")
     }
 }
 
@@ -139,15 +150,7 @@ fn qt_literal(value: Value, _args: Rest<Value>) -> String {
         // minijinja affiche les booléens « True »/« False » : SQL attend true/false.
         ValueKind::Bool => if value.is_true() { "true" } else { "false" }.into(),
         ValueKind::Number => value.to_string(),
-        _ => {
-            let s = value.to_string();
-            let escaped = s.replace('\'', "''");
-            if s.contains('\\') {
-                format!("E'{}'", escaped.replace('\\', "\\\\"))
-            } else {
-                format!("'{escaped}'")
-            }
-        }
+        _ => quote_literal(&value.to_string()),
     }
 }
 
