@@ -3,6 +3,7 @@ mod config;
 mod dashboard;
 mod db;
 mod templates;
+mod tls;
 mod ui;
 
 use std::time::Duration;

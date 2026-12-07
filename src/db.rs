@@ -1,7 +1,8 @@
 //! Accès PostgreSQL via `tokio-postgres`.
 
-use anyhow::Result;
-use tokio_postgres::{CancelToken, Client, NoTls, SimpleQueryMessage};
+use anyhow::{Context, Result};
+use tokio_postgres::{CancelToken, Client, SimpleQueryMessage};
+use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::config::Server;
 
@@ -12,6 +13,23 @@ pub struct Db {
     client: Client,
     /// Ex. 170004 pour PostgreSQL 17.4 (même format que pgAdmin).
     pub version_num: u32,
+    /// Vrai si la connexion est chiffrée (TLS).
+    pub ssl: bool,
+    /// Gardé pour envoyer les demandes d'annulation par le même canal chiffré.
+    tls: MakeRustlsConnect,
+}
+
+/// De quoi annuler la requête en cours, depuis une autre tâche.
+#[derive(Clone)]
+pub struct Canceller {
+    token: CancelToken,
+    tls: MakeRustlsConnect,
+}
+
+impl Canceller {
+    pub async fn cancel(self) -> Result<()> {
+        Ok(self.token.cancel_query(self.tls).await?)
+    }
 }
 
 #[derive(Debug, Default, Clone)]
@@ -33,22 +51,30 @@ impl Db {
         if let Some(pw) = server.password() {
             cfg.password(pw);
         }
-        // TODO : support TLS (tokio-postgres-rustls).
-        let (client, connection) = cfg.connect(NoTls).await?;
+        cfg.ssl_mode(server.sslmode.postgres());
+        let tls = crate::tls::connector(server).context("configuration TLS")?;
+        let (client, connection) = cfg.connect(tls.clone()).await?;
         tokio::spawn(async move {
             // Les erreurs de connexion remontent lors de la requête suivante.
             let _ = connection.await;
         });
 
-        let rows = client.query_one("SELECT current_setting('server_version_num')::int", &[]).await?;
-        let version_num = rows.get::<_, i32>(0) as u32;
+        let row = client
+            .query_one(
+                "SELECT current_setting('server_version_num')::int,
+                        COALESCE((SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid = pg_catalog.pg_backend_pid()), false)",
+                &[],
+            )
+            .await?;
+        let version_num = row.get::<_, i32>(0) as u32;
+        let ssl = row.get::<_, bool>(1);
 
-        Ok(Self { client, version_num })
+        Ok(Self { client, version_num, ssl, tls })
     }
 
-    /// Jeton pour annuler la requête en cours depuis une autre tâche.
-    pub fn cancel_token(&self) -> CancelToken {
-        self.client.cancel_token()
+    /// Pour annuler la requête en cours depuis une autre tâche.
+    pub fn canceller(&self) -> Canceller {
+        Canceller { token: self.client.cancel_token(), tls: self.tls.clone() }
     }
 
     /// Exécute du SQL brut (protocole simple : toutes les valeurs en texte).

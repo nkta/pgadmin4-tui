@@ -96,9 +96,10 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_editor(f: &mut Frame, app: &mut App, area: Rect) {
-    let title = match (&app.current, app.current_version()) {
-        (Some((srv, db)), Some(v)) => {
-            format!(" Requête · {}/{} · PG {}.{} ", app.server_name(*srv), db, v / 10000, v % 10000)
+    let title = match (&app.current, app.current_conn_info()) {
+        (Some((srv, db)), Some((v, ssl))) => {
+            let tls = if ssl { "TLS" } else { "non chiffré" };
+            format!(" Requête · {}/{} · PG {}.{} · {tls} ", app.server_name(*srv), db, v / 10000, v % 10000)
         }
         _ => " Requête ".into(),
     };

@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+use crate::tls::SslMode;
+
 use anyhow::{Context, Result};
 use serde::Deserialize;
 
@@ -15,6 +17,11 @@ port = 5432
 user = "postgres"
 # password = "postgres"   # sinon : variable d'environnement PGPASSWORD
 dbname = "postgres"
+# Chiffrement, comme libpq : disable, prefer (défaut), require, verify-ca, verify-full.
+# sslmode = "verify-full"
+# sslrootcert = "~/.postgresql/root.crt"   # CA de confiance (sinon : celles du système)
+# sslcert = "~/.postgresql/postgresql.crt" # certificat client (facultatif)
+# sslkey = "~/.postgresql/postgresql.key"
 "#;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -27,6 +34,11 @@ pub struct Server {
     pub password: Option<String>,
     #[serde(default = "default_db")]
     pub dbname: String,
+    #[serde(default)]
+    pub sslmode: SslMode,
+    pub sslrootcert: Option<PathBuf>,
+    pub sslcert: Option<PathBuf>,
+    pub sslkey: Option<PathBuf>,
 }
 
 impl Server {

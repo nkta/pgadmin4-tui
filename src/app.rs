@@ -15,11 +15,10 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::widgets::TableState;
 use ratatui_textarea::TextArea;
 use tokio::runtime::Runtime;
-use tokio_postgres::{CancelToken, NoTls};
 
 use crate::config::{Config, Server};
 use crate::dashboard::{self, Dashboard, Snapshot, Tab};
-use crate::db::{Db, QueryResult};
+use crate::db::{Canceller, Db, QueryResult};
 use crate::templates::Templates;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,7 +212,7 @@ struct Done {
 pub struct Busy {
     pub label: String,
     pub started: Instant,
-    cancel: Option<CancelToken>,
+    cancel: Option<Canceller>,
 }
 
 pub struct App {
@@ -296,8 +295,9 @@ impl App {
         &self.servers[idx].name
     }
 
-    pub fn current_version(&self) -> Option<u32> {
-        self.current.as_ref().and_then(|k| self.conns.get(k)).map(|d| d.version_num)
+    /// Version et chiffrement de la connexion courante.
+    pub fn current_conn_info(&self) -> Option<(u32, bool)> {
+        self.current.as_ref().and_then(|k| self.conns.get(k)).map(|d| (d.version_num, d.ssl))
     }
 
     // ---------- Boucle ----------
@@ -373,7 +373,7 @@ impl App {
         self.busy = Some(Busy {
             label: label.into(),
             started: Instant::now(),
-            cancel: existing.as_ref().map(|d| d.cancel_token()),
+            cancel: existing.as_ref().map(|d| d.canceller()),
         });
 
         let server = self.servers[srv].clone();
@@ -401,9 +401,9 @@ impl App {
     fn cancel(&mut self) {
         let Some(busy) = &self.busy else { return };
         match busy.cancel.clone() {
-            Some(token) => {
+            Some(canceller) => {
                 self.rt.spawn(async move {
-                    let _ = token.cancel_query(NoTls).await;
+                    let _ = canceller.cancel().await;
                 });
                 self.status = "Annulation demandée…".into();
             }

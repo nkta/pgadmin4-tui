@@ -22,6 +22,21 @@ password = "postgres"   # optionnel, sinon PGPASSWORD
 dbname = "postgres"
 ```
 
+## Connexion chiffrée (TLS)
+
+Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
+
+| Clé | Rôle |
+|---|---|
+| `sslmode` | `disable`, `prefer` (défaut), `require`, `verify-ca`, `verify-full` |
+| `sslrootcert` | CA de confiance (sinon `~/.postgresql/root.crt`, sinon celles du système) |
+| `sslcert` / `sslkey` | Certificat client (sinon ceux de `~/.postgresql/`, s'ils existent) |
+
+- `prefer` et `require` chiffrent sans vérifier le certificat, comme libpq.
+- Pour un vrai serveur, préférer `verify-full`.
+- Le titre de l'éditeur indique si la connexion est chiffrée.
+- TLS assuré par rustls (pas d'OpenSSL).
+
 ## Touches
 
 | Touche | Action |
@@ -49,6 +64,7 @@ dbname = "postgres"
 | `src/dashboard.rs` | Tableau de bord (templates pgAdmin) |
 | `src/db.rs` | Connexion et requêtes (`tokio-postgres`) |
 | `src/config.rs` | Liste des serveurs |
+| `src/tls.rs` | Connexion chiffrée (rustls) |
 | `src/templates.rs` | Moteur de templates compatible pgAdmin |
 | `templates/` | Templates SQL, classés par version |
 | `templates/properties/` | Une requête de propriétés par type d'objet |
@@ -66,7 +82,6 @@ Leur licence (PostgreSQL License) est dans `NOTICE`.
 
 ## Limites actuelles
 
-- Pas de TLS.
 - Une seule requête à la fois.
 - Résultats limités à 10 000 lignes.
 - Objets de l'arbre : tables, vues, vues matérialisées, fonctions, séquences ;

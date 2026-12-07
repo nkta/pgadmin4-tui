@@ -9,5 +9,7 @@ SELECT pg_catalog.version() AS "Version",
        CASE WHEN pg_catalog.pg_is_in_recovery() THEN 'oui' ELSE 'non' END AS "Serveur secondaire (standby)",
        pg_catalog.current_setting('max_connections') AS "Connexions max",
        (SELECT count(*) FROM pg_catalog.pg_stat_activity) AS "Connexions ouvertes",
+       (SELECT CASE WHEN ssl THEN 'oui · ' || version || ' · ' || cipher ELSE 'non' END
+          FROM pg_catalog.pg_stat_ssl WHERE pid = pg_catalog.pg_backend_pid()) AS "Connexion chiffrée (TLS)",
        pg_catalog.current_setting('server_encoding') AS "Encodage",
        pg_catalog.current_setting('TimeZone') AS "Fuseau horaire";
