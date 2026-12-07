@@ -22,6 +22,7 @@ dbname = "postgres"
 # sslrootcert = "~/.postgresql/root.crt"   # CA de confiance (sinon : celles du système)
 # sslcert = "~/.postgresql/postgresql.crt" # certificat client (facultatif)
 # sslkey = "~/.postgresql/postgresql.key"
+# pg_bin_dir = "/usr/lib/postgresql/17/bin" # dossier de pg_dump / pg_restore / psql (facultatif)
 "#;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -39,6 +40,8 @@ pub struct Server {
     pub sslrootcert: Option<PathBuf>,
     pub sslcert: Option<PathBuf>,
     pub sslkey: Option<PathBuf>,
+    /// Dossier contenant `pg_dump`, `pg_restore` et `psql` (sinon : recherche dans `PATH`).
+    pub pg_bin_dir: Option<PathBuf>,
 }
 
 impl Server {

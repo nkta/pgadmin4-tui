@@ -20,6 +20,7 @@ port = 5432
 user = "postgres"
 password = "postgres"   # optionnel, sinon PGPASSWORD
 dbname = "postgres"
+# pg_bin_dir = "/usr/lib/postgresql/17/bin" # optionnel : dossier de pg_dump / pg_restore / psql
 ```
 
 ## Connexion chiffrée (TLS)
@@ -55,6 +56,8 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `s` sur une table ou une vue | DDL complet (table) ou définition SQL (vue) dans l'éditeur |
 | `p` sur n'importe quel objet | Propriétés (liste « Propriété / Valeur ») |
 | `c` sur une table ou une vue | Colonnes en détail |
+| `b` sur une base, un schéma ou une table | Sauvegarde (`pg_dump`) : chemin, format (`custom`, `plain`, `directory`, `tar`) et options |
+| `R` sur une base | Restauration (`pg_restore` ou `psql -f`) depuis un fichier/dossier, avec confirmation explicite |
 | `d` | Ouvrir / fermer le tableau de bord |
 | `1` à `5` | Onglet du tableau de bord (activité, verrous, tx préparées, configuration, réplication) |
 | `F5` | Exécuter la requête |
@@ -150,6 +153,22 @@ Depuis la zone **Navigateur**, appuyer sur `/` ouvre une invite de recherche en 
 - **Saut dans l'arbre (`Entrée`)** : déplie automatiquement l'arbre jusqu'à l'objet sélectionné (en chargeant les nœuds intermédiaires manquants si besoin) et place le curseur dessus.
 - **Résultat suivant / précédent (`n` / `N`)** : dans l'arbre après une recherche, `n` passe au résultat suivant et `N` au précédent (en bouclant), en dépliant l'arbre à la demande.
 
+## Sauvegarde et restauration
+
+Comme les outils « Backup » et « Restore » de pgAdmin4, `pgadmin4-tui` pilote les utilitaires PostgreSQL locaux (`pg_dump`, `pg_restore` et `psql`) en tâche de fond :
+
+- **Détection des binaires et des versions** : à l'ouverture de la modale, l'outil requis est recherché dans `pg_bin_dir` (si renseigné dans le bloc `[[servers]]` de `config.toml`) ou dans le `PATH`, puis sa version (`--version`) est comparée à celle du serveur. Un message clair signale son absence ou une version majeure inférieure à celle du serveur.
+- **Sauvegarde (`b` dans l'arbre)** : disponible sur une **base**, un **schéma** ou une **table**. Ouvre une fenêtre modale avec :
+  - le **chemin cible** (défaut `~/<base>-AAAAMMJJ-HHMMSS.dump`, expansion de `~`, confirmation `o`/`n` avant écrasement d'un fichier existant),
+  - le **format** : `Custom (.dump)`, `Plain (.sql)`, `Directory` (dossier) ou `Tar (.tar)` — choisi à la touche (`←`/`→`, `Espace` ou `c`/`p`/`d`/`t`) ou déduit automatiquement de l'extension,
+  - les **options cochables** : schéma seul (`--schema-only`), données seules (`--data-only`), sans propriétaire (`--no-owner`), sans privilèges (`--no-privileges`), et nettoyage avant création (`--clean --if-exists`, format `plain` uniquement).
+- **Restauration (`R` dans l'arbre)** : disponible sur une **base**. Choisit automatiquement `pg_restore` (archives `custom`, `tar`, `directory` — y compris détection par en-tête `PGDMP`) ou `psql -f` (scripts `.sql`), avec sélection manuelle possible, options (`--clean --if-exists` et `--no-owner` pour `pg_restore`, `--single-transaction` pour `pg_restore` et `psql`), et **confirmation explicite (`o` / `n`)** avant toute exécution.
+- **Sécurité et suivi en direct** :
+  - tous les paramètres de connexion sont transmis exclusivement par variables d'environnement libpq (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGSSLMODE`, `PGSSLROOTCERT`, `PGSSLCERT`, `PGSSLKEY` — jamais le mot de passe en argument),
+  - la sortie `--verbose` défile en temps réel dans un panneau défilable (`↑`/`↓`, `PageUp`/`PageDown`, `Home`/`End`),
+  - `Échap` annule l'opération en cours en tuant le processus,
+  - un **résumé** final affiche la durée, la taille du fichier (ou du dossier), le code de sortie et les dernières erreurs éventuelles.
+
 ## Structure
 
 | Fichier | Rôle |
@@ -164,6 +183,7 @@ Depuis la zone **Navigateur**, appuyer sur `/` ouvre une invite de recherche en 
 | `src/explain.rs` | Plan d'exécution PostgreSQL (`F7` / `F8`, parsing JSON, temps exclusifs, panneau arborescent) |
 | `src/history.rs` | Historique des requêtes (persistance JSONL et panneau `F3`) |
 | `src/search.rs` | Recherche d'objets dans l'arbre (`/` et `n` / `N`) |
+| `src/backup.rs` | Sauvegarde et restauration (`b` / `R`, `pg_dump`, `pg_restore`, `psql`) |
 | `src/db.rs` | Connexion et requêtes (`tokio-postgres`) |
 | `src/ddl.rs` | Génération du DDL complet d'une table |
 | `src/config.rs` | Liste des serveurs |

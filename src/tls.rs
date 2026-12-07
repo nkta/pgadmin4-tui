@@ -45,6 +45,17 @@ impl SslMode {
             SslMode::Require | SslMode::VerifyCa | SslMode::VerifyFull => M::Require,
         }
     }
+
+    /// Nom libpq du mode TLS (pour la variable d'environnement `PGSSLMODE`).
+    pub fn as_libpq_str(self) -> &'static str {
+        match self {
+            SslMode::Disable => "disable",
+            SslMode::Prefer => "prefer",
+            SslMode::Require => "require",
+            SslMode::VerifyCa => "verify-ca",
+            SslMode::VerifyFull => "verify-full",
+        }
+    }
 }
 
 /// Connecteur TLS pour un serveur de la config.

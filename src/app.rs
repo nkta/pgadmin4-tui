@@ -16,6 +16,7 @@ use ratatui::widgets::TableState;
 use ratatui_textarea::TextArea;
 use tokio::runtime::Runtime;
 
+use crate::backup::{BackupPanel, BackupTarget};
 use crate::config::{Config, Server};
 use crate::dashboard::{self, Dashboard, Snapshot, Tab};
 use crate::db::{Canceller, Db, QueryResult};
@@ -273,6 +274,7 @@ pub struct App {
     pub history: History,
     pending_history: Option<history::Pending>,
     pub search: Search,
+    pub backup: BackupPanel,
     pub status: String,
     pub quit: bool,
 }
@@ -330,6 +332,7 @@ impl App {
             history: History::load(),
             pending_history: None,
             search: Search::new(),
+            backup: BackupPanel::default(),
             status,
             quit: false,
         })
@@ -351,10 +354,14 @@ impl App {
         while let Ok(done) = self.rx.try_recv() {
             self.on_done(done);
         }
+        if let Some(msg) = self.backup.tick() {
+            self.status = msg;
+        }
         self.tick_search();
         if self.view == View::Dashboard
             && self.busy.is_none()
             && !self.search.open
+            && !self.backup.is_open()
             && !self.search.has_pending_reveal()
             && self.dashboard.due()
         {
@@ -541,7 +548,14 @@ impl App {
 
     pub fn on_key(&mut self, key: KeyEvent) {
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            self.backup.abort();
             self.quit = true;
+            return;
+        }
+        if self.backup.is_open() {
+            if let Some(msg) = self.backup.on_key(key, &self.rt) {
+                self.status = msg;
+            }
             return;
         }
         if key.code == KeyCode::F(3) {
@@ -658,6 +672,8 @@ impl App {
             KeyCode::Char('/') => self.open_search(),
             KeyCode::Char('n') => self.step_search_match(1),
             KeyCode::Char('N') => self.step_search_match(-1),
+            KeyCode::Char('b') => self.open_backup(),
+            KeyCode::Char('R') => self.open_restore(),
             _ => {}
         }
         Ok(())
@@ -1178,6 +1194,61 @@ impl App {
     fn set_result(&mut self, res: QueryResult) {
         self.result = res;
         self.reset_result_view();
+    }
+
+    // ---------- Sauvegarde et restauration ----------
+
+    fn server_version(&self, srv: usize) -> Option<u32> {
+        self.conns.iter().find(|((s, _), _)| *s == srv).map(|(_, d)| d.version_num)
+    }
+
+    fn open_backup(&mut self) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        let Some(node) = self.nodes.get(self.selected) else {
+            return;
+        };
+        let target = match node.kind {
+            NodeKind::Database => BackupTarget::Database { db: node.label.clone() },
+            NodeKind::Schema => match &node.db {
+                Some(db) => BackupTarget::Schema { db: db.clone(), schema: node.label.clone() },
+                None => return,
+            },
+            NodeKind::Table => match (&node.db, &node.schema) {
+                (Some(db), Some(schema)) => BackupTarget::Table {
+                    db: db.clone(),
+                    schema: schema.clone(),
+                    table: node.label.clone(),
+                },
+                _ => return,
+            },
+            _ => {
+                self.status = "Sélectionne une base, un schéma ou une table pour sauvegarder (b).".into();
+                return;
+            }
+        };
+        let server = self.servers[node.server].clone();
+        let ver = self.server_version(node.server);
+        self.status = self.backup.open_backup(server, ver, target, &self.rt);
+    }
+
+    fn open_restore(&mut self) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        let Some(node) = self.nodes.get(self.selected) else {
+            return;
+        };
+        if node.kind != NodeKind::Database {
+            self.status = "Sélectionne une base dans l'arbre pour restaurer (R).".into();
+            return;
+        }
+        let server = self.servers[node.server].clone();
+        let ver = self.server_version(node.server);
+        self.status = self.backup.open_restore(server, ver, node.label.clone(), &self.rt);
     }
 
     fn reset_result_view(&mut self) {
