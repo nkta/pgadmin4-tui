@@ -54,6 +54,8 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `d` | Ouvrir / fermer le tableau de bord |
 | `1` à `5` | Onglet du tableau de bord (activité, verrous, tx préparées, configuration, réplication) |
 | `F5` | Exécuter la requête |
+| `F7` | Plan d'exécution estimé (`EXPLAIN (FORMAT JSON)`) |
+| `F8` / `Maj+F7` | Plan d'exécution réel (`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`) |
 | `F3` | Ouvrir / fermer l'historique des requêtes (`/` filtrer, `Entrée` recharger, `Échap` fermer) |
 | `Échap` | Annuler la requête en cours, sinon quitter l'éditeur |
 | `q` / `Ctrl+C` | Quitter |
@@ -106,6 +108,22 @@ pas enregistrées.
   - `Entrée` : recharger la requête dans l'éditeur
   - `Échap` ou `F3` : fermer le panneau
 
+## Plan d'exécution (EXPLAIN)
+
+Comme la fonction « Explain » de pgAdmin4 (avec mise en évidence inspirée d'explain.depesz.com), le plan d'exécution de la requête présente dans l'éditeur s'ouvre dans un panneau arborescent dédié :
+
+- **`F7`** : exécute `EXPLAIN (FORMAT JSON)` sans exécuter la requête (coûts estimés, lignes estimées et largeur de ligne).
+- **`F8`** ou **`Maj+F7`** : exécute `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)` pour mesurer les temps réels, les lignes réelles, les boucles et l'utilisation des tampons (`BUFFERS`). `F8` est proposé en plus de `Maj+F7` car certains émulateurs de terminal ne transmettent pas `Maj+F7` de façon fiable.
+- **Protection des données (`BEGIN … ROLLBACK`)** : `EXPLAIN ANALYZE` exécutant réellement la requête, toute instruction qui modifie des données ou le schéma (`INSERT`, `UPDATE`, `DELETE`, `MERGE`, CTE modifiant des données, `SELECT INTO`, `CREATE TABLE AS`, `REFRESH MATERIALIZED VIEW`…) est automatiquement enveloppée dans une transaction `BEGIN … ROLLBACK` (y compris en cas d'erreur), avec un indicateur `ROLLBACK (données inchangées)` dans le panneau.
+- **Affichage et mise en évidence** :
+  - Une ligne par nœud avec indentation graphique, type de nœud (`Seq Scan`, `Index Scan sur …`, `Hash Join`, `Parallel Seq Scan`…), relation/index, coût estimé, lignes estimées vs réelles, facteur d'erreur d'estimation, temps exclusif (% du temps total), temps inclusif et boucles (avec prise en compte du parallélisme `Gather` / `Gather Merge`).
+  - Mise en évidence en couleur des nœuds les plus coûteux en **temps exclusif** (jaune ≥ 10 %, rouge clair ≥ 25 %, rouge gras ≥ 50 %) et des **grosses erreurs d'estimation** (facteur > 10 en jaune, > 100 en rouge gras).
+  - En bas du panneau : temps de planification et d'exécution totaux (et triggers éventuels), plus un aperçu des conditions (`Filter`, `Index Cond`, `Hash Cond`, `Sort Key`…) et tampons du nœud sélectionné.
+- **Touches dans le panneau** :
+  - `↑` / `↓` (ou `k` / `j`), `PageUp` / `PageDown`, `Home` / `End` : naviguer dans l'arbre
+  - `Entrée` : ouvrir le détail du nœud sélectionné (métriques calculées et toutes ses propriétés JSON, défilables avec `↑`/`↓`/`PageUp`/`PageDown`)
+  - `Échap` : fermer le détail, puis fermer le panneau
+
 ## Structure
 
 | Fichier | Rôle |
@@ -116,6 +134,7 @@ pas enregistrées.
 | `src/dashboard.rs` | Tableau de bord (templates pgAdmin) |
 | `src/edit.rs` | Curseur de cellule, édition et suppression dans la grille |
 | `src/insert.rs` | Formulaire et requête paramétrée d'insertion de lignes dans la grille |
+| `src/explain.rs` | Plan d'exécution PostgreSQL (`F7` / `F8`, parsing JSON, temps exclusifs, panneau arborescent) |
 | `src/history.rs` | Historique des requêtes (persistance JSONL et panneau `F3`) |
 | `src/db.rs` | Connexion et requêtes (`tokio-postgres`) |
 | `src/ddl.rs` | Génération du DDL complet d'une table |

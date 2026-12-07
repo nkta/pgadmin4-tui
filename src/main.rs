@@ -4,6 +4,7 @@ mod dashboard;
 mod db;
 mod ddl;
 mod edit;
+mod explain;
 mod history;
 mod insert;
 mod templates;

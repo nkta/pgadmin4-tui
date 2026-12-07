@@ -20,6 +20,7 @@ use crate::config::{Config, Server};
 use crate::dashboard::{self, Dashboard, Snapshot, Tab};
 use crate::db::{Canceller, Db, QueryResult};
 use crate::edit::{self, GridEdit, ModalAction};
+use crate::explain::{self, ExplainPanel, ExplainPlan};
 use crate::history::{self, Action as HistoryAction, History};
 use crate::templates::Templates;
 
@@ -221,6 +222,7 @@ enum Outcome {
         columns: Vec<crate::insert::ColumnInfo>,
     },
     RowInserted { row: Option<Vec<Option<String>>> },
+    Explain(ExplainPlan),
     Dashboard(Snapshot),
 }
 
@@ -258,6 +260,7 @@ pub struct App {
     pub col_offset: usize,
     pub edit: GridEdit,
     pub dashboard: Dashboard,
+    pub explain: ExplainPanel,
     pub history: History,
     pending_history: Option<history::Pending>,
     pub status: String,
@@ -312,6 +315,7 @@ impl App {
             col_offset: 0,
             edit: GridEdit::default(),
             dashboard: Dashboard::new(),
+            explain: ExplainPanel::default(),
             history: History::load(),
             pending_history: None,
             status,
@@ -416,6 +420,10 @@ impl App {
                     self.status = "Insertion effectuée, mais aucune ligne retournée.".into();
                 }
             },
+            Ok(Outcome::Explain(plan)) => {
+                self.status = plan.status_line();
+                self.explain.open(plan);
+            }
             Ok(Outcome::Dashboard(snap)) => {
                 if self.view == View::Dashboard {
                     self.edit.clear_source();
@@ -529,8 +537,23 @@ impl App {
             self.on_edit_modal_key(key);
             return;
         }
+        if self.explain.open {
+            self.explain.on_key(key);
+            return;
+        }
         if key.code == KeyCode::F(5) {
             self.execute_editor();
+            return;
+        }
+        if key.code == KeyCode::F(7) && !key.modifiers.contains(KeyModifiers::SHIFT) {
+            self.explain_editor(false);
+            return;
+        }
+        if (key.code == KeyCode::F(7) && key.modifiers.contains(KeyModifiers::SHIFT))
+            || key.code == KeyCode::F(8)
+            || key.code == KeyCode::F(19)
+        {
+            self.explain_editor(true);
             return;
         }
         if key.code == KeyCode::Tab {
@@ -867,6 +890,27 @@ impl App {
 
     fn execute_editor(&mut self) {
         self.run_editor(true);
+    }
+
+    fn explain_editor(&mut self, analyze: bool) {
+        let sql = self.editor.lines().join("\n");
+        if sql.trim().is_empty() {
+            self.status = "Aucune requête dans l'éditeur.".into();
+            return;
+        }
+        let Some((srv, db)) = self.current.clone() else {
+            self.status = "Aucune connexion : déplie d'abord une base dans l'arbre.".into();
+            return;
+        };
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        let label = if analyze { "EXPLAIN ANALYZE" } else { "EXPLAIN" };
+        self.spawn(srv, &db, label, move |conn, _| async move {
+            let plan = explain::fetch_explain(&conn, &sql, analyze).await?;
+            Ok(Outcome::Explain(plan))
+        });
     }
 
     fn run_editor(&mut self, record_history: bool) {
