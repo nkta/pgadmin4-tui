@@ -20,6 +20,7 @@ use crate::config::{Config, Server};
 use crate::dashboard::{self, Dashboard, Snapshot, Tab};
 use crate::db::{Canceller, Db, QueryResult};
 use crate::edit::{self, GridEdit, ModalAction};
+use crate::export::GridExport;
 use crate::history::{self, Action as HistoryAction, History};
 use crate::templates::Templates;
 
@@ -257,6 +258,7 @@ pub struct App {
     pub result_state: TableState,
     pub col_offset: usize,
     pub edit: GridEdit,
+    pub export: GridExport,
     pub dashboard: Dashboard,
     pub history: History,
     pending_history: Option<history::Pending>,
@@ -311,6 +313,7 @@ impl App {
             result_state: TableState::default(),
             col_offset: 0,
             edit: GridEdit::default(),
+            export: GridExport::default(),
             dashboard: Dashboard::new(),
             history: History::load(),
             pending_history: None,
@@ -529,6 +532,12 @@ impl App {
             self.on_edit_modal_key(key);
             return;
         }
+        if self.export.is_modal() {
+            if let Some(msg) = self.export.handle_modal_key(key, &self.result) {
+                self.status = msg;
+            }
+            return;
+        }
         if key.code == KeyCode::F(5) {
             self.execute_editor();
             return;
@@ -616,6 +625,13 @@ impl App {
             KeyCode::Char('e') => self.start_cell_edit(),
             KeyCode::Char('D') => self.start_row_delete(),
             KeyCode::Char('a') | KeyCode::Char('i') => self.start_row_insert(),
+            KeyCode::Char('x') => self.status = self.export.start_prompt(&self.result),
+            KeyCode::Char('y') => {
+                self.status = self.export.copy_cell(&self.result, self.result_state.selected(), self.edit.selected_col);
+            }
+            KeyCode::Char('Y') => {
+                self.status = self.export.copy_row(&self.result, self.result_state.selected());
+            }
             KeyCode::Char('d') => self.toggle_dashboard(),
             KeyCode::Char('q') => self.quit = true,
             _ => {}
@@ -987,6 +1003,7 @@ impl App {
     fn reset_result_view(&mut self) {
         self.col_offset = 0;
         self.edit.reset_cursor();
+        self.export.close();
         self.result_state = TableState::default();
         if !self.result.rows.is_empty() {
             self.result_state.select(Some(0));

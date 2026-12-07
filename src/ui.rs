@@ -195,4 +195,5 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
         .cell_highlight_style(cell_style);
     f.render_stateful_widget(table, area, &mut app.result_state);
     app.edit.draw_overlay(f, area);
+    app.export.draw_overlay(f, area);
 }

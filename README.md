@@ -46,6 +46,8 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `e` dans les résultats | Éditer la cellule sélectionnée (`Entrée` valide, `Ctrl+N` met `NULL`, `Échap` annule) |
 | `D` dans les résultats | Supprimer la ligne sélectionnée après confirmation (`o` / `n`) |
 | `a` / `i` dans les résultats | Insérer une ligne (`↑`/`↓`/`Tab` : champ, `Ctrl+N` : `NULL`, `Entrée`/`Ctrl+S` : insérer, `Échap` : annuler) |
+| `x` dans les résultats | Exporter tout le résultat courant vers un fichier (`.csv`, `.tsv`, `.json`, `.md`) |
+| `y` / `Y` dans les résultats | Copier la cellule courante (`y`) ou la ligne courante en TSV (`Y`) dans le presse-papier |
 | `Entrée` sur une table, vue ou séquence | Aperçu des 100 premières lignes |
 | `Entrée` sur une fonction, un index, une contrainte, un trigger | Définition SQL dans l'éditeur |
 | `s` sur une table ou une vue | DDL complet (table) ou définition SQL (vue) dans l'éditeur |
@@ -78,6 +80,18 @@ Depuis la zone **Résultats**, sur l'aperçu d'une table modifiable (avec clé p
 - **Navigation et saisie** : `↑` / `↓` ou `Tab` / `Maj+Tab` pour changer de champ (avec défilement si la table comporte de nombreuses colonnes). Un champ laissé vide vaut `DEFAULT` (colonne omise de l'`INSERT`, ou `DEFAULT VALUES` si toutes les colonnes sont omises). `Ctrl+N` force un `NULL` explicite (y compris pour écraser un `DEFAULT` ; `Retour arrière` revient à `DEFAULT`).
 - **Validation** : `Entrée` passe au champ suivant puis valide sur le dernier champ saisissable ; `Ctrl+S` valide depuis n'importe quel champ ; `Échap` annule.
 - **Exécution** : la requête `INSERT INTO schema.table (cols) VALUES ($1, …) RETURNING …` est exécutée en mode paramétré en tâche de fond (identifiants quotés), puis la ligne retournée par PostgreSQL (avec ses valeurs générées et par défaut) est ajoutée à la fin de la grille et sélectionnée automatiquement.
+
+## Export et presse-papier
+
+Depuis la zone **Résultats**, il est possible d'exporter tout le résultat courant (aperçu de table, requête libre, propriétés, tableau de bord…) ou de copier rapidement une valeur :
+
+- **Export complet (`x`)** : ouvre une invite proposant par défaut `~/pgadmin4-tui-export-AAAAMMJJ-HHMMSS.csv` (heure locale, expansion de `~` prise en charge). Le format est déduit automatiquement de l'extension du fichier :
+  - `.csv` : RFC 4180 (séparateur virgule `,`, fins de ligne `CRLF`, ligne d'en-tête, guillemets doubles si nécessaire, `NULL` = champ vide).
+  - `.tsv` : valeurs séparées par des tabulations, ligne d'en-tête, échappement de `\`, `\t`, `\r`, `\n`, `NULL` = champ vide.
+  - `.json` : tableau d'objets JSON préservant l'ordre des colonnes, `NULL` = `null`.
+  - `.md` : tableau Markdown (GFM) avec échappement de `|` et des retours à la ligne (`<br>`), `NULL` = cellule vide.
+- **Protection contre l'écrasement** : si le fichier cible existe déjà, une confirmation explicite (`o` / `n`) est demandée avant toute écriture. La barre d'état confirme ensuite le nombre de lignes exportées et le chemin.
+- **Copie presse-papier (`y` / `Y`)** : `y` copie la cellule sous le curseur (`NULL` → chaîne vide) et `Y` copie toute la ligne courante au format TSV. La copie utilise la séquence **OSC 52** (fonctionne directement en SSH sans dépendance externe) et tente en complément `wl-copy` (Wayland) ou `xclip` (X11) s'ils sont disponibles.
 
 ## Historique des requêtes
 
@@ -115,6 +129,7 @@ pas enregistrées.
 | `src/ui.rs` | Affichage |
 | `src/dashboard.rs` | Tableau de bord (templates pgAdmin) |
 | `src/edit.rs` | Curseur de cellule, édition et suppression dans la grille |
+| `src/export.rs` | Export des résultats (CSV, TSV, JSON, Markdown) et copie presse-papier (OSC 52) |
 | `src/insert.rs` | Formulaire et requête paramétrée d'insertion de lignes dans la grille |
 | `src/history.rs` | Historique des requêtes (persistance JSONL et panneau `F3`) |
 | `src/db.rs` | Connexion et requêtes (`tokio-postgres`) |
