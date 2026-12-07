@@ -691,11 +691,23 @@ impl App {
         Some((n.server, n.db.clone()?, n.schema.clone()?, n.label.clone()))
     }
 
-    /// Affiche dans l'éditeur la définition SQL de l'objet sélectionné (fonction, index…).
+    /// Affiche dans l'éditeur la définition SQL de l'objet sélectionné (table, vue, fonction, index…).
     fn show_definition(&mut self) {
         let Some(n) = self.nodes.get(self.selected).cloned() else {
             return;
         };
+        if n.kind == NodeKind::Table {
+            let (Some(oid), Some(db)) = (n.oid, n.db.clone()) else {
+                self.status = "Pas de définition SQL pour cet élément.".into();
+                return;
+            };
+            let name = n.label.clone();
+            self.spawn(n.server, &db, format!("DDL de {name}"), move |conn, tpl| async move {
+                let text = crate::ddl::fetch_table_ddl(&conn, &tpl, oid).await?;
+                Ok(Outcome::Editor { text, status: format!("DDL de {name} · modifiable dans l'éditeur") })
+            });
+            return;
+        }
         let (Some(kind), Some(oid), Some(db)) = (n.kind.definition_kind(), n.oid, n.db.clone()) else {
             self.status = "Pas de définition SQL pour cet élément.".into();
             return;
