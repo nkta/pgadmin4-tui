@@ -1236,6 +1236,7 @@ mod tests {
             sslrootcert: None,
             sslcert: None,
             sslkey: None,
+            pg_bin_dir: None,
         };
 
         let rt = tokio::runtime::Runtime::new().unwrap();

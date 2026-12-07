@@ -1041,6 +1041,7 @@ mod tests {
             sslrootcert: None,
             sslcert: None,
             sslkey: None,
+            pg_bin_dir: None,
         };
         let db = crate::db::Db::connect(&srv, "demo").await.unwrap();
         let sql = "SELECT id, libelle, note FROM (VALUES \

@@ -1000,6 +1000,7 @@ mod tests {
             sslrootcert: None,
             sslcert: None,
             sslkey: None,
+            pg_bin_dir: None,
         };
 
         // Réinitialise les données du schéma edit_test pour rendre le test rejouable.

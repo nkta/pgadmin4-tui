@@ -979,6 +979,7 @@ mod tests {
             sslrootcert: None,
             sslcert: None,
             sslkey: None,
+            pg_bin_dir: None,
         }
     }
 
