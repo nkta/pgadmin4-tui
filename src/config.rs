@@ -1,0 +1,73 @@
+//! Chargement de la liste des serveurs depuis `~/.config/pgadmin4-tui/config.toml`.
+
+use std::path::PathBuf;
+
+use anyhow::{Context, Result};
+use serde::Deserialize;
+
+const EXAMPLE: &str = r#"# Liste des serveurs PostgreSQL affichés dans l'arbre.
+# Dupliquer le bloc [[servers]] pour en ajouter.
+
+[[servers]]
+name = "local"
+host = "localhost"
+port = 5432
+user = "postgres"
+# password = "postgres"   # sinon : variable d'environnement PGPASSWORD
+dbname = "postgres"
+"#;
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct Server {
+    pub name: String,
+    pub host: String,
+    #[serde(default = "default_port")]
+    pub port: u16,
+    pub user: String,
+    pub password: Option<String>,
+    #[serde(default = "default_db")]
+    pub dbname: String,
+}
+
+impl Server {
+    pub fn password(&self) -> Option<String> {
+        self.password
+            .clone()
+            .or_else(|| std::env::var("PGPASSWORD").ok())
+    }
+}
+
+fn default_port() -> u16 {
+    5432
+}
+
+fn default_db() -> String {
+    "postgres".into()
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct Config {
+    #[serde(default)]
+    pub servers: Vec<Server>,
+}
+
+pub fn path() -> PathBuf {
+    dirs::config_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("pgadmin4-tui")
+        .join("config.toml")
+}
+
+/// Charge la config. Crée un fichier d'exemple au premier lancement.
+pub fn load() -> Result<Config> {
+    let path = path();
+    if !path.exists() {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        std::fs::write(&path, EXAMPLE)?;
+    }
+    let text = std::fs::read_to_string(&path)
+        .with_context(|| format!("lecture de {}", path.display()))?;
+    toml::from_str(&text).with_context(|| format!("syntaxe de {}", path.display()))
+}

@@ -1,0 +1,109 @@
+//! Accès PostgreSQL via `tokio-postgres`.
+
+use anyhow::Result;
+use tokio_postgres::{CancelToken, Client, NoTls, SimpleQueryMessage};
+
+use crate::config::Server;
+
+/// Nombre maximal de lignes gardées pour l'affichage.
+pub const MAX_ROWS: usize = 10_000;
+
+pub struct Db {
+    client: Client,
+    /// Ex. 170004 pour PostgreSQL 17.4 (même format que pgAdmin).
+    pub version_num: u32,
+}
+
+#[derive(Debug, Default, Clone)]
+pub struct QueryResult {
+    pub columns: Vec<String>,
+    pub rows: Vec<Vec<Option<String>>>,
+    pub message: String,
+    pub truncated: bool,
+}
+
+impl Db {
+    pub async fn connect(server: &Server, dbname: &str) -> Result<Self> {
+        let mut cfg = tokio_postgres::Config::new();
+        cfg.host(&server.host)
+            .port(server.port)
+            .user(&server.user)
+            .dbname(dbname)
+            .application_name("pgadmin4-tui");
+        if let Some(pw) = server.password() {
+            cfg.password(pw);
+        }
+        // TODO : support TLS (tokio-postgres-rustls).
+        let (client, connection) = cfg.connect(NoTls).await?;
+        tokio::spawn(async move {
+            // Les erreurs de connexion remontent lors de la requête suivante.
+            let _ = connection.await;
+        });
+
+        let rows = client.query_one("SELECT current_setting('server_version_num')::int", &[]).await?;
+        let version_num = rows.get::<_, i32>(0) as u32;
+
+        Ok(Self { client, version_num })
+    }
+
+    /// Jeton pour annuler la requête en cours depuis une autre tâche.
+    pub fn cancel_token(&self) -> CancelToken {
+        self.client.cancel_token()
+    }
+
+    /// Exécute du SQL brut (protocole simple : toutes les valeurs en texte).
+    /// Renvoie le résultat de la dernière instruction.
+    pub async fn run(&self, sql: &str) -> Result<QueryResult> {
+        let messages = self.client.simple_query(sql).await?;
+        let mut current = QueryResult::default();
+        let mut last = QueryResult::default();
+
+        for msg in messages {
+            match msg {
+                SimpleQueryMessage::RowDescription(cols) => {
+                    current.columns = cols.iter().map(|c| c.name().to_string()).collect();
+                }
+                SimpleQueryMessage::Row(row) => {
+                    if current.columns.is_empty() {
+                        current.columns =
+                            row.columns().iter().map(|c| c.name().to_string()).collect();
+                    }
+                    if current.rows.len() >= MAX_ROWS {
+                        current.truncated = true;
+                        continue;
+                    }
+                    let values = (0..row.len()).map(|i| row.get(i).map(str::to_string)).collect();
+                    current.rows.push(values);
+                }
+                SimpleQueryMessage::CommandComplete(n) => {
+                    current.message = format!("{n} ligne(s)");
+                    last = std::mem::take(&mut current);
+                }
+                _ => {}
+            }
+        }
+        Ok(last)
+    }
+
+    /// Exécute une requête et renvoie la première colonne de chaque ligne.
+    /// Liste d'objets : 1re colonne = libellé, 2e colonne (facultative) = oid.
+    pub async fn list(&self, sql: &str) -> Result<Vec<(String, Option<u32>)>> {
+        let res = self.run(sql).await?;
+        Ok(res
+            .rows
+            .into_iter()
+            .filter_map(|r| {
+                let mut it = r.into_iter();
+                let label = it.next().flatten()?;
+                let oid = it.next().flatten().and_then(|o| o.parse().ok());
+                Some((label, oid))
+            })
+            .collect())
+    }
+
+    /// Première cellule du résultat (ex. : une définition SQL).
+    pub async fn scalar(&self, sql: &str) -> Result<Option<String>> {
+        let res = self.run(sql).await?;
+        Ok(res.rows.into_iter().next().and_then(|r| r.into_iter().next().flatten()))
+    }
+}

@@ -1,0 +1,715 @@
+//! État de l'application et gestion des touches.
+//!
+//! Les accès à la base tournent en tâche de fond (runtime tokio).
+//! Chaque tâche renvoie un `Done` par un canal, lu à chaque tour de boucle (`tick`).
+//! Une seule tâche à la fois : `busy` est rempli tant qu'elle tourne.
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::sync::Arc;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::time::Instant;
+
+use anyhow::{Result, anyhow};
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use ratatui::widgets::TableState;
+use ratatui_textarea::TextArea;
+use tokio::runtime::Runtime;
+use tokio_postgres::{CancelToken, NoTls};
+
+use crate::config::{Config, Server};
+use crate::dashboard::{self, Dashboard, Snapshot, Tab};
+use crate::db::{Db, QueryResult};
+use crate::templates::Templates;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Focus {
+    Tree,
+    Editor,
+    Results,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum View {
+    Query,
+    Dashboard,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NodeKind {
+    Server,
+    Database,
+    Schema,
+    /// Dossier qui regroupe des objets d'un même type (comme les « collections » de pgAdmin).
+    Folder(Coll),
+    Table,
+    View,
+    MatView,
+    Function,
+    Sequence,
+    Column,
+    Index,
+    Constraint,
+    Trigger,
+}
+
+/// Types de dossiers de l'arbre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Coll {
+    Tables,
+    Views,
+    MatViews,
+    Functions,
+    Sequences,
+    Columns,
+    Indexes,
+    Constraints,
+    Triggers,
+}
+
+impl Coll {
+    pub fn title(self) -> &'static str {
+        match self {
+            Coll::Tables => "Tables",
+            Coll::Views => "Vues",
+            Coll::MatViews => "Vues matérialisées",
+            Coll::Functions => "Fonctions",
+            Coll::Sequences => "Séquences",
+            Coll::Columns => "Colonnes",
+            Coll::Indexes => "Index",
+            Coll::Constraints => "Contraintes",
+            Coll::Triggers => "Triggers",
+        }
+    }
+
+    /// Template qui liste le contenu du dossier, et type des éléments.
+    fn source(self) -> (&'static str, NodeKind) {
+        match self {
+            Coll::Tables => ("tables.sql", NodeKind::Table),
+            Coll::Views => ("views.sql", NodeKind::View),
+            Coll::MatViews => ("mviews.sql", NodeKind::MatView),
+            Coll::Functions => ("functions.sql", NodeKind::Function),
+            Coll::Sequences => ("sequences.sql", NodeKind::Sequence),
+            Coll::Columns => ("table_columns.sql", NodeKind::Column),
+            Coll::Indexes => ("indexes.sql", NodeKind::Index),
+            Coll::Constraints => ("constraints.sql", NodeKind::Constraint),
+            Coll::Triggers => ("triggers.sql", NodeKind::Trigger),
+        }
+    }
+}
+
+impl NodeKind {
+    /// Dossiers affichés sous un nœud, sans requête.
+    fn folders(self) -> &'static [Coll] {
+        match self {
+            NodeKind::Schema => &[Coll::Tables, Coll::Views, Coll::MatViews, Coll::Functions, Coll::Sequences],
+            NodeKind::Table => &[Coll::Columns, Coll::Indexes, Coll::Constraints, Coll::Triggers],
+            NodeKind::View | NodeKind::MatView => &[Coll::Columns],
+            _ => &[],
+        }
+    }
+
+    pub fn is_leaf(self) -> bool {
+        !matches!(self, NodeKind::Server | NodeKind::Database | NodeKind::Folder(_)) && self.folders().is_empty()
+    }
+
+    /// Objet dont on peut afficher les lignes (aperçu).
+    fn is_relation(self) -> bool {
+        matches!(self, NodeKind::Table | NodeKind::View | NodeKind::MatView | NodeKind::Sequence)
+    }
+
+    /// Nom passé au template `definition.sql`.
+    fn definition_kind(self) -> Option<&'static str> {
+        Some(match self {
+            NodeKind::Function => "function",
+            NodeKind::Index => "index",
+            NodeKind::Constraint => "constraint",
+            NodeKind::Trigger => "trigger",
+            NodeKind::View => "view",
+            NodeKind::MatView => "mview",
+            _ => return None,
+        })
+    }
+}
+
+/// Un nœud porte son contexte : base, schéma et table qui le contiennent (ou qu'il est).
+#[derive(Debug, Clone)]
+pub struct Node {
+    pub kind: NodeKind,
+    pub label: String,
+    pub depth: usize,
+    pub expanded: bool,
+    pub server: usize,
+    pub db: Option<String>,
+    pub schema: Option<String>,
+    pub table: Option<String>,
+    pub oid: Option<u32>,
+}
+
+/// Identifie un nœud de façon stable, même si l'arbre bouge pendant un chargement.
+type NodeKey = (NodeKind, usize, Option<String>, Option<String>, Option<String>, String);
+
+impl Node {
+    fn key(&self) -> NodeKey {
+        (self.kind, self.server, self.db.clone(), self.schema.clone(), self.table.clone(), self.label.clone())
+    }
+
+    /// Enfant de ce nœud : hérite du contexte, et le complète selon son type.
+    fn child(&self, kind: NodeKind, label: String, oid: Option<u32>) -> Node {
+        Node {
+            kind,
+            depth: self.depth + 1,
+            expanded: false,
+            server: self.server,
+            db: if kind == NodeKind::Database { Some(label.clone()) } else { self.db.clone() },
+            schema: if kind == NodeKind::Schema { Some(label.clone()) } else { self.schema.clone() },
+            table: if matches!(kind, NodeKind::Table | NodeKind::View | NodeKind::MatView) {
+                Some(label.clone())
+            } else {
+                self.table.clone()
+            },
+            oid,
+            label,
+        }
+    }
+}
+
+type ConnKey = (usize, String);
+
+/// Ce que renvoie une tâche de fond.
+enum Outcome {
+    Children { parent: NodeKey, kind: NodeKind, items: Vec<(String, Option<u32>)> },
+    /// Texte à placer dans l'éditeur (définition d'un objet).
+    Editor { text: String, status: String },
+    Rows { res: QueryResult, status: String },
+    Dashboard(Snapshot),
+}
+
+struct Done {
+    key: ConnKey,
+    new_conn: Option<Arc<Db>>,
+    outcome: Result<Outcome>,
+}
+
+pub struct Busy {
+    pub label: String,
+    pub started: Instant,
+    cancel: Option<CancelToken>,
+}
+
+pub struct App {
+    rt: Runtime,
+    tx: Sender<Done>,
+    rx: Receiver<Done>,
+    templates: Arc<Templates>,
+    servers: Vec<Server>,
+    conns: HashMap<ConnKey, Arc<Db>>,
+    /// Connexion utilisée par l'éditeur et le tableau de bord : (serveur, base).
+    pub current: Option<ConnKey>,
+    pub busy: Option<Busy>,
+
+    pub focus: Focus,
+    pub view: View,
+    pub nodes: Vec<Node>,
+    pub selected: usize,
+    pub editor: TextArea<'static>,
+    pub result: QueryResult,
+    pub result_state: TableState,
+    pub col_offset: usize,
+    pub dashboard: Dashboard,
+    pub status: String,
+    pub quit: bool,
+}
+
+impl App {
+    pub fn new(config: Config) -> Result<Self> {
+        let nodes = config
+            .servers
+            .iter()
+            .enumerate()
+            .map(|(i, s)| Node {
+                kind: NodeKind::Server,
+                label: s.name.clone(),
+                depth: 0,
+                expanded: false,
+                server: i,
+                db: None,
+                schema: None,
+                table: None,
+                oid: None,
+            })
+            .collect();
+
+        let mut editor = TextArea::default();
+        editor.set_placeholder_text("Tape ta requête SQL, puis F5 pour l'exécuter.");
+
+        let status = if config.servers.is_empty() {
+            format!("Aucun serveur. Édite {}", crate::config::path().display())
+        } else {
+            "→ : déplier · Tab : changer de zone · F5 : exécuter · d : tableau de bord · q : quitter".into()
+        };
+
+        let (tx, rx) = channel();
+        Ok(Self {
+            rt: Runtime::new()?,
+            tx,
+            rx,
+            templates: Arc::new(Templates::new()),
+            servers: config.servers,
+            conns: HashMap::new(),
+            current: None,
+            busy: None,
+            focus: Focus::Tree,
+            view: View::Query,
+            nodes,
+            selected: 0,
+            editor,
+            result: QueryResult::default(),
+            result_state: TableState::default(),
+            col_offset: 0,
+            dashboard: Dashboard::new(),
+            status,
+            quit: false,
+        })
+    }
+
+    pub fn server_name(&self, idx: usize) -> &str {
+        &self.servers[idx].name
+    }
+
+    pub fn current_version(&self) -> Option<u32> {
+        self.current.as_ref().and_then(|k| self.conns.get(k)).map(|d| d.version_num)
+    }
+
+    // ---------- Boucle ----------
+
+    /// Appelé à chaque tour de boucle : récupère les résultats et rafraîchit le tableau de bord.
+    pub fn tick(&mut self) {
+        while let Ok(done) = self.rx.try_recv() {
+            self.on_done(done);
+        }
+        if self.view == View::Dashboard && self.busy.is_none() && self.dashboard.due() {
+            self.refresh_dashboard();
+        }
+    }
+
+    fn on_done(&mut self, done: Done) {
+        let label = self.busy.take().map(|b| b.label).unwrap_or_default();
+        if let Some(db) = done.new_conn {
+            self.conns.insert(done.key.clone(), db);
+        }
+        match done.outcome {
+            Err(e) => {
+                self.status = format!("Erreur : {e:#}");
+                // Évite de relancer en boucle une requête de tableau de bord qui échoue.
+                self.dashboard.last_refresh = Some(Instant::now());
+            }
+            Ok(Outcome::Children { parent, kind, items }) => self.insert_children(parent, kind, items),
+            Ok(Outcome::Editor { text, status }) => {
+                self.editor = TextArea::from(text.lines().map(str::to_string).collect::<Vec<_>>());
+                self.status = status;
+            }
+            Ok(Outcome::Rows { res, status }) => {
+                self.status = status;
+                self.set_result(res);
+            }
+            Ok(Outcome::Dashboard(snap)) => {
+                if self.view == View::Dashboard {
+                    self.dashboard.apply(&snap);
+                    let keep = self.result_state.selected();
+                    let same_shape = self.result.columns == snap.table.columns;
+                    self.result = snap.table;
+                    if same_shape {
+                        // Garde la ligne sélectionnée entre deux rafraîchissements.
+                        let max = self.result.rows.len().saturating_sub(1);
+                        self.result_state.select(keep.map(|k| k.min(max)));
+                    } else {
+                        self.reset_result_view();
+                    }
+                    self.status = format!("{} · rafraîchi toutes les {} s", label, dashboard::REFRESH.as_secs());
+                }
+            }
+        }
+    }
+
+    // ---------- Tâches de fond ----------
+
+    /// Lance `job` sur la connexion `(srv, db)`, en l'ouvrant si besoin.
+    fn spawn<F, Fut>(&mut self, srv: usize, db: &str, label: impl Into<String>, job: F)
+    where
+        F: FnOnce(Arc<Db>, Arc<Templates>) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<Outcome>> + Send,
+    {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        let key: ConnKey = (srv, db.to_string());
+        if self.current.as_ref() != Some(&key) && self.view == View::Dashboard {
+            self.dashboard.reset();
+        }
+        self.current = Some(key.clone());
+
+        let existing = self.conns.get(&key).cloned();
+        self.busy = Some(Busy {
+            label: label.into(),
+            started: Instant::now(),
+            cancel: existing.as_ref().map(|d| d.cancel_token()),
+        });
+
+        let server = self.servers[srv].clone();
+        let templates = self.templates.clone();
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
+            let (conn, new_conn) = match existing {
+                Some(c) => (c, None),
+                None => match Db::connect(&server, &key.1).await {
+                    Ok(c) => {
+                        let c = Arc::new(c);
+                        (c.clone(), Some(c))
+                    }
+                    Err(e) => {
+                        let _ = tx.send(Done { key, new_conn: None, outcome: Err(e) });
+                        return;
+                    }
+                },
+            };
+            let outcome = job(conn, templates).await;
+            let _ = tx.send(Done { key, new_conn, outcome });
+        });
+    }
+
+    fn cancel(&mut self) {
+        let Some(busy) = &self.busy else { return };
+        match busy.cancel.clone() {
+            Some(token) => {
+                self.rt.spawn(async move {
+                    let _ = token.cancel_query(NoTls).await;
+                });
+                self.status = "Annulation demandée…".into();
+            }
+            None => self.status = "Connexion en cours : annulation impossible pour l'instant.".into(),
+        }
+    }
+
+    // ---------- Touches ----------
+
+    pub fn on_key(&mut self, key: KeyEvent) {
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            self.quit = true;
+            return;
+        }
+        if key.code == KeyCode::Esc && self.busy.is_some() {
+            self.cancel();
+            return;
+        }
+        if key.code == KeyCode::F(5) {
+            self.execute_editor();
+            return;
+        }
+        if key.code == KeyCode::Tab {
+            self.focus = match self.focus {
+                Focus::Tree => Focus::Editor,
+                Focus::Editor => Focus::Results,
+                Focus::Results => Focus::Tree,
+            };
+            return;
+        }
+        if self.focus != Focus::Editor
+            && self.view == View::Dashboard
+            && let KeyCode::Char(c @ '1'..='5') = key.code
+        {
+            self.dashboard.tab = Tab::ALL[c as usize - '1' as usize];
+            self.dashboard.last_refresh = None; // rafraîchit tout de suite
+            self.result = QueryResult::default();
+            self.reset_result_view();
+            return;
+        }
+        let res = match self.focus {
+            Focus::Tree => self.on_tree_key(key),
+            Focus::Editor => {
+                if key.code == KeyCode::Esc {
+                    self.focus = Focus::Tree;
+                } else {
+                    self.editor.input(key);
+                }
+                Ok(())
+            }
+            Focus::Results => {
+                self.on_results_key(key);
+                Ok(())
+            }
+        };
+        if let Err(e) = res {
+            self.status = format!("Erreur : {e:#}");
+        }
+    }
+
+    fn on_tree_key(&mut self, key: KeyEvent) -> Result<()> {
+        match key.code {
+            KeyCode::Char('q') => self.quit = true,
+            KeyCode::Up | KeyCode::Char('k') => self.selected = self.selected.saturating_sub(1),
+            KeyCode::Down | KeyCode::Char('j') => {
+                if self.selected + 1 < self.nodes.len() {
+                    self.selected += 1;
+                }
+            }
+            KeyCode::Left | KeyCode::Char('h') => self.collapse_or_parent(),
+            KeyCode::Right | KeyCode::Char('l') => self.expand(),
+            KeyCode::Enter => match self.nodes.get(self.selected).map(|n| (n.kind, n.expanded)) {
+                Some((k, _)) if k.is_relation() => self.preview_table(),
+                Some((k, _)) if k.definition_kind().is_some() => self.show_definition(),
+                Some((k, _)) if k.is_leaf() => {}
+                Some((_, true)) => self.collapse_or_parent(),
+                Some((_, false)) => self.expand(),
+                None => {}
+            },
+            KeyCode::Char('p') => self.table_properties()?,
+            KeyCode::Char('s') => self.show_definition(),
+            KeyCode::Char('d') => self.toggle_dashboard(),
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn on_results_key(&mut self, key: KeyEvent) {
+        let n = self.result.rows.len();
+        let sel = self.result_state.selected().unwrap_or(0);
+        match key.code {
+            KeyCode::Up | KeyCode::Char('k') => self.result_state.select(Some(sel.saturating_sub(1))),
+            KeyCode::Down | KeyCode::Char('j') if n > 0 => {
+                self.result_state.select(Some((sel + 1).min(n - 1)))
+            }
+            KeyCode::PageUp => self.result_state.select(Some(sel.saturating_sub(20))),
+            KeyCode::PageDown if n > 0 => self.result_state.select(Some((sel + 20).min(n - 1))),
+            KeyCode::Home => self.result_state.select(Some(0)),
+            KeyCode::End if n > 0 => self.result_state.select(Some(n - 1)),
+            KeyCode::Left | KeyCode::Char('h') => self.col_offset = self.col_offset.saturating_sub(1),
+            KeyCode::Right | KeyCode::Char('l') => {
+                if self.col_offset + 1 < self.result.columns.len() {
+                    self.col_offset += 1;
+                }
+            }
+            KeyCode::Char('d') => self.toggle_dashboard(),
+            KeyCode::Char('q') => self.quit = true,
+            _ => {}
+        }
+    }
+
+    // ---------- Arbre ----------
+
+    fn expand(&mut self) {
+        let Some(node) = self.nodes.get(self.selected).cloned() else {
+            return;
+        };
+        if node.expanded || node.kind.is_leaf() {
+            return;
+        }
+        let parent = node.key();
+
+        // Dossiers fixes : rien à demander au serveur.
+        let folders = node.kind.folders();
+        if !folders.is_empty() {
+            self.insert_nodes(parent, |p| {
+                folders.iter().map(|c| p.child(NodeKind::Folder(*c), c.title().into(), None)).collect()
+            });
+            return;
+        }
+
+        let (db, file, kind) = match node.kind {
+            NodeKind::Server => (self.servers[node.server].dbname.clone(), "databases.sql", NodeKind::Database),
+            NodeKind::Database => (node.label.clone(), "schemas.sql", NodeKind::Schema),
+            NodeKind::Folder(c) => {
+                let (file, kind) = c.source();
+                (node.db.clone().unwrap_or_default(), file, kind)
+            }
+            _ => return,
+        };
+        let schema = node.schema.clone();
+        let table = node.table.clone();
+        let label = match (&node.table, node.kind) {
+            (Some(t), NodeKind::Folder(_)) => format!("Chargement de {t} › {}", node.label),
+            _ => format!("Chargement de {}", node.label),
+        };
+        self.spawn(node.server, &db, label, move |conn, tpl| async move {
+            let ctx = minijinja::context! { schema, table };
+            let sql = tpl.render("nodes", file, conn.version_num, ctx)?;
+            let items = conn.list(&sql).await?;
+            Ok(Outcome::Children { parent, kind, items })
+        });
+    }
+
+    fn insert_children(&mut self, parent: NodeKey, kind: NodeKind, items: Vec<(String, Option<u32>)>) {
+        self.insert_nodes(parent, |p| items.into_iter().map(|(l, o)| p.child(kind, l, o)).collect());
+    }
+
+    /// Insère sous `parent` les enfants construits par `make`, et le marque déplié.
+    fn insert_nodes(&mut self, parent: NodeKey, make: impl FnOnce(&Node) -> Vec<Node>) {
+        let Some(idx) = self.nodes.iter().position(|n| n.key() == parent) else {
+            return; // le nœud a disparu entre-temps (parent replié)
+        };
+        if self.nodes[idx].expanded {
+            return;
+        }
+        let p = self.nodes[idx].clone();
+        let children = make(&p);
+        let count = children.len();
+        self.nodes[idx].expanded = true;
+        self.nodes.splice(idx + 1..idx + 1, children);
+        if self.selected > idx {
+            self.selected += count;
+        }
+        self.status = format!("{} : {count} élément(s)", p.label);
+    }
+
+    fn collapse_or_parent(&mut self) {
+        let Some(node) = self.nodes.get(self.selected) else {
+            return;
+        };
+        if node.expanded {
+            let depth = node.depth;
+            let start = self.selected + 1;
+            let end = self.nodes[start..]
+                .iter()
+                .position(|n| n.depth <= depth)
+                .map_or(self.nodes.len(), |p| start + p);
+            self.nodes.drain(start..end);
+            self.nodes[self.selected].expanded = false;
+        } else if let Some(p) = self.nodes[..self.selected].iter().rposition(|n| n.depth < node.depth) {
+            self.selected = p;
+        }
+    }
+
+    /// Relation sélectionnée (table, vue, vue matérialisée, séquence) : (serveur, base, schéma, nom).
+    fn selected_table(&self) -> Option<(usize, String, String, String)> {
+        let n = self.nodes.get(self.selected)?;
+        if !n.kind.is_relation() {
+            return None;
+        }
+        Some((n.server, n.db.clone()?, n.schema.clone()?, n.label.clone()))
+    }
+
+    /// Affiche dans l'éditeur la définition SQL de l'objet sélectionné (fonction, index…).
+    fn show_definition(&mut self) {
+        let Some(n) = self.nodes.get(self.selected).cloned() else {
+            return;
+        };
+        let (Some(kind), Some(oid), Some(db)) = (n.kind.definition_kind(), n.oid, n.db.clone()) else {
+            self.status = "Pas de définition SQL pour cet élément.".into();
+            return;
+        };
+        let name = n.label.clone();
+        self.spawn(n.server, &db, format!("Définition de {name}"), move |conn, tpl| async move {
+            let sql = tpl.render("nodes", "definition.sql", conn.version_num, minijinja::context! { kind, oid })?;
+            let text = conn.scalar(&sql).await?.ok_or_else(|| anyhow!("objet introuvable"))?;
+            Ok(Outcome::Editor { text, status: format!("Définition de {name} · modifiable dans l'éditeur") })
+        });
+    }
+
+    fn preview_table(&mut self) {
+        let Some((srv, db, schema, table)) = self.selected_table() else {
+            return;
+        };
+        match self.templates.render_str(
+            "SELECT * FROM {{ conn|qtIdent(schema, table) }} LIMIT 100;",
+            minijinja::context! { schema, table },
+        ) {
+            Ok(sql) => {
+                self.editor = TextArea::from(sql.lines().map(str::to_string).collect::<Vec<_>>());
+                self.current = Some((srv, db));
+                self.execute_editor();
+            }
+            Err(e) => self.status = format!("Erreur : {e:#}"),
+        }
+    }
+
+    fn table_properties(&mut self) -> Result<()> {
+        let Some((srv, db, schema, table)) = self.selected_table() else {
+            return Err(anyhow!("sélectionne une table ou une vue"));
+        };
+        self.view = View::Query;
+        let label = format!("Propriétés de {table}");
+        self.spawn(srv, &db, label.clone(), move |conn, tpl| async move {
+            let ctx = minijinja::context! { schema, table };
+            let sql = tpl.render("nodes", "columns.sql", conn.version_num, ctx)?;
+            let res = conn.run(&sql).await?;
+            Ok(Outcome::Rows { res, status: label })
+        });
+        Ok(())
+    }
+
+    // ---------- Tableau de bord ----------
+
+    fn toggle_dashboard(&mut self) {
+        if self.view == View::Dashboard {
+            self.view = View::Query;
+            self.result = QueryResult::default();
+            self.reset_result_view();
+            self.status = "Tableau de bord fermé.".into();
+            return;
+        }
+        // Serveur visé : la connexion courante, sinon celui du nœud sélectionné.
+        let target = self.current.clone().or_else(|| {
+            let n = self.nodes.get(self.selected)?;
+            Some((n.server, n.db.clone().unwrap_or_else(|| self.servers[n.server].dbname.clone())))
+        });
+        if target.is_none() {
+            self.status = "Aucun serveur configuré.".into();
+            return;
+        }
+        self.current = target;
+        self.view = View::Dashboard;
+        self.dashboard.reset();
+        self.result = QueryResult::default();
+        self.reset_result_view();
+        self.focus = Focus::Results;
+    }
+
+    fn refresh_dashboard(&mut self) {
+        let Some((srv, db)) = self.current.clone() else {
+            return;
+        };
+        let tab = self.dashboard.tab;
+        self.spawn(srv, &db, tab.title(), move |conn, tpl| async move {
+            Ok(Outcome::Dashboard(dashboard::fetch(&conn, &tpl, tab).await?))
+        });
+    }
+
+    // ---------- Éditeur ----------
+
+    fn execute_editor(&mut self) {
+        let sql = self.editor.lines().join("\n");
+        if sql.trim().is_empty() {
+            return;
+        }
+        let Some((srv, db)) = self.current.clone() else {
+            self.status = "Aucune connexion : déplie d'abord une base dans l'arbre.".into();
+            return;
+        };
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        self.view = View::Query;
+        self.spawn(srv, &db, "Exécution", move |conn, _| async move {
+            let start = Instant::now();
+            let res = conn.run(&sql).await?;
+            let extra = if res.truncated { " (tronqué)" } else { "" };
+            let status = format!("{}{extra} · {} ms", res.message, start.elapsed().as_millis());
+            Ok(Outcome::Rows { res, status })
+        });
+    }
+
+    fn set_result(&mut self, res: QueryResult) {
+        self.result = res;
+        self.reset_result_view();
+    }
+
+    fn reset_result_view(&mut self) {
+        self.col_offset = 0;
+        self.result_state = TableState::default();
+        if !self.result.rows.is_empty() {
+            self.result_state.select(Some(0));
+        }
+    }
+}
