@@ -44,6 +44,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.forms.is_open() {
         app.forms.draw(f, main);
     }
+    if app.grant.is_open() {
+        app.grant.draw(f, main);
+    }
     if app.tabs.is_confirming_close() {
         crate::tabs::draw_close_confirm(f, &app.tabs, main);
     }

@@ -9,6 +9,7 @@ mod edit;
 mod explain;
 mod export;
 mod forms;
+mod grant;
 mod history;
 mod insert;
 mod roles;
