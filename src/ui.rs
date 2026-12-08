@@ -59,6 +59,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.import.is_open() {
         app.import.draw(f, main);
     }
+    if app.maintenance.is_open() {
+        app.maintenance.draw(f, main);
+    }
     if app.tabs.is_confirming_close() {
         crate::tabs::draw_close_confirm(f, &app.tabs, main);
     }

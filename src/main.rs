@@ -22,6 +22,7 @@ mod history;
 mod import;
 mod insert;
 mod macros;
+mod maintenance;
 mod roles;
 mod search;
 mod server_meta;

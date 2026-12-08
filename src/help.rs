@@ -223,6 +223,11 @@ pub const SHORTCUTS: &[Shortcut] = &[
     },
     Shortcut {
         group: HelpGroup::Tree,
+        keys: "M",
+        description: "Maintenance (VACUUM, ANALYZE, REINDEX, CLUSTER, REFRESH MATVIEW) sur base, schéma, table, vue matérialisée ou index",
+    },
+    Shortcut {
+        group: HelpGroup::Tree,
         keys: "F5",
         description: "Rafraîchir le nœud déplié et le catalogue d'autocomplétion",
     },
@@ -526,6 +531,11 @@ pub const SHORTCUTS: &[Shortcut] = &[
         group: HelpGroup::Modals,
         keys: "Macros SQL (Alt+0)",
         description: "↑/↓ ou 1..9 choisir · Entrée/e éditer · F5/x exécuter · d/Suppr supprimer · Tab champ · Alt+F formater · Ctrl+S enregistrer · Échap fermer",
+    },
+    Shortcut {
+        group: HelpGroup::Modals,
+        keys: "Maintenance (M)",
+        description: "Tab section · ↑/↓ option · ←/→/Espace modifier · PageUp/PageDown SQL · Ctrl+S/Entrée exécuter · Échap fermer/annuler",
     },
 ];
 

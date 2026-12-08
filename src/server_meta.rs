@@ -268,6 +268,7 @@ pub enum WriteAction {
     #[allow(dead_code)]
     Import,
     Restore,
+    Maintenance,
 }
 
 impl WriteAction {
@@ -283,6 +284,7 @@ impl WriteAction {
             Self::ManageGrants => "modification des droits (GRANT/REVOKE)",
             Self::Import => "import",
             Self::Restore => "restauration",
+            Self::Maintenance => "maintenance",
         }
     }
 }
@@ -575,6 +577,10 @@ mod tests {
             app.status.contains("modification des droits") && app.status.contains("lecture seule")
         );
         assert!(!app.grant.is_open());
+
+        app.on_key(KeyEvent::new(KeyCode::Char('M'), KeyModifiers::NONE));
+        assert!(app.status.contains("maintenance") && app.status.contains("lecture seule"));
+        assert!(!app.maintenance.is_open());
     }
 
     /// Test d'intégration contre PostgreSQL 17 local (`localhost:55432`, base `demo`).

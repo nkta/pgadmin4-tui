@@ -1,15 +1,30 @@
 //! Accès PostgreSQL via `tokio-postgres`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
 use anyhow::{Context, Result, anyhow};
 use tokio_postgres::types::private::BytesMut;
 use tokio_postgres::types::{Format, IsNull, ToSql, Type, to_sql_checked};
-use tokio_postgres::{CancelToken, Client, SimpleQueryMessage};
+use tokio_postgres::{AsyncMessage, CancelToken, Client, SimpleQueryMessage};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 use crate::config::Server;
 
 /// Nombre maximal de lignes gardées pour l'affichage.
 pub const MAX_ROWS: usize = 10_000;
+
+/// Nombre maximal de messages `NOTICE` / `INFO` conservés pour une commande.
+pub const MAX_NOTICES: usize = 10_000;
+
+/// Message asynchrone (`NOTICE`, `INFO`, `WARNING`…) renvoyé par PostgreSQL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PgNotice {
+    pub severity: String,
+    pub message: String,
+    pub detail: Option<String>,
+    pub hint: Option<String>,
+}
 
 pub struct Db {
     client: Client,
@@ -21,6 +36,10 @@ pub struct Db {
     pub backend_pid: i32,
     /// Gardé pour envoyer les demandes d'annulation par le même canal chiffré.
     tls: MakeRustlsConnect,
+    /// Tampon des messages `NOTICE`/`INFO` collectés pendant une commande active.
+    notices: Arc<Mutex<Vec<PgNotice>>>,
+    /// Active la mise en tampon des messages `NOTICE`/`INFO` pour la commande courante.
+    capturing_notices: Arc<AtomicBool>,
 }
 
 /// De quoi annuler la requête en cours, depuis une autre tâche.
@@ -69,10 +88,34 @@ impl Db {
         }
         cfg.ssl_mode(server.sslmode.postgres());
         let tls = crate::tls::connector(server).context("configuration TLS")?;
-        let (client, connection) = cfg.connect(tls.clone()).await?;
+        let (client, mut connection) = cfg.connect(tls.clone()).await?;
+        let notices = Arc::new(Mutex::new(Vec::new()));
+        let capturing_notices = Arc::new(AtomicBool::new(false));
+        let notices_bg = Arc::clone(&notices);
+        let capturing_bg = Arc::clone(&capturing_notices);
         tokio::spawn(async move {
             // Les erreurs de connexion remontent lors de la requête suivante.
-            let _ = connection.await;
+            while let Some(msg) =
+                std::future::poll_fn(|cx| connection.poll_message(cx)).await
+            {
+                match msg {
+                    Ok(AsyncMessage::Notice(db_err)) => {
+                        if capturing_bg.load(Ordering::Acquire)
+                            && let Ok(mut buf) = notices_bg.lock()
+                            && buf.len() < MAX_NOTICES
+                        {
+                            buf.push(PgNotice {
+                                severity: db_err.severity().to_string(),
+                                message: db_err.message().to_string(),
+                                detail: db_err.detail().map(str::to_string),
+                                hint: db_err.hint().map(str::to_string),
+                            });
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(_) => break,
+                }
+            }
         });
 
         let row = client
@@ -87,7 +130,7 @@ impl Db {
         let ssl = row.get::<_, bool>(1);
         let backend_pid = row.get::<_, i32>(2);
 
-        Ok(Self { client, version_num, ssl, backend_pid, tls })
+        Ok(Self { client, version_num, ssl, backend_pid, tls, notices, capturing_notices })
     }
 
     /// Pour annuler la requête en cours depuis une autre tâche.
@@ -132,6 +175,42 @@ impl Db {
             }
         }
         Ok(last)
+    }
+
+    /// Exécute du SQL brut (protocole simple) en collectant tous les messages
+    /// `NOTICE` / `INFO` / `WARNING` émis par le serveur pendant l'exécution.
+    pub async fn run_with_notices(&self, sql: &str) -> Result<(QueryResult, Vec<PgNotice>)> {
+        let _guard = NoticeCaptureGuard::begin(&self.notices, &self.capturing_notices);
+        let messages = self.client.simple_query(sql).await.map_err(format_pg_error)?;
+        let mut current = QueryResult::default();
+        let mut last = QueryResult::default();
+
+        for msg in messages {
+            match msg {
+                SimpleQueryMessage::RowDescription(cols) => {
+                    current.columns = cols.iter().map(|c| c.name().to_string()).collect();
+                }
+                SimpleQueryMessage::Row(row) => {
+                    if current.columns.is_empty() {
+                        current.columns =
+                            row.columns().iter().map(|c| c.name().to_string()).collect();
+                    }
+                    if current.rows.len() >= MAX_ROWS {
+                        current.truncated = true;
+                        continue;
+                    }
+                    let values = (0..row.len()).map(|i| row.get(i).map(str::to_string)).collect();
+                    current.rows.push(values);
+                }
+                SimpleQueryMessage::CommandComplete(n) => {
+                    current.message = format!("{n} ligne(s)");
+                    last = std::mem::take(&mut current);
+                }
+                _ => {}
+            }
+        }
+        let notices = self.notices.lock().map(|mut b| std::mem::take(&mut *b)).unwrap_or_default();
+        Ok((last, notices))
     }
 
     /// Exécute une requête et renvoie la première colonne de chaque ligne.
@@ -208,6 +287,27 @@ impl ToSql for TextParam<'_> {
     }
 
     to_sql_checked!();
+}
+
+/// Garde RAII activant la collecte des `NOTICE`/`INFO` sur une connexion le temps d'une commande.
+struct NoticeCaptureGuard<'a> {
+    capturing: &'a AtomicBool,
+}
+
+impl<'a> NoticeCaptureGuard<'a> {
+    fn begin(notices: &Mutex<Vec<PgNotice>>, capturing: &'a AtomicBool) -> Self {
+        if let Ok(mut buf) = notices.lock() {
+            buf.clear();
+        }
+        capturing.store(true, Ordering::Release);
+        Self { capturing }
+    }
+}
+
+impl Drop for NoticeCaptureGuard<'_> {
+    fn drop(&mut self) {
+        self.capturing.store(false, Ordering::Release);
+    }
 }
 
 /// Met en forme une erreur PostgreSQL avec son détail éventuel.

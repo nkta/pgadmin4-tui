@@ -35,6 +35,9 @@ use crate::help::{HelpGroup, HelpPanel};
 use crate::history::{self, Action as HistoryAction, History};
 use crate::import::{self, ImportAction, ImportColumn, ImportInit, ImportPanel, ImportResult};
 use crate::macros::{self, MacroAction, MacroManager};
+use crate::maintenance::{
+    self, MaintenanceAction, MaintenanceInit, MaintenanceState, MaintenanceTarget,
+};
 use crate::roles;
 use crate::search::{self, RevealAction, Search, SearchAction, SearchResult};
 use crate::servers::{self, ServerAction, ServerPanel};
@@ -277,6 +280,8 @@ enum Outcome {
     GrantExecuted { res: QueryResult, status: String },
     ImportReady(Box<ImportInit>),
     ImportFinished(ImportResult),
+    MaintenanceReady(Box<MaintenanceInit>),
+    MaintenanceExecuted { res: QueryResult, status: String },
     TxQuery(TxQueryOutcome),
     TxControl(TxControlOutcome),
     TxBatchFinished(BatchFinishOutcome),
@@ -355,6 +360,7 @@ pub struct App {
     pub servers_panel: ServerPanel,
     pub grant: GrantPanel,
     pub import: ImportPanel,
+    pub maintenance: MaintenanceState,
     pub complete: CompletionState,
     pub help: HelpPanel,
     pub viewer: CellViewer,
@@ -418,10 +424,11 @@ impl App {
             auth: AuthState::default(),
             pending_auth_job: None,
             backup: BackupPanel::default(),
-            forms: FormPanel::new(templates),
+            forms: FormPanel::new(templates.clone()),
             servers_panel: ServerPanel::new(),
             grant: GrantPanel::new(),
             import: ImportPanel::default(),
+            maintenance: MaintenanceState::new(templates),
             complete: CompletionState::new(),
             help: HelpPanel::default(),
             viewer: CellViewer::default(),
@@ -510,6 +517,7 @@ impl App {
             && !self.servers_panel.is_open()
             && !self.sessions.is_open()
             && !self.import.is_open()
+            && !self.maintenance.is_open()
             && !self.tabs.active().grid_view.is_modal()
             && !self.files.is_open()
             && !self.help.open
@@ -566,6 +574,7 @@ impl App {
                 self.forms.on_error(&msg);
                 self.grant.on_error(&msg);
                 self.import.on_error(&msg);
+                self.maintenance.on_error(&msg);
                 let warn = pending.and_then(|p| self.history.record(p.finish_err(msg.clone(), done.elapsed_ms)).err());
                 let routed = done.tab_id.and_then(|id| self.tabs.route_error(id, msg.clone()));
                 let base = match routed {
@@ -764,6 +773,20 @@ impl App {
             }
             Ok(Outcome::ImportFinished(res)) => {
                 self.status = self.import.on_finished(&res);
+            }
+            Ok(Outcome::MaintenanceReady(init)) => {
+                self.status = self.maintenance.open(*init);
+            }
+            Ok(Outcome::MaintenanceExecuted { res, status }) => {
+                self.maintenance.close();
+                self.view = View::Query;
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                if let Some(routed) = self.tabs.route_rows(target_id, res) {
+                    if routed.is_active {
+                        self.export.close();
+                    }
+                    self.status = format_routed_status(&routed, status);
+                }
             }
             Ok(Outcome::TxQuery(tx_out)) => {
                 let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
@@ -1090,6 +1113,10 @@ impl App {
             self.on_import_key(key);
             return;
         }
+        if self.maintenance.is_open() {
+            self.on_maintenance_key(key);
+            return;
+        }
         if self.backup.is_open() {
             if let Some(msg) = self.backup.on_key(key, &self.rt) {
                 self.status = msg;
@@ -1293,6 +1320,7 @@ impl App {
             KeyCode::Char('b') => self.open_backup(),
             KeyCode::Char('R') => self.open_restore(),
             KeyCode::Char('I') => self.open_import(),
+            KeyCode::Char('M') => self.open_maintenance(),
             _ => {}
         }
         Ok(())
@@ -1891,6 +1919,107 @@ impl App {
                     )
                     .await?;
                     Ok(Outcome::ImportFinished(res))
+                });
+            }
+        }
+    }
+
+    /// Ouvre l'outil « Maintenance » (`M`) sur une base, un schéma, une table,
+    /// une vue matérialisée ou un index de l'arbre.
+    fn open_maintenance(&mut self) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        let Some(n) = self.nodes.get(self.selected) else {
+            return;
+        };
+        let target = match n.kind {
+            NodeKind::Database => Some(MaintenanceTarget::Database {
+                server: n.server,
+                db: n.label.clone(),
+            }),
+            NodeKind::Schema => n.db.clone().map(|db| MaintenanceTarget::Schema {
+                server: n.server,
+                db,
+                schema: n.label.clone(),
+            }),
+            NodeKind::Table => match (n.db.clone(), n.schema.clone()) {
+                (Some(db), Some(schema)) => Some(MaintenanceTarget::Table {
+                    server: n.server,
+                    db,
+                    schema,
+                    table: n.label.clone(),
+                }),
+                _ => None,
+            },
+            NodeKind::MatView => match (n.db.clone(), n.schema.clone()) {
+                (Some(db), Some(schema)) => Some(MaintenanceTarget::MatView {
+                    server: n.server,
+                    db,
+                    schema,
+                    mview: n.label.clone(),
+                }),
+                _ => None,
+            },
+            NodeKind::Index => match (n.db.clone(), n.schema.clone(), n.table.clone()) {
+                (Some(db), Some(schema), Some(table)) => Some(MaintenanceTarget::Index {
+                    server: n.server,
+                    db,
+                    schema,
+                    table,
+                    index: n.label.clone(),
+                }),
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some(target) = target else {
+            self.status =
+                "Sélectionne une base, un schéma, une table, une vue matérialisée ou un index (M)."
+                    .into();
+            return;
+        };
+        let srv = target.server();
+        if !self.guard_write(srv, crate::server_meta::WriteAction::Maintenance) {
+            return;
+        }
+        let db = target.db().to_string();
+        if let Some(conn) = self.conns.get(&(srv, db.clone())) {
+            let version_num = conn.version_num;
+            self.status = self.maintenance.open(MaintenanceInit { target, version_num });
+            return;
+        }
+        let label = format!("Connexion à {db}");
+        self.spawn(srv, &db, label, move |conn, _tpl| async move {
+            Ok(Outcome::MaintenanceReady(Box::new(MaintenanceInit {
+                target,
+                version_num: conn.version_num,
+            })))
+        });
+    }
+
+    fn on_maintenance_key(&mut self, key: KeyEvent) {
+        if key.code == KeyCode::Esc && self.busy.is_some() {
+            self.cancel();
+            self.maintenance.on_error("Exécution annulée.");
+            return;
+        }
+        match self.maintenance.on_key(key) {
+            MaintenanceAction::Consumed => {}
+            MaintenanceAction::Closed(msg) => self.status = msg,
+            MaintenanceAction::Execute(req) => {
+                let srv = req.target.server();
+                let db = req.target.db().to_string();
+                let target = req.target;
+                let op = req.op;
+                let sql = req.sql;
+                // Toujours exécuté via `spawn_for_tab` (`ConnScope::Shared`, auto-commit),
+                // jamais sur la connexion d'un onglet en transaction manuelle.
+                self.spawn_for_tab(srv, &db, req.task_label, move |conn, _tpl| async move {
+                    let (res, status) =
+                        maintenance::execute_maintenance(&conn, op, &target, &sql).await?;
+                    Ok(Outcome::MaintenanceExecuted { res, status })
                 });
             }
         }

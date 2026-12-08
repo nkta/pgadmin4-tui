@@ -91,6 +91,7 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `b` sur une base, un schéma ou une table | Sauvegarde (`pg_dump`) : chemin, format (`custom`, `plain`, `directory`, `tar`) et options |
 | `R` sur une base | Restauration (`pg_restore` ou `psql -f`) depuis un fichier/dossier, avec confirmation explicite |
 | `I` sur une table | Importer des données depuis un fichier CSV, TSV ou texte (`COPY … FROM STDIN` en streaming dans une transaction) |
+| `M` sur une base, un schéma, une table, une vue matérialisée ou un index | Outil « Maintenance » (`VACUUM`, `ANALYZE`, `REINDEX`, `CLUSTER`, `REFRESH MATERIALIZED VIEW`) avec options versionnées PG et aperçu SQL en direct |
 | `d` | Ouvrir / fermer le tableau de bord (niveau serveur ou filtré sur la base sélectionnée) |
 | `g` dans le tableau de bord | Masquer / afficher la bande de graphiques temporels |
 | `1` à `5` | Onglet du tableau de bord (activité, verrous, tx préparées, configuration, réplication) |
@@ -385,6 +386,29 @@ Comme les outils « Backup » et « Restore » de pgAdmin4, `pgadmin4-tui` pilot
   - `Échap` annule l'opération en cours en tuant le processus,
   - un **résumé** final affiche la durée, la taille du fichier (ou du dossier), le code de sortie et les dernières erreurs éventuelles.
 
+## Maintenance
+
+Inspiré de l'outil « Maintenance » de pgAdmin4, appuyer sur `M` (majuscule) dans l'arbre sur une **base**, un **schéma**, une **table**, une **vue matérialisée** ou un **index** ouvre une modale dédiée avec **aperçu SQL en direct** :
+
+- **Opérations proposées selon le nœud** :
+  - **Base** : `VACUUM`, `ANALYZE`, `REINDEX DATABASE`
+  - **Schéma** : `REINDEX SCHEMA`
+  - **Table** : `VACUUM`, `ANALYZE`, `REINDEX TABLE`, `CLUSTER`
+  - **Vue matérialisée** : `REFRESH MATERIALIZED VIEW`, `VACUUM`, `ANALYZE`, `REINDEX TABLE`
+  - **Index** : `REINDEX INDEX`, `CLUSTER … USING <index>`
+- **Options adaptées à la version de PostgreSQL** :
+  - `VACUUM` : `FULL`, `FREEZE`, `ANALYZE`, `VERBOSE` (coché par défaut), `DISABLE_PAGE_SKIPPING` (PG 9.6+, incompatible avec `FULL`), `SKIP_LOCKED` (PG 12+), `INDEX_CLEANUP` (`Défaut` / `ON` / `OFF` dès PG 12, `AUTO` dès PG 14, incompatible avec `FULL`), `PARALLEL n` (`0..=1024`, PG 13+, incompatible avec `FULL`) et `BUFFER_USAGE_LIMIT` (ex. `256kB`, `16MB`, PG 16+, incompatible avec `FULL` seul).
+  - `ANALYZE` : `VERBOSE`, `SKIP_LOCKED` (PG 12+), `BUFFER_USAGE_LIMIT` (PG 16+).
+  - `REINDEX` : `VERBOSE`, `CONCURRENTLY` (PG 12+).
+  - `CLUSTER` : `VERBOSE`.
+  - `REFRESH MATERIALIZED VIEW` : `CONCURRENTLY` et `WITH NO DATA` (mutuellement exclusifs).
+- **Exécution sûre hors transaction** : la commande est toujours exécutée en tâche de fond annulable (`Échap`) sur la **connexion utilitaire en auto-commit** (jamais sur la connexion dédiée d'un onglet en mode transaction manuelle), de sorte que `VACUUM`, `REINDEX CONCURRENTLY` ou `REFRESH MATERIALIZED VIEW CONCURRENTLY` aboutissent sans conflit transactionnel.
+- **Journal `VERBOSE` dans les Résultats** : tous les messages serveur `INFO` / `NOTICE` / `WARNING` (ainsi que leurs détails et conseils éventuels) sont collectés et affichés ligne par ligne dans la grille **Résultats** (`Niveau` / `Message`).
+- **Lecture seule** : toute opération de maintenance est refusée lorsque le serveur est configuré avec `read_only = true`.
+- **Raccourcis dans la modale** : `Tab` / `Maj+Tab` changer de section, `↑` / `↓` choisir une option, `←` / `→` / `Espace` modifier, `Ctrl+U` vider un champ texte, `PageUp` / `PageDown` faire défiler l'aperçu SQL, `Ctrl+S` ou `Entrée` exécuter, `Échap` annuler la requête en cours ou fermer.
+
+Les templates SQL versionnés (adaptés de `command.sql` de pgAdmin4) se trouvent dans `templates/maintenance/` (`default` pour PostgreSQL < 11 et `11_plus` pour PostgreSQL 11+).
+
 ## Formulaires d'objets (création, renommage, suppression)
 
 Inspirés des boîtes de dialogue « Create / Properties / Drop » de pgAdmin4, des formulaires modaux permettent de créer, renommer et supprimer des objets directement depuis l'arbre, avec **aperçu en direct du SQL généré** (identifiants protégés par `qtIdent` / `quote_ident`, littéraux par `quote_literal`) avant exécution :
@@ -447,7 +471,7 @@ Comme les actions « Register > Server », « Properties » et « Delete/Drop se
 - **Couleur visuelle par serveur (`color`)** : comme les couleurs de propriété serveur de pgAdmin4, chaque serveur peut recevoir un nom de couleur (`red`/`rouge`, `orange`/`amber`, `yellow`/`jaune`, `green`/`vert`, `cyan`, `blue`/`bleu`, `magenta`/`violet`, `pink`/`rose`, `teal`…) ou un code hexadécimal (`#RGB` ou `#RRGGBB`), avec préréglages cyclables via `Alt+←` / `Alt+→` et aperçu en direct dans la modale. La couleur s'affiche sur le nœud serveur dans l'arbre, sur la pastille d'onglet dans la barre d'onglets et sur la bordure/le titre de l'éditeur SQL (repère visuel immédiat « prod en rouge »).
 - **Mode lecture seule (`read_only = true`)** :
   - **Protection côté PostgreSQL** : la connexion est ouverte avec l'option de démarrage `-c default_transaction_read_only=on`, de sorte que toute instruction SQL d'écriture (`INSERT`, `UPDATE`, `DELETE`, `DDL`…) est rejetée par le serveur.
-  - **Protection côté interface** : les actions d'écriture de l'UI (édition `e`, insertion `a`/`i` et suppression `D` dans la grille, formulaires DDL `n` / `F2` / `Suppr`, assistant `GRANT`/`REVOKE` `G`, restauration `R`) sont refusées avec un message explicite dans la barre d'état.
+  - **Protection côté interface** : les actions d'écriture de l'UI (édition `e`, insertion `a`/`i` et suppression `D` dans la grille, formulaires DDL `n` / `F2` / `Suppr`, assistant `GRANT`/`REVOKE` `G`, import `I`, maintenance `M`, restauration `R`) sont refusées avec un message explicite dans la barre d'état.
   - **Repères visuels** : badge `LECTURE SEULE` dans le titre de l'éditeur et marqueur `[RO]` sur le nœud serveur dans l'arbre.
 - **Retirer un serveur (`Suppr`)** : sur un nœud **Serveur**, demande confirmation (`o` / `n`) puis retire l'entrée de `config.toml` sans toucher aux données PostgreSQL, et met à jour l'arbre ainsi que les onglets ouverts. Sur tous les autres types de nœuds (table, vue, schéma…), `Suppr` conserve le formulaire de suppression SQL (`DROP …`).
 - **Tester la connexion (`Ctrl+T`)** : depuis le formulaire, lance un test de connexion en tâche de fond sans enregistrer, et affiche le résultat (`OK` avec version PostgreSQL, statut TLS et latence, ou message d'erreur). `Échap` annule un test en cours.
@@ -486,6 +510,7 @@ Inspirés des outils de mise en forme et des macros de l'outil de requête pgAdm
 | `src/viewer.rs` | Visionneuse de cellule en grand (`v`), indentation JSON, détection XML, copie OSC 52 |
 | `src/export.rs` | Export des résultats (CSV, TSV, JSON, Markdown) et copie presse-papier (OSC 52) |
 | `src/import.rs` | Import de données CSV / TSV / texte en streaming (`I`, aperçu 5 lignes, `COPY … FROM STDIN` transactionnel) |
+| `src/maintenance.rs` | Outil « Maintenance » (`M` : `VACUUM`, `ANALYZE`, `REINDEX`, `CLUSTER`, `REFRESH MATERIALIZED VIEW`, options versionnées PG, aperçu SQL, journal `NOTICE`/`INFO`) |
 | `src/files.rs` | Ouverture et enregistrement de fichiers SQL (`Ctrl+O`, `Ctrl+S`, `Alt+S`, complétion de chemin, suivi `*`) |
 | `src/format.rs` | Formateur SQL PostgreSQL idempotent (`Alt+F`, réutilise le tokenizer de `highlight.rs`) |
 | `src/insert.rs` | Formulaire et requête paramétrée d'insertion de lignes dans la grille |
@@ -514,6 +539,7 @@ Inspirés des outils de mise en forme et des macros de l'outil de requête pgAdm
 | `templates/ddl/` | Requêtes catalogue versionnées pour le DDL des tables |
 | `templates/depends/` | Requêtes versionnées (`default`, `11_plus`) pour `pg_depend`, `pg_shdepend` et `pg_rewrite` (adaptées de pgAdmin4) |
 | `templates/forms/` | Templates SQL versionnés pour les formulaires (`create.sql`, `update.sql`, `delete.sql`, `signature.sql`) |
+| `templates/maintenance/` | Templates SQL versionnés (`default`, `11_plus`) pour l'outil Maintenance (`command.sql`, adapté de pgAdmin4) |
 | `templates/properties/` | Une requête de propriétés par type d'objet |
 | `templates/roles/` | Requêtes versionnées pour les rôles (`nodes`, `properties`, `memberships`, `variables`) et droits (`grants`) |
 | `templates/search/` | Requête catalogue pour la recherche d'objets dans l'arbre |
