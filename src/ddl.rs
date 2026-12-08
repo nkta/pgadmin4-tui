@@ -195,8 +195,8 @@ pub struct TableDdl {
     pub version_num: u32,
 }
 
-/// Charge les métadonnées d'une table depuis PostgreSQL et renvoie son script DDL complet.
-pub async fn fetch_table_ddl(db: &Db, tpl: &Templates, oid: u32) -> Result<String> {
+/// Charge les métadonnées structurées d'une table depuis PostgreSQL.
+pub async fn fetch_table_ddl_struct(db: &Db, tpl: &Templates, oid: u32) -> Result<TableDdl> {
     let ctx = minijinja::context! { oid };
 
     let sql = tpl.render("ddl", "table.sql", db.version_num, ctx.clone())?;
@@ -242,7 +242,7 @@ pub async fn fetch_table_ddl(db: &Db, tpl: &Templates, oid: u32) -> Result<Strin
         Vec::new()
     };
 
-    let ddl = TableDdl {
+    Ok(TableDdl {
         meta,
         columns,
         constraints,
@@ -254,7 +254,12 @@ pub async fn fetch_table_ddl(db: &Db, tpl: &Templates, oid: u32) -> Result<Strin
         statistics,
         partitions,
         version_num: db.version_num,
-    };
+    })
+}
+
+/// Charge les métadonnées d'une table depuis PostgreSQL et renvoie son script DDL complet.
+pub async fn fetch_table_ddl(db: &Db, tpl: &Templates, oid: u32) -> Result<String> {
+    let ddl = fetch_table_ddl_struct(db, tpl, oid).await?;
     Ok(render_table_ddl(&ddl))
 }
 

@@ -193,6 +193,11 @@ pub const SHORTCUTS: &[Shortcut] = &[
     },
     Shortcut {
         group: HelpGroup::Tree,
+        keys: "Ctrl+D",
+        description: "Schema Diff : comparer le schéma sélectionné avec un autre schéma",
+    },
+    Shortcut {
+        group: HelpGroup::Tree,
         keys: "g",
         description: "Droits (ACL décodés) sur table, vue, séquence, fonction, schéma ou base",
     },
@@ -296,7 +301,12 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Results,
         keys: "Entrée",
-        description: "Sélectionner l'objet dans l'arbre depuis une ligne de dépendances (D)",
+        description: "Diff DDL dans l'éditeur (Schema Diff) · sélectionner l'objet dans l'arbre (dépendances D)",
+    },
+    Shortcut {
+        group: HelpGroup::Results,
+        keys: "s",
+        description: "Générer le script SQL de migration (cible → source) dans un nouvel onglet (Schema Diff)",
     },
     Shortcut {
         group: HelpGroup::Results,

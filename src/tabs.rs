@@ -59,6 +59,8 @@ pub struct QueryTab {
     pub grid_view: GridView,
     /// Métadonnées de navigation (touche `Entrée`) lorsque la grille affiche des dépendances (`D`).
     pub depends: Option<DependsView>,
+    /// Rapport Schema Diff affiché dans la grille (`Ctrl+D` sur un schéma).
+    pub schema_diff: Option<crate::schema_diff::SchemaDiffReport>,
     /// Vrai tant qu'une requête lancée depuis cet onglet est en cours.
     pub running: bool,
     /// Vrai si la dernière requête lancée depuis cet onglet a échoué.
@@ -84,6 +86,7 @@ impl QueryTab {
             edit: GridEdit::default(),
             grid_view: GridView::default(),
             depends: None,
+            schema_diff: None,
             running: false,
             has_error: false,
             last_error: None,
@@ -159,6 +162,7 @@ impl QueryTab {
         self.edit.reset_cursor();
         self.grid_view.reset();
         self.depends = None;
+        self.schema_diff = None;
         self.result_state = TableState::default();
         if !self.result.rows.is_empty() {
             self.result_state.select(Some(0));
@@ -552,6 +556,22 @@ impl TabManager {
         tab.edit.clear_source();
         tab.set_result(res);
         tab.depends = Some(view);
+        Some(Routed { tab_title: tab.title(), is_active })
+    }
+
+    /// Dépose un rapport Schema Diff (`Outcome::SchemaDiffResult`) dans l'onglet d'origine.
+    pub fn route_schema_diff(
+        &mut self,
+        id: TabId,
+        report: crate::schema_diff::SchemaDiffReport,
+    ) -> Option<Routed> {
+        let is_active = self.active_id() == id;
+        let tab = self.get_mut_by_id(id)?;
+        tab.running = false;
+        tab.edit.clear_source();
+        let res = report.to_query_result();
+        tab.set_result(res);
+        tab.schema_diff = Some(report);
         Some(Routed { tab_title: tab.title(), is_active })
     }
 
