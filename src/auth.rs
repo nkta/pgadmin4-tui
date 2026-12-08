@@ -562,6 +562,13 @@ enum PromptFocus {
     SaveCheckbox,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum PromptKind {
+    Postgres,
+    SshPassword,
+    SshKeyPassphrase { server_name: String, key_path: String },
+}
+
 struct InFlightAuth {
     server_idx: usize,
     host: String,
@@ -572,6 +579,7 @@ struct InFlightAuth {
 }
 
 struct PasswordPrompt {
+    kind: PromptKind,
     server_idx: usize,
     host: String,
     port: u16,
@@ -587,7 +595,28 @@ struct PasswordPrompt {
 
 impl PasswordPrompt {
     fn title(&self) -> String {
-        format!(" Mot de passe pour {}@{}:{} ", self.user, self.host, self.port)
+        match &self.kind {
+            PromptKind::Postgres => {
+                format!(" Mot de passe pour {}@{}:{} ", self.user, self.host, self.port)
+            }
+            PromptKind::SshPassword => {
+                format!(" Mot de passe SSH pour {}@{}:{} ", self.user, self.host, self.port)
+            }
+            PromptKind::SshKeyPassphrase { server_name, .. } => {
+                format!(" Passphrase clé SSH — {server_name} ")
+            }
+        }
+    }
+
+    fn supports_pgpass(&self) -> bool {
+        matches!(self.kind, PromptKind::Postgres)
+    }
+
+    fn input_prefix(&self) -> &'static str {
+        match self.kind {
+            PromptKind::SshKeyPassphrase { .. } => "Passphrase   : ",
+            _ => "Mot de passe : ",
+        }
     }
 
     fn password_string(&self) -> String {
@@ -600,6 +629,8 @@ impl PasswordPrompt {
 pub enum AuthAction {
     Consumed,
     Submit { server_idx: usize, password: String },
+    SubmitSshPassword { server_idx: usize, password: String },
+    SubmitSshPassphrase { server_idx: usize, passphrase: String },
     Cancel,
 }
 
@@ -607,6 +638,8 @@ pub enum AuthAction {
 #[derive(Default)]
 pub struct AuthState {
     session_passwords: HashMap<usize, String>,
+    session_ssh_passwords: HashMap<usize, String>,
+    session_ssh_passphrases: HashMap<usize, String>,
     in_flight: Option<InFlightAuth>,
     prompt: Option<PasswordPrompt>,
 }
@@ -617,12 +650,22 @@ impl AuthState {
         self.prompt.is_some()
     }
 
-    /// Mot de passe déjà validé en mémoire pour ce serveur, le cas échéant.
+    /// Mot de passe PostgreSQL déjà validé en mémoire pour ce serveur, le cas échéant.
     pub fn session_password(&self, server_idx: usize) -> Option<&str> {
         self.session_passwords.get(&server_idx).map(String::as_str)
     }
 
-    /// Ouvre la fenêtre modale de mot de passe suite à un échec d'authentification.
+    /// Mot de passe SSH saisi en mémoire pour ce serveur, le cas échéant.
+    pub fn session_ssh_password(&self, server_idx: usize) -> Option<&str> {
+        self.session_ssh_passwords.get(&server_idx).map(String::as_str)
+    }
+
+    /// Passphrase de clé SSH saisie en mémoire pour ce serveur, le cas échéant.
+    pub fn session_ssh_passphrase(&self, server_idx: usize) -> Option<&str> {
+        self.session_ssh_passphrases.get(&server_idx).map(String::as_str)
+    }
+
+    /// Ouvre la fenêtre modale de mot de passe suite à un échec d'authentification PostgreSQL.
     pub fn open_prompt(
         &mut self,
         server_idx: usize,
@@ -647,6 +690,7 @@ impl AuthState {
         };
 
         self.prompt = Some(PasswordPrompt {
+            kind: PromptKind::Postgres,
             server_idx,
             host: server.host.clone(),
             port: server.port,
@@ -658,6 +702,70 @@ impl AuthState {
             notice,
             is_error,
             pgpass_label: pgpass_display_label(),
+        });
+    }
+
+    /// Ouvre la modale de mot de passe pour l'authentification du tunnel SSH.
+    pub fn open_ssh_password_prompt(
+        &mut self,
+        server_idx: usize,
+        ssh_host: &str,
+        ssh_port: u16,
+        ssh_user: &str,
+        reason: Option<String>,
+    ) {
+        self.session_ssh_passwords.remove(&server_idx);
+        let is_error = reason
+            .as_deref()
+            .is_some_and(|r| r.to_ascii_lowercase().contains("refus"));
+        self.prompt = Some(PasswordPrompt {
+            kind: PromptKind::SshPassword,
+            server_idx,
+            host: ssh_host.to_string(),
+            port: ssh_port,
+            user: ssh_user.to_string(),
+            chars: Vec::new(),
+            cursor: 0,
+            save_to_pgpass: false,
+            focus: PromptFocus::Password,
+            notice: reason,
+            is_error,
+            pgpass_label: String::new(),
+        });
+    }
+
+    /// Ouvre la modale pour saisir la passphrase d'une clé privée SSH chiffrée.
+    pub fn open_ssh_passphrase_prompt(
+        &mut self,
+        server_idx: usize,
+        server_name: &str,
+        key_path: &str,
+        reason: Option<String>,
+    ) {
+        self.session_ssh_passphrases.remove(&server_idx);
+        let is_error = reason
+            .as_deref()
+            .is_some_and(|r| r.to_ascii_lowercase().contains("incorrect"));
+        let notice = Some(match reason {
+            Some(r) => format!("{r} ({key_path})"),
+            None => format!("Clé : {key_path}"),
+        });
+        self.prompt = Some(PasswordPrompt {
+            kind: PromptKind::SshKeyPassphrase {
+                server_name: server_name.to_string(),
+                key_path: key_path.to_string(),
+            },
+            server_idx,
+            host: String::new(),
+            port: 0,
+            user: String::new(),
+            chars: Vec::new(),
+            cursor: 0,
+            save_to_pgpass: false,
+            focus: PromptFocus::Password,
+            notice,
+            is_error,
+            pgpass_label: String::new(),
         });
     }
 
@@ -691,9 +799,11 @@ impl AuthState {
         }
     }
 
-    /// Oublie le mot de passe de session associé à `server_idx` (ex. après changement d'hôte/utilisateur).
+    /// Oublie les secrets de session associés à `server_idx` (ex. après changement d'hôte/utilisateur).
     pub fn clear_server(&mut self, server_idx: usize) {
         self.session_passwords.remove(&server_idx);
+        self.session_ssh_passwords.remove(&server_idx);
+        self.session_ssh_passphrases.remove(&server_idx);
         if self.in_flight.as_ref().is_some_and(|f| f.server_idx == server_idx) {
             self.in_flight = None;
         }
@@ -701,15 +811,20 @@ impl AuthState {
 
     /// Remappe les indices de serveurs après suppression de `removed_idx`.
     pub fn on_server_removed(&mut self, removed_idx: usize) {
-        let mut remapped = HashMap::with_capacity(self.session_passwords.len());
-        for (idx, pw) in self.session_passwords.drain() {
-            if idx < removed_idx {
-                remapped.insert(idx, pw);
-            } else if idx > removed_idx {
-                remapped.insert(idx - 1, pw);
+        fn remap_map(map: &mut HashMap<usize, String>, removed_idx: usize) {
+            let mut remapped = HashMap::with_capacity(map.len());
+            for (idx, pw) in map.drain() {
+                if idx < removed_idx {
+                    remapped.insert(idx, pw);
+                } else if idx > removed_idx {
+                    remapped.insert(idx - 1, pw);
+                }
             }
+            *map = remapped;
         }
-        self.session_passwords = remapped;
+        remap_map(&mut self.session_passwords, removed_idx);
+        remap_map(&mut self.session_ssh_passwords, removed_idx);
+        remap_map(&mut self.session_ssh_passphrases, removed_idx);
         self.in_flight = None;
     }
 
@@ -725,14 +840,17 @@ impl AuthState {
             return AuthAction::Cancel;
         }
 
-        if key.modifiers.contains(KeyModifiers::CONTROL)
+        if prompt.supports_pgpass()
+            && key.modifiers.contains(KeyModifiers::CONTROL)
             && matches!(key.code, KeyCode::Char('s') | KeyCode::Char('S'))
         {
             prompt.save_to_pgpass = !prompt.save_to_pgpass;
             return AuthAction::Consumed;
         }
 
-        if matches!(key.code, KeyCode::Tab | KeyCode::BackTab | KeyCode::Up | KeyCode::Down) {
+        if prompt.supports_pgpass()
+            && matches!(key.code, KeyCode::Tab | KeyCode::BackTab | KeyCode::Up | KeyCode::Down)
+        {
             prompt.focus = match prompt.focus {
                 PromptFocus::Password => PromptFocus::SaveCheckbox,
                 PromptFocus::SaveCheckbox => PromptFocus::Password,
@@ -749,17 +867,36 @@ impl AuthState {
             }
             let password = prompt.password_string();
             let server_idx = prompt.server_idx;
-            let inflight = InFlightAuth {
-                server_idx,
-                host: prompt.host.clone(),
-                port: prompt.port,
-                user: prompt.user.clone(),
-                password: password.clone(),
-                save_to_pgpass: prompt.save_to_pgpass,
-            };
+            let kind = prompt.kind.clone();
+            let host = prompt.host.clone();
+            let port = prompt.port;
+            let user = prompt.user.clone();
+            let save_to_pgpass = prompt.save_to_pgpass;
             self.prompt = None;
-            self.in_flight = Some(inflight);
-            return AuthAction::Submit { server_idx, password };
+            return match kind {
+                PromptKind::Postgres => {
+                    self.in_flight = Some(InFlightAuth {
+                        server_idx,
+                        host,
+                        port,
+                        user,
+                        password: password.clone(),
+                        save_to_pgpass,
+                    });
+                    AuthAction::Submit { server_idx, password }
+                }
+                PromptKind::SshPassword => {
+                    self.session_ssh_passwords.insert(server_idx, password.clone());
+                    AuthAction::SubmitSshPassword { server_idx, password }
+                }
+                PromptKind::SshKeyPassphrase { .. } => {
+                    self.session_ssh_passphrases.insert(server_idx, password.clone());
+                    AuthAction::SubmitSshPassphrase {
+                        server_idx,
+                        passphrase: password,
+                    }
+                }
+            };
         }
 
         if prompt.focus == PromptFocus::SaveCheckbox {
@@ -831,17 +968,20 @@ pub fn draw(f: &mut Frame, auth: &AuthState, area: Rect) {
     };
 
     let has_notice = prompt.notice.is_some();
-    let height = if has_notice { 7 } else { 6 };
+    let show_pgpass = prompt.supports_pgpass();
+    let height = 5 + u16::from(has_notice) + u16::from(show_pgpass);
     let mark = if prompt.save_to_pgpass { "✓" } else { " " };
     let checkbox_text = format!("[{mark}] Enregistrer dans {} (0600)", prompt.pgpass_label);
-    let hint = if prompt.focus == PromptFocus::SaveCheckbox {
+    let hint = if !show_pgpass {
+        "Entrée : valider · Ctrl+U : vider · Échap : annuler"
+    } else if prompt.focus == PromptFocus::SaveCheckbox {
         "Espace : cocher · Tab : mot de passe · Entrée : valider"
     } else {
         "Entrée : valider · Tab/Ctrl+S : .pgpass · Échap : annuler"
     };
     let content_w = [
         prompt.title().chars().count(),
-        checkbox_text.chars().count(),
+        if show_pgpass { checkbox_text.chars().count() } else { 0 },
         hint.chars().count(),
         prompt.notice.as_deref().map_or(0, |s| s.chars().count()),
     ]
@@ -872,13 +1012,16 @@ pub fn draw(f: &mut Frame, auth: &AuthState, area: Rect) {
     if has_notice {
         constraints.push(Constraint::Length(1)); // erreur / avertissement
     }
-    constraints.push(Constraint::Length(1)); // case à cocher ~/.pgpass
+    if show_pgpass {
+        constraints.push(Constraint::Length(1)); // case à cocher ~/.pgpass
+    }
     constraints.push(Constraint::Min(1)); // aide touches
 
     let rows = Layout::vertical(constraints).split(inner);
 
     // 1. Champ masqué (●) avec curseur.
     let input_line = render_masked_input(
+        prompt.input_prefix(),
         prompt.chars.len(),
         prompt.cursor,
         rows[0].width as usize,
@@ -900,8 +1043,8 @@ pub fn draw(f: &mut Frame, auth: &AuthState, area: Rect) {
         next_row += 1;
     }
 
-    // 3. Case à cocher « Enregistrer dans ~/.pgpass ».
-    if next_row < rows.len() {
+    // 3. Case à cocher « Enregistrer dans ~/.pgpass » (PostgreSQL uniquement).
+    if show_pgpass && next_row < rows.len() {
         let style = if prompt.focus == PromptFocus::SaveCheckbox {
             Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
         } else if prompt.save_to_pgpass {
@@ -922,8 +1065,13 @@ pub fn draw(f: &mut Frame, auth: &AuthState, area: Rect) {
     }
 }
 
-fn render_masked_input(len: usize, cursor: usize, width: usize, focused: bool) -> Line<'static> {
-    let prefix = "Mot de passe : ";
+fn render_masked_input(
+    prefix: &'static str,
+    len: usize,
+    cursor: usize,
+    width: usize,
+    focused: bool,
+) -> Line<'static> {
     let prefix_w = prefix.chars().count();
     let avail = width.saturating_sub(prefix_w);
     let mut spans = vec![Span::styled(prefix, Style::default().fg(Color::Gray))];
@@ -1004,6 +1152,12 @@ mod tests {
             pg_bin_dir: None,
             color: None,
             read_only: false,
+            ssh_host: None,
+            ssh_port: 22,
+            ssh_user: None,
+            ssh_key: None,
+            ssh_password: None,
+            ssh_key_passphrase: None,
         }
     }
 

@@ -43,6 +43,7 @@ use crate::schema_diff::{
     self, SchemaDiffAction, SchemaDiffModal, SchemaDiffReport, SchemaEndpoint,
 };
 use crate::search::{self, RevealAction, Search, SearchAction, SearchResult};
+use crate::ssh::{self, HostKeyAction, HostKeyModal, SshError, TunnelPool};
 use crate::servers::{self, ServerAction, ServerPanel};
 use crate::sessions::{
     self, DashboardKeyAction, SessionAction, SessionDetail, SessionPanel, SessionSignal, SignalResult,
@@ -313,8 +314,23 @@ struct PendingJob {
     job: BoxJob,
 }
 
+enum AuthRetryKind {
+    Postgres(AuthFailure),
+    SshHostKey(Box<ssh::HostKeyPrompt>),
+    SshPassword {
+        ssh_host: String,
+        ssh_port: u16,
+        ssh_user: String,
+        reason: String,
+    },
+    SshPassphrase {
+        key_path: String,
+        reason: String,
+    },
+}
+
 struct AuthRetry {
-    failure: AuthFailure,
+    kind: AuthRetryKind,
     label: String,
     job: BoxJob,
 }
@@ -361,6 +377,8 @@ pub struct App {
     pub search: Search,
     pub auth: AuthState,
     pending_auth_job: Option<PendingJob>,
+    pub tunnels: TunnelPool,
+    pub ssh_host_key: HostKeyModal,
     pub backup: BackupPanel,
     pub forms: FormPanel,
     pub servers_panel: ServerPanel,
@@ -430,6 +448,8 @@ impl App {
             search: Search::new(),
             auth: AuthState::default(),
             pending_auth_job: None,
+            tunnels: TunnelPool::new(),
+            ssh_host_key: HostKeyModal::default(),
             backup: BackupPanel::default(),
             forms: FormPanel::new(templates.clone()),
             servers_panel: ServerPanel::new(),
@@ -562,8 +582,46 @@ impl App {
         if let Some(retry) = done.auth_retry {
             let srv_idx = done.key.0;
             let server = &self.servers[srv_idx];
-            let warning = crate::auth::pgpass_warning_for(server, &done.key.1);
-            self.auth.open_prompt(srv_idx, server, &retry.failure, warning);
+            let status_msg = match retry.kind {
+                AuthRetryKind::Postgres(failure) => {
+                    let warning = crate::auth::pgpass_warning_for(server, &done.key.1);
+                    self.auth.open_prompt(srv_idx, server, &failure, warning);
+                    format!(
+                        "Mot de passe requis pour {}@{}:{}",
+                        server.user, server.host, server.port
+                    )
+                }
+                AuthRetryKind::SshHostKey(prompt) => {
+                    let pattern = prompt.known_host_pattern();
+                    self.ssh_host_key.open(*prompt);
+                    format!("Vérification de la clé SSH requise pour {pattern}")
+                }
+                AuthRetryKind::SshPassword {
+                    ssh_host,
+                    ssh_port,
+                    ssh_user,
+                    reason,
+                } => {
+                    self.auth.open_ssh_password_prompt(
+                        srv_idx,
+                        &ssh_host,
+                        ssh_port,
+                        &ssh_user,
+                        Some(reason),
+                    );
+                    format!("Mot de passe SSH requis pour {ssh_user}@{ssh_host}:{ssh_port}")
+                }
+                AuthRetryKind::SshPassphrase { key_path, reason } => {
+                    let srv_name = server.name.clone();
+                    self.auth.open_ssh_passphrase_prompt(
+                        srv_idx,
+                        &srv_name,
+                        &key_path,
+                        Some(reason),
+                    );
+                    format!("Passphrase requise pour la clé SSH {key_path}")
+                }
+            };
             self.pending_auth_job = Some(PendingJob {
                 key: done.key,
                 tab_id: done.tab_id,
@@ -571,7 +629,7 @@ impl App {
                 label: retry.label,
                 job: retry.job,
             });
-            self.status = format!("Mot de passe requis pour {}@{}:{}", server.user, server.host, server.port);
+            self.status = status_msg;
             return;
         }
         let pending = self.pending_history.take();
@@ -1047,6 +1105,9 @@ impl App {
 
         let session_pw =
             override_password.or_else(|| self.auth.session_password(srv).map(str::to_string));
+        let ssh_pw = self.auth.session_ssh_password(srv).map(str::to_string);
+        let ssh_passphrase = self.auth.session_ssh_passphrase(srv).map(str::to_string);
+        let tunnels = self.tunnels.clone();
         let server = self.servers[srv].clone();
         let templates = self.templates.clone();
         let tx = self.tx.clone();
@@ -1054,28 +1115,104 @@ impl App {
             let connect_start = Instant::now();
             let (conn, new_conn) = match existing {
                 Some(c) => (c, None),
-                None => match Db::connect_with_password(&server, &key.1, session_pw.as_deref()).await {
-                    Ok(c) => {
-                        let c = Arc::new(c);
-                        (c.clone(), Some(c))
+                None => {
+                    let endpoint = if server.has_ssh() {
+                        match tunnels
+                            .ensure_tunnel(
+                                srv,
+                                &server,
+                                ssh_pw.as_deref(),
+                                ssh_passphrase.as_deref(),
+                            )
+                            .await
+                        {
+                            Ok(local_port) => Some(("127.0.0.1", local_port)),
+                            Err(ssh_err) => {
+                                let elapsed_ms = connect_start.elapsed().as_millis() as u64;
+                                let (auth_retry, err_msg) = match ssh_err {
+                                    SshError::UnknownHostKey(prompt) => (
+                                        Some(AuthRetry {
+                                            kind: AuthRetryKind::SshHostKey(prompt),
+                                            label: task_label,
+                                            job,
+                                        }),
+                                        "Clé SSH inconnue".to_string(),
+                                    ),
+                                    SshError::PasswordRequired {
+                                        ssh_host,
+                                        ssh_user,
+                                        reason,
+                                    } => (
+                                        Some(AuthRetry {
+                                            kind: AuthRetryKind::SshPassword {
+                                                ssh_host,
+                                                ssh_port: server.ssh_port,
+                                                ssh_user,
+                                                reason,
+                                            },
+                                            label: task_label,
+                                            job,
+                                        }),
+                                        "Mot de passe SSH requis".to_string(),
+                                    ),
+                                    SshError::PassphraseRequired { key_path, reason } => (
+                                        Some(AuthRetry {
+                                            kind: AuthRetryKind::SshPassphrase { key_path, reason },
+                                            label: task_label,
+                                            job,
+                                        }),
+                                        "Passphrase de clé SSH requise".to_string(),
+                                    ),
+                                    other => (None, format!("{other}")),
+                                };
+                                let _ = tx.send(Done {
+                                    key,
+                                    tab_id,
+                                    scope,
+                                    new_conn: None,
+                                    outcome: Err(anyhow!("{err_msg}")),
+                                    elapsed_ms,
+                                    auth_retry,
+                                });
+                                return;
+                            }
+                        }
+                    } else {
+                        None
+                    };
+                    match Db::connect_with_endpoint(
+                        &server,
+                        &key.1,
+                        session_pw.as_deref(),
+                        endpoint,
+                    )
+                    .await
+                    {
+                        Ok(c) => {
+                            let c = Arc::new(c);
+                            (c.clone(), Some(c))
+                        }
+                        Err(e) => {
+                            let elapsed_ms = connect_start.elapsed().as_millis() as u64;
+                            let auth_retry =
+                                crate::auth::classify_connect_error(&e).map(|failure| AuthRetry {
+                                    kind: AuthRetryKind::Postgres(failure),
+                                    label: task_label,
+                                    job,
+                                });
+                            let _ = tx.send(Done {
+                                key,
+                                tab_id,
+                                scope,
+                                new_conn: None,
+                                outcome: Err(e),
+                                elapsed_ms,
+                                auth_retry,
+                            });
+                            return;
+                        }
                     }
-                    Err(e) => {
-                        let elapsed_ms = connect_start.elapsed().as_millis() as u64;
-                        let auth_retry = crate::auth::classify_connect_error(&e).map(|failure| {
-                            AuthRetry { failure, label: task_label, job }
-                        });
-                        let _ = tx.send(Done {
-                            key,
-                            tab_id,
-                            scope,
-                            new_conn: None,
-                            outcome: Err(e),
-                            elapsed_ms,
-                            auth_retry,
-                        });
-                        return;
-                    }
-                },
+                }
             };
             let start = Instant::now();
             let outcome = job(conn, templates).await;
@@ -1127,6 +1264,10 @@ impl App {
         }
         if self.transactions.is_open() {
             self.on_tx_confirm_key(key);
+            return;
+        }
+        if self.ssh_host_key.is_open() {
+            self.on_ssh_host_key(key);
             return;
         }
         if self.auth.is_open() {
@@ -1359,6 +1500,7 @@ impl App {
             KeyCode::Char('N') => self.step_search_match(-1),
             KeyCode::Char('A') => self.open_add_server(),
             KeyCode::Char('E') => self.open_edit_server(),
+            KeyCode::Char('X') => self.disconnect_selected_server(),
             KeyCode::F(2) => self.open_rename_form(),
             KeyCode::Delete => self.on_tree_delete(),
             KeyCode::Char('b') => self.open_backup(),
@@ -2673,7 +2815,113 @@ impl App {
                     );
                 }
             }
+            AuthAction::SubmitSshPassword { server_idx, .. }
+            | AuthAction::SubmitSshPassphrase { server_idx, .. } => {
+                if let Some(pending) = self.pending_auth_job.take() {
+                    self.spawn_boxed(
+                        server_idx,
+                        &pending.key.1,
+                        pending.tab_id,
+                        pending.scope,
+                        pending.label,
+                        pending.job,
+                        None,
+                    );
+                }
+            }
         }
+    }
+
+    fn on_ssh_host_key(&mut self, key: KeyEvent) {
+        match self.ssh_host_key.on_key(key) {
+            HostKeyAction::Consumed => {}
+            HostKeyAction::Reject => {
+                self.pending_auth_job = None;
+                self.pending_history = None;
+                self.search.cancel_reveal();
+                self.forms.clear_submitting();
+                if self.view == View::Dashboard
+                    && self.current().is_none_or(|k| !self.conns.contains_key(k))
+                {
+                    self.view = View::Query;
+                }
+                self.status = "Clé d'hôte SSH refusée : connexion annulée.".into();
+            }
+            HostKeyAction::Accept(prompt) => {
+                match ssh::save_accepted_host_key(&prompt) {
+                    Ok(()) => {
+                        self.status = format!(
+                            "Clé SSH enregistrée dans known_hosts ({}) ; reprise de la connexion…",
+                            prompt.known_host_pattern()
+                        );
+                        if let Some(pending) = self.pending_auth_job.take() {
+                            self.spawn_boxed(
+                                pending.key.0,
+                                &pending.key.1,
+                                pending.tab_id,
+                                pending.scope,
+                                pending.label,
+                                pending.job,
+                                None,
+                            );
+                        }
+                    }
+                    Err(e) => {
+                        self.pending_auth_job = None;
+                        self.pending_history = None;
+                        self.search.cancel_reveal();
+                        self.forms.clear_submitting();
+                        self.status = format!("Impossible d'enregistrer la clé SSH : {e:#}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// Déconnecte proprement le serveur sélectionné dans l'arbre (connexions PG + tunnel SSH).
+    fn disconnect_selected_server(&mut self) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        let Some(node) = self.nodes.get(self.selected) else {
+            return;
+        };
+        let srv = node.server;
+        let has_open_tx = self.tabs.tabs().iter().any(|t| {
+            t.tx.has_open_tx() && t.target.as_ref().is_some_and(|(s, _)| *s == srv)
+        });
+        if has_open_tx {
+            self.status =
+                "Transaction ouverte sur ce serveur : valide (COMMIT) ou annule (ROLLBACK) d'abord."
+                    .into();
+            return;
+        }
+        let had_tunnel = self.tunnels.local_port(srv).is_some();
+        self.conns.retain(|(s, _), _| *s != srv);
+        let affected = self.transactions.invalidate_server(srv);
+        self.tabs.reset_tx_for_tabs(&affected);
+        self.complete.invalidate_server(srv);
+        self.tunnels.close_server(&self.rt, srv);
+        if let Some(pos) = self
+            .nodes
+            .iter()
+            .position(|n| n.kind == NodeKind::Server && n.server == srv)
+        {
+            self.collapse_at(pos);
+            self.selected = pos;
+        }
+        if self.view == View::Dashboard && self.current().is_some_and(|(s, _)| *s == srv) {
+            self.dashboard.reset();
+            self.view = View::Query;
+            self.sessions.close();
+        }
+        let name = self.server_name(srv).to_string();
+        self.status = if had_tunnel {
+            format!("Serveur « {name} » déconnecté (tunnel SSH fermé).")
+        } else {
+            format!("Serveur « {name} » déconnecté.")
+        };
     }
 
     // ---------- Édition de la grille ----------
@@ -2907,16 +3155,33 @@ impl App {
     }
 
     /// Copie du serveur avec le mot de passe saisi pendant la session (modale),
-    /// pour que pg_dump / pg_restore / psql le reçoivent via `PGPASSWORD`.
-    /// `.pgpass` et `PGPASSWORD` sont déjà lus directement par ces outils.
-    fn server_with_session_password(&self, idx: usize) -> crate::config::Server {
+    /// et le cas échéant l'adresse locale du tunnel SSH (`127.0.0.1:<port>`),
+    /// pour que pg_dump / pg_restore / psql passent par le tunnel.
+    fn server_with_session_password(&self, idx: usize) -> std::result::Result<crate::config::Server, String> {
         let mut server = self.servers[idx].clone();
         if server.password.is_none()
             && let Some(pw) = self.auth.session_password(idx)
         {
             server.password = Some(pw.to_string());
         }
-        server
+        if server.has_ssh() {
+            let Some(local_port) = self.tunnels.local_port(idx) else {
+                return Err(
+                    "Tunnel SSH non ouvert : connecte-toi d'abord au serveur (Entrée) avant pg_dump/pg_restore."
+                        .into(),
+                );
+            };
+            // Résout ~/.pgpass avec l'hôte/port distants avant de rediriger PGHOST/PGPORT sur le tunnel local.
+            if server.password.is_none()
+                && let Some(resolved) =
+                    crate::auth::resolve_password(&server, &server.dbname, None).password
+            {
+                server.password = Some(resolved);
+            }
+            server.host = "127.0.0.1".to_string();
+            server.port = local_port;
+        }
+        Ok(server)
     }
 
     fn open_backup(&mut self) {
@@ -2946,7 +3211,13 @@ impl App {
                 return;
             }
         };
-        let server = self.server_with_session_password(node.server);
+        let server = match self.server_with_session_password(node.server) {
+            Ok(s) => s,
+            Err(msg) => {
+                self.status = msg;
+                return;
+            }
+        };
         let ver = self.server_version(node.server);
         self.status = self.backup.open_backup(server, ver, target, &self.rt);
     }
@@ -2968,7 +3239,13 @@ impl App {
         if !self.guard_write(srv, crate::server_meta::WriteAction::Restore) {
             return;
         }
-        let server = self.server_with_session_password(srv);
+        let server = match self.server_with_session_password(srv) {
+            Ok(s) => s,
+            Err(msg) => {
+                self.status = msg;
+                return;
+            }
+        };
         let ver = self.server_version(srv);
         self.status = self.backup.open_restore(server, ver, db_name, &self.rt);
     }
@@ -3147,7 +3424,10 @@ impl App {
             Some(n) if n.kind == NodeKind::Server => {
                 let srv = n.server;
                 let pw = self.auth.session_password(srv).map(str::to_string);
+                let ssh_pw = self.auth.session_ssh_password(srv).map(str::to_string);
+                let ssh_pp = self.auth.session_ssh_passphrase(srv).map(str::to_string);
                 self.servers_panel.open_edit(srv, &self.servers, pw);
+                self.servers_panel.set_ssh_session_secrets(ssh_pw, ssh_pp);
             }
             None => {
                 self.status = "Aucun serveur à modifier : appuie sur A pour en ajouter un.".into();
@@ -3221,6 +3501,7 @@ impl App {
                     let affected = self.transactions.invalidate_server(index);
                     self.tabs.reset_tx_for_tabs(&affected);
                     self.complete.invalidate_server(index);
+                    self.tunnels.close_server(&self.rt, index);
                     if let Some(pos) = self
                         .nodes
                         .iter()
@@ -3288,6 +3569,7 @@ impl App {
                 let removed_tx = self.transactions.remap_server_removed(index);
                 self.tabs.reset_tx_for_tabs(&removed_tx);
                 self.auth.on_server_removed(index);
+                self.tunnels.on_server_removed(&self.rt, index);
                 self.complete.on_server_removed(index);
                 self.search.on_server_removed(index);
                 if self.view == View::Dashboard && self.current().is_none() {
@@ -3442,6 +3724,9 @@ impl App {
                 let existing_tgt = (!same_conn).then(|| self.conns.get(&tgt_key).cloned()).flatten();
                 let tgt_server = self.servers[target.server_idx].clone();
                 let tgt_pw = self.auth.session_password(target.server_idx).map(str::to_string);
+                let tgt_ssh_pw = self.auth.session_ssh_password(target.server_idx).map(str::to_string);
+                let tgt_ssh_pp = self.auth.session_ssh_passphrase(target.server_idx).map(str::to_string);
+                let tunnels = self.tunnels.clone();
                 let label = format!("Schema Diff {} → {}", source.schema, target.schema);
                 self.view = View::Query;
                 self.spawn_for_tab(src_srv, &src_db, label, move |src_conn, tpl| async move {
@@ -3450,9 +3735,28 @@ impl App {
                     } else if let Some(c) = existing_tgt {
                         (c, None)
                     } else {
+                        let endpoint = if tgt_server.has_ssh() {
+                            let port = tunnels
+                                .ensure_tunnel(
+                                    target.server_idx,
+                                    &tgt_server,
+                                    tgt_ssh_pw.as_deref(),
+                                    tgt_ssh_pp.as_deref(),
+                                )
+                                .await
+                                .map_err(|e| anyhow!("{e}"))?;
+                            Some(("127.0.0.1", port))
+                        } else {
+                            None
+                        };
                         let c = Arc::new(
-                            Db::connect_with_password(&tgt_server, &target.db, tgt_pw.as_deref())
-                                .await?,
+                            Db::connect_with_endpoint(
+                                &tgt_server,
+                                &target.db,
+                                tgt_pw.as_deref(),
+                                endpoint,
+                            )
+                            .await?,
                         );
                         (c.clone(), Some((tgt_key, c)))
                     };
@@ -3520,6 +3824,12 @@ impl App {
         } else {
             "Les deux schémas sont identiques : aucune migration nécessaire.".into()
         };
+    }
+}
+
+impl Drop for App {
+    fn drop(&mut self) {
+        self.tunnels.close_all(&self.rt);
     }
 }
 

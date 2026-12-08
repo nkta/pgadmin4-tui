@@ -323,6 +323,12 @@ mod tests {
             pg_bin_dir: None,
             color: color.map(str::to_string),
             read_only,
+            ssh_host: None,
+            ssh_port: 22,
+            ssh_user: None,
+            ssh_key: None,
+            ssh_password: None,
+            ssh_key_passphrase: None,
         }
     }
 

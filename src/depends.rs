@@ -1546,6 +1546,12 @@ mod tests {
             pg_bin_dir: None,
             color: None,
             read_only: false,
+            ssh_host: None,
+            ssh_port: 22,
+            ssh_user: None,
+            ssh_key: None,
+            ssh_password: None,
+            ssh_key_passphrase: None,
         };
         let mut app = App::new(Config { servers: vec![srv] }).unwrap();
         // Pré-construit un arbre déjà déplié : Serveur > Base demo > Schéma ventes > Vues > v_commandes
@@ -1695,6 +1701,12 @@ mod tests {
             pg_bin_dir: None,
             color: None,
             read_only: false,
+            ssh_host: None,
+            ssh_port: 22,
+            ssh_user: None,
+            ssh_key: None,
+            ssh_password: None,
+            ssh_key_passphrase: None,
         }
     }
 

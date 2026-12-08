@@ -149,12 +149,17 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Tree,
         keys: "A",
-        description: "Ajouter un serveur dans config.toml",
+        description: "Ajouter un serveur dans config.toml (avec options TLS et tunnel SSH)",
     },
     Shortcut {
         group: HelpGroup::Tree,
         keys: "E",
-        description: "Modifier les propriétés du serveur sélectionné",
+        description: "Modifier les propriétés du serveur sélectionné (TLS, lecture seule, tunnel SSH)",
+    },
+    Shortcut {
+        group: HelpGroup::Tree,
+        keys: "X",
+        description: "Déconnecter le serveur sélectionné (connexions PostgreSQL et tunnel SSH)",
     },
     Shortcut {
         group: HelpGroup::Tree,
@@ -504,8 +509,13 @@ pub const SHORTCUTS: &[Shortcut] = &[
     },
     Shortcut {
         group: HelpGroup::Modals,
-        keys: "Mot de passe",
-        description: "Entrée valider · Tab/Espace ou Ctrl+S enregistrer dans ~/.pgpass · Ctrl+U vider · Échap annuler",
+        keys: "Mot de passe / SSH",
+        description: "Entrée valider · Tab/Espace ou Ctrl+S enregistrer dans ~/.pgpass (PG) · Ctrl+U vider · Échap annuler",
+    },
+    Shortcut {
+        group: HelpGroup::Modals,
+        keys: "Clé d'hôte SSH",
+        description: "o / Entrée accepter l'empreinte SHA256 et enregistrer dans ~/.ssh/known_hosts · n / Échap refuser",
     },
     Shortcut {
         group: HelpGroup::Modals,
@@ -525,7 +535,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Modals,
         keys: "Serveurs (A / E)",
-        description: "Tab/↑/↓ champs · Ctrl+U vider · Alt+←/→ couleur · Espace TLS / lecture seule · Ctrl+T tester · Ctrl+S enregistrer · Échap annuler",
+        description: "Tab/↑/↓ champs (dont tunnel SSH) · Ctrl+U vider · Alt+←/→ couleur · Espace TLS / lecture seule · Ctrl+T tester · Ctrl+S enregistrer · Échap annuler",
     },
     Shortcut {
         group: HelpGroup::Modals,

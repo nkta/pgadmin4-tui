@@ -1544,6 +1544,12 @@ mod tests {
                 pg_bin_dir: None,
                 color: None,
                 read_only: false,
+                ssh_host: None,
+                ssh_port: 22,
+                ssh_user: None,
+                ssh_key: None,
+                ssh_password: None,
+                ssh_key_passphrase: None,
             };
             let db = Db::connect(&server, "demo").await.expect("connexion PG17");
             let tpl = Templates::new();
@@ -1609,6 +1615,12 @@ mod tests {
                 pg_bin_dir: None,
                 color: None,
                 read_only: false,
+                ssh_host: None,
+                ssh_port: 22,
+                ssh_user: None,
+                ssh_key: None,
+                ssh_password: None,
+                ssh_key_passphrase: None,
             }],
         };
         let mut app = crate::app::App::new(cfg).unwrap();
