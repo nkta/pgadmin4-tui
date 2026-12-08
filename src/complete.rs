@@ -1335,6 +1335,35 @@ impl CompletionState {
         }
     }
 
+    /// Vide le cache de complétion pour un serveur donné (après modification de ses paramètres).
+    pub fn invalidate_server(&mut self, server_idx: usize) {
+        self.cache.retain(|(s, _), _| *s != server_idx);
+        self.loading.retain(|(s, _)| *s != server_idx);
+        if self.active_key.as_ref().is_some_and(|(s, _)| *s == server_idx) {
+            self.close();
+        }
+    }
+
+    /// Remappe le cache de complétion après suppression du serveur `removed_idx`.
+    pub fn on_server_removed(&mut self, removed_idx: usize) {
+        let remap_key = |(s, db): ConnKey| -> Option<ConnKey> {
+            if s == removed_idx {
+                None
+            } else if s > removed_idx {
+                Some((s - 1, db))
+            } else {
+                Some((s, db))
+            }
+        };
+        self.cache = self
+            .cache
+            .drain()
+            .filter_map(|(k, v)| remap_key(k).map(|nk| (nk, v)))
+            .collect();
+        self.loading = self.loading.drain().filter_map(remap_key).collect();
+        self.close();
+    }
+
     /// Traite une touche reçue lorsque le focus est dans l'éditeur SQL.
     pub fn on_editor_key(
         &mut self,

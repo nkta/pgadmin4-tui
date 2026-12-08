@@ -610,6 +610,18 @@ impl TabManager {
         let res = tab.edit.open_insert(expected, columns, &tab.result.columns);
         Some((Routed { tab_title: tab.title(), is_active }, res))
     }
+
+    /// Remappe les connexions cibles des onglets après suppression du serveur `removed_idx`.
+    pub fn remap_server_removed(&mut self, removed_idx: usize) {
+        for tab in &mut self.tabs {
+            match &mut tab.target {
+                Some((s, _)) if *s == removed_idx => tab.target = None,
+                Some((s, _)) if *s > removed_idx => *s -= 1,
+                _ => {}
+            }
+            tab.edit.remap_server_removed(removed_idx);
+        }
+    }
 }
 
 // ---------- Affichage ----------

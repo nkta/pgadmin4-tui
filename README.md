@@ -59,6 +59,9 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `Tab` | Changer de zone (arbre → requête → résultats) |
 | `→` / `←` | Déplier / replier un nœud (arbre) · déplacer le curseur de cellule (résultats) |
 | `/` dans l'arbre | Rechercher des objets dans la base courante (`↑`/`↓` choisir, `Entrée` aller à l'objet, `Échap` fermer) |
+| `A` dans l'arbre (serveur ou racine) | Ajouter un serveur dans `config.toml` (`Ctrl+T` tester la connexion, `Ctrl+S` enregistrer, `Échap` annuler) |
+| `E` dans l'arbre (sur un serveur) | Modifier les propriétés du serveur sélectionné (`Ctrl+T` tester, `Ctrl+S` enregistrer) |
+| `Suppr` dans l'arbre (sur un serveur) | Retirer le serveur sélectionné de `config.toml` après confirmation (`o` / `n`) |
 | `n` dans l'arbre (serveur, base, schéma, Tables, Colonnes) | Créer un objet : nouvelle base, nouveau schéma, nouvelle table ou nouvelle colonne (avec aperçu SQL) |
 | `F2` dans l'arbre (table, colonne de table, schéma) | Renommer l'objet (`ALTER … RENAME`) avec aperçu SQL |
 | `Suppr` dans l'arbre (table, vue, colonne, index, schéma, fonction, séquence) | Supprimer l'objet (`DROP … [CASCADE]`) après confirmation du nom |
@@ -349,6 +352,17 @@ Comme les boutons « Cancel query » et « Terminate session » de l'onglet Sess
 
 Les requêtes SQL dédiées se trouvent dans `templates/dashboard/default/` (`cancel_query.sql`, `terminate_session.sql`, `session_detail.sql`).
 
+## Gestion des serveurs
+
+Comme les actions « Register > Server », « Properties » et « Delete/Drop server » de pgAdmin4, les serveurs peuvent être administrés directement depuis l'arbre de navigation :
+
+- **Ajouter un serveur (`A`)** : disponible depuis un nœud serveur ou la racine (y compris lorsque aucun serveur n'est encore configuré). Ouvre un formulaire comprenant : **nom**, **hôte**, **port**, **utilisateur**, **base par défaut**, **mode TLS** (`disable`, `prefer`, `require`, `verify-ca`, `verify-full`, sélectionnable par `←` / `→` / `Espace`), **certificat CA** (`sslrootcert`), **certificat client** (`sslcert`), **clé client** (`sslkey`) et **dossier des binaires PG** (`pg_bin_dir`).
+- **Modifier un serveur (`E`)** : disponible sur un nœud **Serveur** ; pré-remplit le formulaire avec les valeurs actuelles et invalide automatiquement les connexions en cache si les paramètres réseau ou TLS changent.
+- **Retirer un serveur (`Suppr`)** : sur un nœud **Serveur**, demande confirmation (`o` / `n`) puis retire l'entrée de `config.toml` sans toucher aux données PostgreSQL, et met à jour l'arbre ainsi que les onglets ouverts. Sur tous les autres types de nœuds (table, vue, schéma…), `Suppr` conserve le formulaire de suppression SQL (`DROP …`).
+- **Tester la connexion (`Ctrl+T`)** : depuis le formulaire, lance un test de connexion en tâche de fond sans enregistrer, et affiche le résultat (`OK` avec version PostgreSQL, statut TLS et latence, ou message d'erreur). `Échap` annule un test en cours.
+- **Aucun mot de passe dans le formulaire** : pour ne pas écrire de secret en clair dans `config.toml`, le formulaire ne propose pas de champ mot de passe et renvoie vers `~/.pgpass`, `PGPASSWORD` ou la modale de mot de passe lors de la connexion. Une éventuelle clé `password` déjà présente dans `config.toml` reste toutefois intacte lors d'une édition.
+- **Écriture sûre de `config.toml`** : la modification utilise `toml_edit` afin de préserver les commentaires, l'ordre des serveurs et les clés personnalisées, crée systématiquement une sauvegarde `config.toml.bak` avant d'écrire, puis rafraîchit immédiatement l'arbre.
+
 ## Structure
 
 | Fichier | Rôle |
@@ -374,6 +388,7 @@ Les requêtes SQL dédiées se trouvent dans `templates/dashboard/default/` (`ca
 | `src/stats.rs` | Statistiques d'objets et de dossiers (`S`, transposition « Statistique / Valeur ») |
 | `src/backup.rs` | Sauvegarde et restauration (`b` / `R`, `pg_dump`, `pg_restore`, `psql`) |
 | `src/forms.rs` | Formulaires de création, renommage et suppression d'objets (`n`, `F2`, `Suppr`) avec aperçu SQL |
+| `src/servers.rs` | Gestion des serveurs (`A`, `E`, `Suppr`), test de connexion (`Ctrl+T`) et persistance `toml_edit` (`.bak`) |
 | `src/grant.rs` | Assistant `GRANT` / `REVOKE` (`G`, bénéficiaire filtrable, privilèges, `WITH GRANT OPTION`, `CASCADE`, `ALTER DEFAULT PRIVILEGES`) |
 | `src/db.rs` | Connexion et requêtes (`tokio-postgres`) |
 | `src/ddl.rs` | Génération du DDL complet d'une table |

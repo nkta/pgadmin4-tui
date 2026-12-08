@@ -469,6 +469,24 @@ impl Search {
         self.pending_reveal = None;
     }
 
+    /// Remappe ou réinitialise l'état de recherche après suppression du serveur `removed_idx`.
+    pub fn on_server_removed(&mut self, removed_idx: usize) {
+        if self.server == removed_idx {
+            self.open = false;
+            self.results.clear();
+            self.pending_reveal = None;
+        } else if self.server > removed_idx {
+            self.server -= 1;
+        }
+        if let Some(last) = &mut self.last_search {
+            if last.server == removed_idx {
+                self.last_search = None;
+            } else if last.server > removed_idx {
+                last.server -= 1;
+            }
+        }
+    }
+
     /// Indique si la liste courante n'est pas encore à jour par rapport à `query`.
     pub fn is_stale(&self) -> bool {
         let trimmed = self.query.trim();

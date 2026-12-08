@@ -136,6 +136,7 @@ pub struct CompletionOutcome {
 
 /// Calcule la complétion de chemin à partir de `input` et du répertoire de base `base_dir`.
 pub fn complete_path(input: &str, base_dir: &Path) -> CompletionOutcome {
+    let input = restart_from_last_root(input);
     if input == "~" {
         if dirs::home_dir().is_some() {
             return CompletionOutcome {
@@ -281,9 +282,23 @@ fn longest_common_prefix(items: &[&str]) -> String {
     prefix.into_iter().collect()
 }
 
+/// Comme le minibuffer d'Emacs : si l'utilisateur tape un chemin absolu (`/…`) ou
+/// `~/…` à la suite du dossier pré-rempli, on repart de ce chemin.
+/// Ex. `/home/u/projet//tmp/x.sql` → `/tmp/x.sql`, `/home/u/projet/~/a.sql` → `~/a.sql`.
+pub fn restart_from_last_root(input: &str) -> &str {
+    let mut start = 0;
+    for (i, _) in input.match_indices("//") {
+        start = start.max(i + 1);
+    }
+    for (i, _) in input.match_indices("/~/") {
+        start = start.max(i + 1);
+    }
+    &input[start..]
+}
+
 /// Résout un chemin saisi par l'utilisateur (`~`, relatif à `base_dir`, ou absolu).
 pub fn resolve_path(raw: &str, base_dir: &Path) -> Result<PathBuf> {
-    let trimmed = raw.trim();
+    let trimmed = restart_from_last_root(raw.trim());
     if trimmed.is_empty() {
         return Err(anyhow!("Le chemin de fichier est vide."));
     }
@@ -1497,5 +1512,14 @@ mod tests {
         wait_idle(&mut app);
         assert_eq!(app.result().columns, vec!["total"]);
         assert_eq!(app.result().rows.len(), 1);
+    }
+
+    #[test]
+    fn restart_from_last_root_like_emacs() {
+        assert_eq!(restart_from_last_root("/home/u/p//tmp/x.sql"), "/tmp/x.sql");
+        assert_eq!(restart_from_last_root("/home/u/p/~/a.sql"), "~/a.sql");
+        assert_eq!(restart_from_last_root("/home/u/p/a.sql"), "/home/u/p/a.sql");
+        let base = Path::new("/base");
+        assert_eq!(resolve_path("/base//tmp/x.sql", base).unwrap(), PathBuf::from("/tmp/x.sql"));
     }
 }

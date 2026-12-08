@@ -32,6 +32,7 @@ use crate::grant::{self, GrantAction, GrantInit, GrantPanel};
 use crate::history::{self, Action as HistoryAction, History};
 use crate::roles;
 use crate::search::{self, RevealAction, Search, SearchAction, SearchResult};
+use crate::servers::{self, ServerAction, ServerPanel};
 use crate::sessions::{
     self, DashboardKeyAction, SessionAction, SessionDetail, SessionPanel, SessionSignal, SignalResult,
 };
@@ -326,6 +327,7 @@ pub struct App {
     pending_auth_job: Option<PendingJob>,
     pub backup: BackupPanel,
     pub forms: FormPanel,
+    pub servers_panel: ServerPanel,
     pub grant: GrantPanel,
     pub complete: CompletionState,
     pub status: String,
@@ -352,7 +354,10 @@ impl App {
             .collect();
 
         let status = if config.servers.is_empty() {
-            format!("Aucun serveur. Édite {}", crate::config::path().display())
+            format!(
+                "Aucun serveur. Appuie sur A pour en ajouter un (ou édite {}).",
+                crate::config::path().display()
+            )
         } else {
             "→ : déplier · Ctrl+T : onglet · Tab : zone · F5 : exécuter · F3 : historique · d : tableau de bord · q : quitter".into()
         };
@@ -384,6 +389,7 @@ impl App {
             pending_auth_job: None,
             backup: BackupPanel::default(),
             forms: FormPanel::new(templates),
+            servers_panel: ServerPanel::new(),
             grant: GrantPanel::new(),
             complete: CompletionState::new(),
             status,
@@ -392,7 +398,7 @@ impl App {
     }
 
     pub fn server_name(&self, idx: usize) -> &str {
-        &self.servers[idx].name
+        self.servers.get(idx).map(|s| s.name.as_str()).unwrap_or("?")
     }
 
     #[allow(dead_code)]
@@ -445,6 +451,7 @@ impl App {
         if let Some(msg) = self.backup.tick() {
             self.status = msg;
         }
+        self.servers_panel.tick();
         self.complete.tick();
         if !self.auth.is_open() {
             self.tick_search();
@@ -456,6 +463,7 @@ impl App {
             && !self.backup.is_open()
             && !self.tabs.is_confirming_close()
             && !self.forms.is_open()
+            && !self.servers_panel.is_open()
             && !self.sessions.is_open()
             && !self.tabs.active().grid_view.is_modal()
             && !self.files.is_open()
@@ -822,6 +830,10 @@ impl App {
             self.on_form_key(key);
             return;
         }
+        if self.servers_panel.is_open() {
+            self.on_server_panel_key(key);
+            return;
+        }
         if self.grant.is_open() {
             self.on_grant_key(key);
             return;
@@ -989,8 +1001,10 @@ impl App {
             KeyCode::Char('/') => self.open_search(),
             KeyCode::Char('n') => self.on_tree_n(),
             KeyCode::Char('N') => self.step_search_match(-1),
+            KeyCode::Char('A') => self.open_add_server(),
+            KeyCode::Char('E') => self.open_edit_server(),
             KeyCode::F(2) => self.open_rename_form(),
-            KeyCode::Delete => self.open_drop_form(),
+            KeyCode::Delete => self.on_tree_delete(),
             KeyCode::Char('b') => self.open_backup(),
             KeyCode::Char('R') => self.open_restore(),
             _ => {}
@@ -2181,6 +2195,175 @@ impl App {
             self.focus = Focus::Tree;
         }
         self.status = plan.success_status;
+    }
+
+    // ---------- Gestion des serveurs (A / E / Suppr) ----------
+
+    fn open_add_server(&mut self) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        self.servers_panel.open_add(&self.servers);
+    }
+
+    fn open_edit_server(&mut self) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        match self.nodes.get(self.selected) {
+            Some(n) if n.kind == NodeKind::Server => {
+                let srv = n.server;
+                let pw = self.auth.session_password(srv).map(str::to_string);
+                self.servers_panel.open_edit(srv, &self.servers, pw);
+            }
+            None => {
+                self.status = "Aucun serveur à modifier : appuie sur A pour en ajouter un.".into();
+            }
+            Some(_) => {
+                self.status = "Sélectionne un serveur dans l'arbre pour le modifier (E).".into();
+            }
+        }
+    }
+
+    fn on_tree_delete(&mut self) {
+        if self
+            .nodes
+            .get(self.selected)
+            .is_some_and(|n| n.kind == NodeKind::Server)
+        {
+            self.open_delete_server();
+        } else {
+            self.open_drop_form();
+        }
+    }
+
+    fn open_delete_server(&mut self) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        if let Some(n) = self.nodes.get(self.selected)
+            && n.kind == NodeKind::Server
+        {
+            self.servers_panel.open_delete(n.server, &self.servers);
+        }
+    }
+
+    fn on_server_panel_key(&mut self, key: KeyEvent) {
+        match self.servers_panel.on_key(key, &self.rt) {
+            ServerAction::None => {}
+            ServerAction::Status(msg) => self.status = msg,
+            ServerAction::Added(server) => {
+                let new_idx = self.servers.len();
+                let name = server.name.clone();
+                self.servers.push(server);
+                self.nodes.push(Node {
+                    kind: NodeKind::Server,
+                    label: name.clone(),
+                    depth: 0,
+                    expanded: false,
+                    server: new_idx,
+                    db: None,
+                    schema: None,
+                    table: None,
+                    oid: None,
+                });
+                self.selected = self.nodes.len() - 1;
+                self.focus = Focus::Tree;
+                self.status = format!("Serveur « {name} » ajouté dans config.toml.");
+            }
+            ServerAction::Updated { index, server } => {
+                let Some(old) = self.servers.get(index).cloned() else {
+                    return;
+                };
+                let conn_changed = servers::connection_changed(&old, &server);
+                let ep_changed = servers::endpoint_changed(&old, &server);
+                let name = server.name.clone();
+                self.servers[index] = server;
+                if ep_changed {
+                    self.auth.clear_server(index);
+                }
+                if conn_changed {
+                    self.conns.retain(|(s, _), _| *s != index);
+                    self.complete.invalidate_server(index);
+                    if let Some(pos) = self
+                        .nodes
+                        .iter()
+                        .position(|n| n.kind == NodeKind::Server && n.server == index)
+                    {
+                        self.collapse_at(pos);
+                    }
+                    if self.view == View::Dashboard
+                        && self.current().is_some_and(|(s, _)| *s == index)
+                    {
+                        self.dashboard.reset();
+                    }
+                }
+                if let Some(pos) = self
+                    .nodes
+                    .iter()
+                    .position(|n| n.kind == NodeKind::Server && n.server == index)
+                {
+                    self.nodes[pos].label = name.clone();
+                    self.selected = pos;
+                }
+                self.focus = Focus::Tree;
+                self.status = format!("Serveur « {name} » mis à jour dans config.toml.");
+            }
+            ServerAction::Removed { index, name } => {
+                if index >= self.servers.len() {
+                    return;
+                }
+                self.servers.remove(index);
+                self.nodes.retain(|n| n.server != index);
+                for n in &mut self.nodes {
+                    if n.server > index {
+                        n.server -= 1;
+                    }
+                }
+                if self.nodes.is_empty() {
+                    self.selected = 0;
+                } else {
+                    // Sélectionne le serveur suivant (désormais à l'indice `index`) ou le dernier serveur.
+                    self.selected = self
+                        .nodes
+                        .iter()
+                        .position(|n| n.kind == NodeKind::Server && n.server == index)
+                        .or_else(|| {
+                            self.nodes
+                                .iter()
+                                .rposition(|n| n.kind == NodeKind::Server)
+                        })
+                        .unwrap_or(0);
+                }
+                self.conns = self
+                    .conns
+                    .drain()
+                    .filter_map(|((s, db), conn)| {
+                        if s == index {
+                            None
+                        } else if s > index {
+                            Some(((s - 1, db), conn))
+                        } else {
+                            Some(((s, db), conn))
+                        }
+                    })
+                    .collect();
+                self.tabs.remap_server_removed(index);
+                self.auth.on_server_removed(index);
+                self.complete.on_server_removed(index);
+                self.search.on_server_removed(index);
+                if self.view == View::Dashboard && self.current().is_none() {
+                    self.view = View::Query;
+                    self.dashboard.reset();
+                    self.sessions.close();
+                }
+                self.focus = Focus::Tree;
+                self.status = format!("Serveur « {name} » retiré de config.toml.");
+            }
+        }
     }
 
     // ---------- Fichiers SQL et confirmation de sortie ----------

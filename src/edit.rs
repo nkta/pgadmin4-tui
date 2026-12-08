@@ -139,6 +139,19 @@ impl GridEdit {
         self.mode = EditMode::Idle;
     }
 
+    /// Remappe l'indice de serveur de la source éditable après suppression de `removed_idx`.
+    pub fn remap_server_removed(&mut self, removed_idx: usize) {
+        match &mut self.source {
+            ResultSource::Editable(target) if target.server == removed_idx => {
+                self.clear_source();
+            }
+            ResultSource::Editable(target) if target.server > removed_idx => {
+                target.server -= 1;
+            }
+            _ => {}
+        }
+    }
+
     /// Enregistre la source d'un aperçu de table (avec ou sans clé primaire).
     pub fn set_table_source(
         &mut self,
