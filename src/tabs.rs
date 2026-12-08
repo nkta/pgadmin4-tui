@@ -716,8 +716,19 @@ fn compute_visible_range(widths: &[usize], active: usize, max_width: usize) -> (
     (start, end)
 }
 
-/// Dessine la barre d'onglets au-dessus de l'éditeur.
+/// Dessine la barre d'onglets au-dessus de l'éditeur (sans couleur serveur).
+#[allow(dead_code)]
 pub fn draw_tab_bar(f: &mut Frame, manager: &TabManager, area: Rect) {
+    draw_tab_bar_with_servers(f, manager, &[], area);
+}
+
+/// Dessine la barre d'onglets au-dessus de l'éditeur en appliquant la couleur du serveur connecté.
+pub fn draw_tab_bar_with_servers(
+    f: &mut Frame,
+    manager: &TabManager,
+    servers: &[crate::config::Server],
+    area: Rect,
+) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -728,7 +739,25 @@ pub fn draw_tab_bar(f: &mut Frame, manager: &TabManager, area: Rect) {
         .enumerate()
         .map(|(i, t)| format_tab_parts(i, t))
         .collect();
-    let widths: Vec<usize> = parts.iter().map(|(l, ind)| tab_display_width(l, *ind)).collect();
+    let tab_servers: Vec<Option<&crate::config::Server>> = manager
+        .tabs()
+        .iter()
+        .map(|t| t.target.as_ref().and_then(|(idx, _)| servers.get(*idx)))
+        .collect();
+    let widths: Vec<usize> = parts
+        .iter()
+        .enumerate()
+        .map(|(i, (l, ind))| {
+            let extra = if i != manager.active_index()
+                && tab_servers[i].and_then(crate::server_meta::server_color).is_some()
+            {
+                2
+            } else {
+                0
+            };
+            tab_display_width(l, *ind) + extra
+        })
+        .collect();
     let (start, end) = compute_visible_range(&widths, manager.active_index(), area.width as usize);
 
     let mut spans: Vec<Span<'static>> = Vec::new();
@@ -747,19 +776,25 @@ pub fn draw_tab_bar(f: &mut Frame, manager: &TabManager, area: Rect) {
         let tab = &manager.tabs()[i];
         let (label, indicator) = &parts[i];
         let is_active = i == manager.active_index();
+        let server = tab_servers[i];
+        let (pill_base, inactive_dot) = crate::server_meta::tab_pill_style(is_active, server);
 
         let (base_style, ind_style) = if is_active {
-            let base = Style::default()
-                .fg(Color::Black)
-                .bg(Color::Cyan)
-                .add_modifier(Modifier::BOLD);
+            let base = pill_base;
             let ind = if tab.running {
                 base
             } else if tab.has_error || tab.tx.is_aborted() {
-                Style::default()
-                    .fg(Color::Red)
-                    .bg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD)
+                if server.and_then(crate::server_meta::server_color).is_some() {
+                    Style::default()
+                        .fg(Color::Black)
+                        .bg(Color::LightRed)
+                        .add_modifier(Modifier::BOLD)
+                } else {
+                    Style::default()
+                        .fg(Color::Red)
+                        .bg(Color::Cyan)
+                        .add_modifier(Modifier::BOLD)
+                }
             } else if tab.tx.status == TxStatus::Open {
                 Style::default()
                     .fg(Color::Black)
@@ -776,16 +811,19 @@ pub fn draw_tab_bar(f: &mut Frame, manager: &TabManager, area: Rect) {
             let s = Style::default().fg(Color::LightRed).bg(Color::DarkGray);
             (s, s.add_modifier(Modifier::BOLD))
         } else if tab.tx.status == TxStatus::Open {
-            let s = Style::default().fg(Color::White).bg(Color::DarkGray);
+            let s = pill_base;
             let ind = Style::default()
                 .fg(Color::Yellow)
                 .bg(Color::DarkGray)
                 .add_modifier(Modifier::BOLD);
             (s, ind)
         } else {
-            let s = Style::default().fg(Color::White).bg(Color::DarkGray);
-            (s, s)
+            (pill_base, pill_base)
         };
+
+        if let Some(dot) = inactive_dot {
+            spans.push(dot);
+        }
 
         if let Some(ind) = indicator {
             // Coupe l'espace final du label pour coller l'indicateur dans la pastille.
@@ -1175,6 +1213,8 @@ mod tests {
                 sslcert: None,
                 sslkey: None,
                 pg_bin_dir: None,
+                color: None,
+                read_only: false,
             }],
         };
         let mut app = App::new(cfg).unwrap();
@@ -1321,6 +1361,8 @@ mod tests {
                 sslcert: None,
                 sslkey: None,
                 pg_bin_dir: None,
+                color: None,
+                read_only: false,
             }],
         };
         let mut app = App::new(cfg).unwrap();

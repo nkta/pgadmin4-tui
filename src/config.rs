@@ -23,6 +23,8 @@ dbname = "postgres"
 # sslcert = "~/.postgresql/postgresql.crt" # certificat client (facultatif)
 # sslkey = "~/.postgresql/postgresql.key"
 # pg_bin_dir = "/usr/lib/postgresql/17/bin" # dossier de pg_dump / pg_restore / psql (facultatif)
+# color = "red"                             # couleur visuelle : nom (red, green, orange…) ou #RRGGBB
+# read_only = false                         # true : session en lecture seule et écritures bloquées
 "#;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -42,6 +44,13 @@ pub struct Server {
     pub sslkey: Option<PathBuf>,
     /// Dossier contenant `pg_dump`, `pg_restore` et `psql` (sinon : recherche dans `PATH`).
     pub pg_bin_dir: Option<PathBuf>,
+    /// Couleur visuelle du serveur dans l'arbre, les onglets et l'éditeur (nom ou `#RRGGBB`).
+    #[serde(default)]
+    pub color: Option<String>,
+    /// Mode lecture seule : ouvre la session avec `default_transaction_read_only = on`
+    /// et bloque les actions d'écriture dans l'interface.
+    #[serde(default)]
+    pub read_only: bool,
 }
 
 impl Server {

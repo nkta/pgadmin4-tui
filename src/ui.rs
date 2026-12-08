@@ -26,7 +26,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     let [top, bottom] = Layout::vertical([Constraint::Percentage(editor_size), Constraint::Min(1)]).areas(rest);
 
     draw_tree(f, app, left);
-    crate::tabs::draw_tab_bar(f, &app.tabs, tabbar);
+    crate::tabs::draw_tab_bar_with_servers(f, &app.tabs, app.servers(), tabbar);
     let editor_cursor = draw_editor(f, app, top);
     draw_results(f, app, bottom);
     if app.focus == Focus::Editor && app.complete.is_open() {
@@ -111,6 +111,14 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
                 (_, true) => "▾ ",
                 (_, false) => "▸ ",
             };
+            if n.kind == NodeKind::Server {
+                let mut spans = vec![Span::raw("  ".repeat(n.depth)), Span::raw(arrow)];
+                spans.extend(crate::server_meta::server_tree_spans(
+                    &n.label,
+                    app.servers().get(n.server),
+                ));
+                return ListItem::new(Line::from(spans));
+            }
             let (icon, color) = match n.kind {
                 NodeKind::Server => ("🖧 ", Color::Yellow),
                 NodeKind::Database => ("🛢 ", Color::Green),
@@ -165,10 +173,15 @@ fn draw_editor(f: &mut Frame, app: &mut App, area: Rect) -> Option<(u16, u16)> {
     };
     let focused = app.focus == Focus::Editor;
     let tx = app.tabs.active().tx;
-    let title_line = crate::transaction::editor_title_line(title, &tx);
+    let active_server = app.current().and_then(|(srv, _)| app.servers().get(*srv));
+    let title_line = crate::server_meta::decorate_editor_title(
+        crate::transaction::editor_title_line(title, &tx),
+        active_server,
+    );
+    let border_color = crate::server_meta::editor_border_color(&tx, focused, active_server);
     let editor_block = Block::bordered()
         .border_type(if focused { BorderType::Thick } else { BorderType::Plain })
-        .border_style(Style::default().fg(crate::transaction::editor_border_color(&tx, focused)))
+        .border_style(Style::default().fg(border_color))
         .title(title_line);
     let editor = &mut app.tabs.active_mut().editor;
     crate::highlight::draw_editor(f, editor, editor_block, area, focused)
@@ -182,6 +195,10 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
     let dashboard_scope = (view == View::Dashboard)
         .then(|| app.dashboard.charts.scope.as_ref().map(|s| s.badge()))
         .flatten();
+    let active_read_only = app
+        .current()
+        .and_then(|(srv, _)| app.servers().get(*srv))
+        .is_some_and(|s| s.read_only);
     let tab = app.tabs.active_mut();
     let mut vis = crate::edit::compute_visible_columns(
         &tab.result,
@@ -194,7 +211,7 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
     let counts = tab.grid_view.format_counts(
         res,
         tab.edit.selected_col,
-        view == View::Query && tab.edit.is_editable(),
+        view == View::Query && tab.edit.is_editable() && !active_read_only,
     );
     let outer = if view == View::Dashboard {
         let title_prefix = match &dashboard_scope {

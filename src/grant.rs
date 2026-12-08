@@ -2174,6 +2174,8 @@ mod tests {
             sslcert: None,
             sslkey: None,
             pg_bin_dir: None,
+            color: None,
+            read_only: false,
         };
         let tpl = Templates::new();
 
@@ -2430,6 +2432,8 @@ mod tests {
                 sslcert: None,
                 sslkey: None,
                 pg_bin_dir: None,
+                color: None,
+                read_only: false,
             }],
         };
         let mut app = App::new(cfg).unwrap();

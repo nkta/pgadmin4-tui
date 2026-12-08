@@ -1708,6 +1708,13 @@ impl App {
         let Some(n) = self.nodes.get(self.selected) else {
             return;
         };
+        let srv_idx = n.server;
+        if !self.guard_write(srv_idx, crate::server_meta::WriteAction::ManageGrants) {
+            return;
+        }
+        let Some(n) = self.nodes.get(self.selected) else {
+            return;
+        };
         let req = match grant::resolve_grant_node(n) {
             Ok(r) => r,
             Err(msg) => {
@@ -2239,9 +2246,37 @@ impl App {
 
     // ---------- Édition de la grille ----------
 
+    /// Liste des serveurs configurés (pour le rendu couleur / lecture seule dans `ui.rs`).
+    pub fn servers(&self) -> &[Server] {
+        &self.servers
+    }
+
+    fn guard_write(&mut self, server_idx: usize, action: crate::server_meta::WriteAction) -> bool {
+        if let Some(srv) = self.servers.get(server_idx)
+            && let Err(msg) = crate::server_meta::check_write_allowed(srv, action)
+        {
+            self.status = msg;
+            return false;
+        }
+        true
+    }
+
+    fn active_grid_server(&self) -> Option<usize> {
+        self.tabs
+            .active()
+            .edit
+            .source_server()
+            .or_else(|| self.current().map(|(s, _)| *s))
+    }
+
     fn start_cell_edit(&mut self) {
         if self.busy.is_some() {
             self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        if let Some(srv) = self.active_grid_server()
+            && !self.guard_write(srv, crate::server_meta::WriteAction::EditCell)
+        {
             return;
         }
         let in_dashboard = self.view == View::Dashboard;
@@ -2257,6 +2292,11 @@ impl App {
             self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
             return;
         }
+        if let Some(srv) = self.active_grid_server()
+            && !self.guard_write(srv, crate::server_meta::WriteAction::DeleteRow)
+        {
+            return;
+        }
         let in_dashboard = self.view == View::Dashboard;
         let tab = self.tabs.active_mut();
         let orig_row = tab.selected_original_row();
@@ -2268,6 +2308,11 @@ impl App {
     fn start_row_insert(&mut self) {
         if self.busy.is_some() {
             self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        if let Some(srv) = self.active_grid_server()
+            && !self.guard_write(srv, crate::server_meta::WriteAction::InsertRow)
+        {
             return;
         }
         let target = match self.tabs.active().edit.prepare_insert(self.view == View::Dashboard) {
@@ -2482,13 +2527,18 @@ impl App {
         let Some(node) = self.nodes.get(self.selected) else {
             return;
         };
+        let srv = node.server;
+        let db_name = node.label.clone();
         if node.kind != NodeKind::Database {
             self.status = "Sélectionne une base dans l'arbre pour restaurer (R).".into();
             return;
         }
-        let server = self.server_with_session_password(node.server);
-        let ver = self.server_version(node.server);
-        self.status = self.backup.open_restore(server, ver, node.label.clone(), &self.rt);
+        if !self.guard_write(srv, crate::server_meta::WriteAction::Restore) {
+            return;
+        }
+        let server = self.server_with_session_password(srv);
+        let ver = self.server_version(srv);
+        self.status = self.backup.open_restore(server, ver, db_name, &self.rt);
     }
 
     fn reset_result_view(&mut self) {
@@ -2513,6 +2563,9 @@ impl App {
                     self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
                     return;
                 }
+                if !self.guard_write(srv, crate::server_meta::WriteAction::CreateObject) {
+                    return;
+                }
                 self.status = self.forms.open(*init);
             }
             CreateResolution::Rejected(msg) => self.status = msg,
@@ -2525,6 +2578,11 @@ impl App {
             self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
             return;
         }
+        if let Some(n) = self.nodes.get(self.selected)
+            && !self.guard_write(n.server, crate::server_meta::WriteAction::RenameObject)
+        {
+            return;
+        }
         let ver = self.nodes.get(self.selected).and_then(|n| self.server_version(n.server)).unwrap_or(0);
         match forms::resolve_rename(&self.nodes, self.selected, ver) {
             Ok(init) => self.status = self.forms.open(init),
@@ -2535,6 +2593,11 @@ impl App {
     fn open_drop_form(&mut self) {
         if self.busy.is_some() {
             self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        if let Some(n) = self.nodes.get(self.selected)
+            && !self.guard_write(n.server, crate::server_meta::WriteAction::DropObject)
+        {
             return;
         }
         let ver = self.nodes.get(self.selected).and_then(|n| self.server_version(n.server)).unwrap_or(0);

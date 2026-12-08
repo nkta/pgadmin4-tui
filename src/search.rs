@@ -1540,6 +1540,8 @@ mod tests {
                 sslcert: None,
                 sslkey: None,
                 pg_bin_dir: None,
+                color: None,
+                read_only: false,
             };
             let db = Db::connect(&server, "demo").await.expect("connexion PG17");
             let tpl = Templates::new();
@@ -1603,6 +1605,8 @@ mod tests {
                 sslcert: None,
                 sslkey: None,
                 pg_bin_dir: None,
+                color: None,
+                read_only: false,
             }],
         };
         let mut app = crate::app::App::new(cfg).unwrap();

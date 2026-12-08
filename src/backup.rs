@@ -2666,6 +2666,8 @@ mod tests {
             sslcert: Some(PathBuf::from("/etc/ssl/client.crt")),
             sslkey: Some(PathBuf::from("/etc/ssl/client.key")),
             pg_bin_dir: Some(PathBuf::from("/usr/lib/postgresql/17/bin")),
+            color: None,
+            read_only: false,
         }
     }
 
@@ -3222,6 +3224,8 @@ mod tests {
             sslcert: None,
             sslkey: None,
             pg_bin_dir: Some(bin_dir),
+            color: None,
+            read_only: false,
         };
 
         let rt = Runtime::new().unwrap();

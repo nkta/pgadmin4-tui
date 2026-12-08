@@ -64,6 +64,9 @@ impl Db {
         if let Some(pw) = crate::auth::resolve_password(server, dbname, session_password).password {
             cfg.password(pw);
         }
+        if server.read_only {
+            cfg.options("-c default_transaction_read_only=on");
+        }
         cfg.ssl_mode(server.sslmode.postgres());
         let tls = crate::tls::connector(server).context("configuration TLS")?;
         let (client, connection) = cfg.connect(tls.clone()).await?;

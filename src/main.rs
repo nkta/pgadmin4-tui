@@ -20,6 +20,7 @@ mod history;
 mod insert;
 mod roles;
 mod search;
+mod server_meta;
 mod servers;
 mod sessions;
 mod tabs;

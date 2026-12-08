@@ -139,6 +139,14 @@ impl GridEdit {
         self.mode = EditMode::Idle;
     }
 
+    /// Indice du serveur associé à la table éditable courante, s'il y en a une.
+    pub fn source_server(&self) -> Option<usize> {
+        match &self.source {
+            ResultSource::Editable(target) => Some(target.server),
+            _ => None,
+        }
+    }
+
     /// Remappe l'indice de serveur de la source éditable après suppression de `removed_idx`.
     pub fn remap_server_removed(&mut self, removed_idx: usize) {
         match &mut self.source {
@@ -1014,6 +1022,8 @@ mod tests {
             sslcert: None,
             sslkey: None,
             pg_bin_dir: None,
+            color: None,
+            read_only: false,
         };
 
         // Réinitialise les données du schéma edit_test pour rendre le test rejouable.

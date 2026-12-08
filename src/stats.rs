@@ -696,6 +696,8 @@ mod tests {
             sslcert: None,
             sslkey: None,
             pg_bin_dir: None,
+            color: None,
+            read_only: false,
         }
     }
 

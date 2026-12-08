@@ -21,6 +21,8 @@ user = "postgres"
 # password = "postgres"   # facultatif : sinon ~/.pgpass, PGPASSWORD, ou demandé à la connexion
 dbname = "postgres"
 # pg_bin_dir = "/usr/lib/postgresql/17/bin" # optionnel : dossier de pg_dump / pg_restore / psql
+# color = "red"                             # optionnel : couleur visuelle (nom ou #RRGGBB)
+# read_only = false                         # optionnel : true pour protéger le serveur en lecture seule
 ```
 
 ## Authentification et mot de passe
@@ -60,8 +62,8 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `Tab` | Changer de zone (arbre → requête → résultats) |
 | `→` / `←` | Déplier / replier un nœud (arbre) · déplacer le curseur de cellule (résultats) |
 | `/` dans l'arbre | Rechercher des objets dans la base courante (`↑`/`↓` choisir, `Entrée` aller à l'objet, `Échap` fermer) |
-| `A` dans l'arbre (serveur ou racine) | Ajouter un serveur dans `config.toml` (`Ctrl+T` tester la connexion, `Ctrl+S` enregistrer, `Échap` annuler) |
-| `E` dans l'arbre (sur un serveur) | Modifier les propriétés du serveur sélectionné (`Ctrl+T` tester, `Ctrl+S` enregistrer) |
+| `A` dans l'arbre (serveur ou racine) | Ajouter un serveur dans `config.toml` (`Ctrl+T` tester, `Ctrl+S` enregistrer, `Ctrl+U` vider un champ, `Alt+←`/`Alt+→` couleur, `Espace` TLS / lecture seule, `Échap` annuler) |
+| `E` dans l'arbre (sur un serveur) | Modifier les propriétés du serveur sélectionné (`Ctrl+T` tester, `Ctrl+S` enregistrer, `Ctrl+U` vider un champ) |
 | `Suppr` dans l'arbre (sur un serveur) | Retirer le serveur sélectionné de `config.toml` après confirmation (`o` / `n`) |
 | `n` dans l'arbre (serveur, base, schéma, Tables, Colonnes) | Créer un objet : nouvelle base, nouveau schéma, nouvelle table ou nouvelle colonne (avec aperçu SQL) |
 | `F2` dans l'arbre (table, colonne de table, schéma) | Renommer l'objet (`ALTER … RENAME`) avec aperçu SQL |
@@ -404,8 +406,14 @@ Les requêtes SQL dédiées se trouvent dans `templates/dashboard/default/` (`ca
 
 Comme les actions « Register > Server », « Properties » et « Delete/Drop server » de pgAdmin4, les serveurs peuvent être administrés directement depuis l'arbre de navigation :
 
-- **Ajouter un serveur (`A`)** : disponible depuis un nœud serveur ou la racine (y compris lorsque aucun serveur n'est encore configuré). Ouvre un formulaire comprenant : **nom**, **hôte**, **port**, **utilisateur**, **base par défaut**, **mode TLS** (`disable`, `prefer`, `require`, `verify-ca`, `verify-full`, sélectionnable par `←` / `→` / `Espace`), **certificat CA** (`sslrootcert`), **certificat client** (`sslcert`), **clé client** (`sslkey`) et **dossier des binaires PG** (`pg_bin_dir`).
-- **Modifier un serveur (`E`)** : disponible sur un nœud **Serveur** ; pré-remplit le formulaire avec les valeurs actuelles et invalide automatiquement les connexions en cache si les paramètres réseau ou TLS changent.
+- **Ajouter un serveur (`A`)** : disponible depuis un nœud serveur ou la racine (y compris lorsque aucun serveur n'est encore configuré). Ouvre un formulaire comprenant : **nom**, **hôte**, **port**, **utilisateur**, **base par défaut**, **mode TLS** (`disable`, `prefer`, `require`, `verify-ca`, `verify-full`, sélectionnable par `←` / `→` / `Espace`), **certificat CA** (`sslrootcert`), **certificat client** (`sslcert`), **clé client** (`sslkey`), **dossier des binaires PG** (`pg_bin_dir`), **couleur** (`color`, nom ou `#RRGGBB`) et **lecture seule** (`read_only`).
+- **Saisie fluide des valeurs par défaut** : dans la modale d'ajout, les champs pré-remplis par défaut (`localhost`, `5432`, `postgres`) sont signalés par `(défaut)` et automatiquement **sélectionnés en entier** lorsqu'ils reçoivent le focus : la première frappe remplace directement la valeur par défaut au lieu de la rallonger (`←`/`→` désélectionne pour l'ajuster). Dans tous les champs texte (ajout comme modification), `Ctrl+U` vide le champ et `Ctrl+A` sélectionne tout son contenu.
+- **Modifier un serveur (`E`)** : disponible sur un nœud **Serveur** ; pré-remplit le formulaire avec les valeurs actuelles et invalide automatiquement les connexions en cache si les paramètres réseau, TLS ou `read_only` changent.
+- **Couleur visuelle par serveur (`color`)** : comme les couleurs de propriété serveur de pgAdmin4, chaque serveur peut recevoir un nom de couleur (`red`/`rouge`, `orange`/`amber`, `yellow`/`jaune`, `green`/`vert`, `cyan`, `blue`/`bleu`, `magenta`/`violet`, `pink`/`rose`, `teal`…) ou un code hexadécimal (`#RGB` ou `#RRGGBB`), avec préréglages cyclables via `Alt+←` / `Alt+→` et aperçu en direct dans la modale. La couleur s'affiche sur le nœud serveur dans l'arbre, sur la pastille d'onglet dans la barre d'onglets et sur la bordure/le titre de l'éditeur SQL (repère visuel immédiat « prod en rouge »).
+- **Mode lecture seule (`read_only = true`)** :
+  - **Protection côté PostgreSQL** : la connexion est ouverte avec l'option de démarrage `-c default_transaction_read_only=on`, de sorte que toute instruction SQL d'écriture (`INSERT`, `UPDATE`, `DELETE`, `DDL`…) est rejetée par le serveur.
+  - **Protection côté interface** : les actions d'écriture de l'UI (édition `e`, insertion `a`/`i` et suppression `D` dans la grille, formulaires DDL `n` / `F2` / `Suppr`, assistant `GRANT`/`REVOKE` `G`, restauration `R`) sont refusées avec un message explicite dans la barre d'état.
+  - **Repères visuels** : badge `LECTURE SEULE` dans le titre de l'éditeur et marqueur `[RO]` sur le nœud serveur dans l'arbre.
 - **Retirer un serveur (`Suppr`)** : sur un nœud **Serveur**, demande confirmation (`o` / `n`) puis retire l'entrée de `config.toml` sans toucher aux données PostgreSQL, et met à jour l'arbre ainsi que les onglets ouverts. Sur tous les autres types de nœuds (table, vue, schéma…), `Suppr` conserve le formulaire de suppression SQL (`DROP …`).
 - **Tester la connexion (`Ctrl+T`)** : depuis le formulaire, lance un test de connexion en tâche de fond sans enregistrer, et affiche le résultat (`OK` avec version PostgreSQL, statut TLS et latence, ou message d'erreur). `Échap` annule un test en cours.
 - **Aucun mot de passe dans le formulaire** : pour ne pas écrire de secret en clair dans `config.toml`, le formulaire ne propose pas de champ mot de passe et renvoie vers `~/.pgpass`, `PGPASSWORD` ou la modale de mot de passe lors de la connexion. Une éventuelle clé `password` déjà présente dans `config.toml` reste toutefois intacte lors d'une édition.
@@ -440,6 +448,7 @@ Comme les actions « Register > Server », « Properties » et « Delete/Drop se
 | `src/backup.rs` | Sauvegarde et restauration (`b` / `R`, `pg_dump`, `pg_restore`, `psql`) |
 | `src/forms.rs` | Formulaires de création, renommage et suppression d'objets (`n`, `F2`, `Suppr`) avec aperçu SQL |
 | `src/servers.rs` | Gestion des serveurs (`A`, `E`, `Suppr`), test de connexion (`Ctrl+T`) et persistance `toml_edit` (`.bak`) |
+| `src/server_meta.rs` | Parsing/validation de couleur serveur, habillage visuel (arbre, onglets, éditeur) et garde-fou lecture seule |
 | `src/grant.rs` | Assistant `GRANT` / `REVOKE` (`G`, bénéficiaire filtrable, privilèges, `WITH GRANT OPTION`, `CASCADE`, `ALTER DEFAULT PRIVILEGES`) |
 | `src/db.rs` | Connexion et requêtes (`tokio-postgres`) |
 | `src/ddl.rs` | Génération du DDL complet d'une table |
