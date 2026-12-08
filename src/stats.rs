@@ -161,7 +161,16 @@ impl StatsTarget {
                 | Coll::Types
                 | Coll::Domains
                 | Coll::ForeignTables
-                | Coll::Partitions => {
+                | Coll::Partitions
+                | Coll::Collations
+                | Coll::FtsConfigurations
+                | Coll::FtsDictionaries
+                | Coll::FtsParsers
+                | Coll::FtsTemplates
+                | Coll::Publications
+                | Coll::Subscriptions
+                | Coll::ForeignServers
+                | Coll::UserMappings => {
                     Err("PostgreSQL ne collecte pas de statistiques sur ce type de dossier.")
                 }
             },
@@ -176,7 +185,16 @@ impl StatsTarget {
             | NodeKind::ForeignDataWrapper
             | NodeKind::Type
             | NodeKind::Domain
-            | NodeKind::ForeignTable => {
+            | NodeKind::ForeignTable
+            | NodeKind::Collation
+            | NodeKind::FtsConfiguration
+            | NodeKind::FtsDictionary
+            | NodeKind::FtsParser
+            | NodeKind::FtsTemplate
+            | NodeKind::Publication
+            | NodeKind::Subscription
+            | NodeKind::ForeignServer
+            | NodeKind::UserMapping => {
                 Err("PostgreSQL ne collecte pas de statistiques sur ce type d'objet.")
             }
         }

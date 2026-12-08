@@ -210,12 +210,12 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Tree,
         keys: "s",
-        description: "DDL complet (table, partition, rôle, extension, type, domaine, tablespace, trigger d'événement, table étrangère, FDW) ou définition SQL",
+        description: "DDL complet (table, partition, rôle, extension, type, domaine, collation, FTS, publication, abonnement, tablespace, trigger d'év., table étr., FDW, serveur étr., mappage) ou définition SQL",
     },
     Shortcut {
         group: HelpGroup::Tree,
         keys: "p",
-        description: "Propriétés de l'objet sélectionné (rôles, tablespaces, extensions, types, domaines, partitions, tables étrangères…)",
+        description: "Propriétés de l'objet sélectionné (tous les objets de l'arbre : tables, rôles, collations, FTS, publications, abonnements, FDW, serveurs étrangers, mappages…)",
     },
     Shortcut {
         group: HelpGroup::Tree,

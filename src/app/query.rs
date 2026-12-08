@@ -57,6 +57,21 @@ impl App {
             });
             return;
         }
+        if let Some(ddl_kind) = crate::objects2::DdlKind2::from_node_kind(n.kind) {
+            let (Some(oid), Some(db)) = (n.oid, n.db.clone()) else {
+                self.status = "Pas de définition SQL pour cet élément.".into();
+                return;
+            };
+            let name = n.label.clone();
+            self.spawn_for_tab(n.server, &db, format!("DDL de {name}"), move |conn, tpl| async move {
+                let text = crate::objects2::fetch_object_ddl2(&conn, &tpl, ddl_kind, oid).await?;
+                Ok(Outcome::Editor {
+                    text,
+                    status: format!("DDL {} {name} · modifiable dans l'éditeur", ddl_kind.label_fr()),
+                })
+            });
+            return;
+        }
         let (Some(kind), Some(oid), Some(db)) = (n.kind.definition_kind(), n.oid, n.db.clone()) else {
             self.status = "Pas de définition SQL pour cet élément.".into();
             return;

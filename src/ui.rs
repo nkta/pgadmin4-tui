@@ -162,6 +162,15 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
                 NodeKind::Type => ("τ ", Color::LightCyan),
                 NodeKind::Domain => ("δ ", Color::Cyan),
                 NodeKind::ForeignTable => ("⊞ ", Color::LightBlue),
+                NodeKind::Collation => ("α ", Color::LightYellow),
+                NodeKind::FtsConfiguration => ("⌕ ", Color::LightCyan),
+                NodeKind::FtsDictionary => ("§ ", Color::Cyan),
+                NodeKind::FtsParser => ("¶ ", Color::Yellow),
+                NodeKind::FtsTemplate => ("◇ ", Color::Gray),
+                NodeKind::Publication => ("↗ ", Color::LightGreen),
+                NodeKind::Subscription => ("↙ ", Color::LightMagenta),
+                NodeKind::ForeignServer => ("▣ ", Color::LightBlue),
+                NodeKind::UserMapping => ("⚿ ", Color::LightCyan),
             };
             let mut spans = vec![
                 Span::raw("  ".repeat(n.depth)),

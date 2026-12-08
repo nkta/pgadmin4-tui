@@ -42,6 +42,15 @@ pub enum DependsTarget {
     Type { server: usize, db: String, oid: u32, label: String },
     Domain { server: usize, db: String, oid: u32, label: String },
     ForeignTable { server: usize, db: String, oid: u32, label: String },
+    Collation { server: usize, db: String, oid: u32, label: String },
+    FtsConfiguration { server: usize, db: String, oid: u32, label: String },
+    FtsDictionary { server: usize, db: String, oid: u32, label: String },
+    FtsParser { server: usize, db: String, oid: u32, label: String },
+    FtsTemplate { server: usize, db: String, oid: u32, label: String },
+    Publication { server: usize, db: String, oid: u32, label: String },
+    Subscription { server: usize, db: String, oid: u32, label: String },
+    ForeignServer { server: usize, db: String, oid: u32, label: String },
+    UserMapping { server: usize, db: String, oid: u32, label: String },
 }
 
 impl DependsTarget {
@@ -173,6 +182,60 @@ impl DependsTarget {
                 };
                 Ok(Self::ForeignTable { server, db, oid, label: node.label.clone() })
             }
+            NodeKind::Collation => {
+                let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
+                    return Err(missing_ctx);
+                };
+                Ok(Self::Collation { server, db, oid, label: node.label.clone() })
+            }
+            NodeKind::FtsConfiguration => {
+                let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
+                    return Err(missing_ctx);
+                };
+                Ok(Self::FtsConfiguration { server, db, oid, label: node.label.clone() })
+            }
+            NodeKind::FtsDictionary => {
+                let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
+                    return Err(missing_ctx);
+                };
+                Ok(Self::FtsDictionary { server, db, oid, label: node.label.clone() })
+            }
+            NodeKind::FtsParser => {
+                let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
+                    return Err(missing_ctx);
+                };
+                Ok(Self::FtsParser { server, db, oid, label: node.label.clone() })
+            }
+            NodeKind::FtsTemplate => {
+                let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
+                    return Err(missing_ctx);
+                };
+                Ok(Self::FtsTemplate { server, db, oid, label: node.label.clone() })
+            }
+            NodeKind::Publication => {
+                let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
+                    return Err(missing_ctx);
+                };
+                Ok(Self::Publication { server, db, oid, label: node.label.clone() })
+            }
+            NodeKind::Subscription => {
+                let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
+                    return Err(missing_ctx);
+                };
+                Ok(Self::Subscription { server, db, oid, label: node.label.clone() })
+            }
+            NodeKind::ForeignServer => {
+                let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
+                    return Err(missing_ctx);
+                };
+                Ok(Self::ForeignServer { server, db, oid, label: node.label.clone() })
+            }
+            NodeKind::UserMapping => {
+                let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
+                    return Err(missing_ctx);
+                };
+                Ok(Self::UserMapping { server, db, oid, label: node.label.clone() })
+            }
             NodeKind::Server | NodeKind::Folder(_) => Err(
                 "Sélectionne un objet (table, vue, fonction, séquence, type, domaine, extension, tablespace…) pour afficher ses dépendances (D).",
             ),
@@ -199,7 +262,16 @@ impl DependsTarget {
             | Self::ForeignDataWrapper { server, .. }
             | Self::Type { server, .. }
             | Self::Domain { server, .. }
-            | Self::ForeignTable { server, .. } => *server,
+            | Self::ForeignTable { server, .. }
+            | Self::Collation { server, .. }
+            | Self::FtsConfiguration { server, .. }
+            | Self::FtsDictionary { server, .. }
+            | Self::FtsParser { server, .. }
+            | Self::FtsTemplate { server, .. }
+            | Self::Publication { server, .. }
+            | Self::Subscription { server, .. }
+            | Self::ForeignServer { server, .. }
+            | Self::UserMapping { server, .. } => *server,
         }
     }
 
@@ -223,7 +295,16 @@ impl DependsTarget {
             | Self::ForeignDataWrapper { db, .. }
             | Self::Type { db, .. }
             | Self::Domain { db, .. }
-            | Self::ForeignTable { db, .. } => db,
+            | Self::ForeignTable { db, .. }
+            | Self::Collation { db, .. }
+            | Self::FtsConfiguration { db, .. }
+            | Self::FtsDictionary { db, .. }
+            | Self::FtsParser { db, .. }
+            | Self::FtsTemplate { db, .. }
+            | Self::Publication { db, .. }
+            | Self::Subscription { db, .. }
+            | Self::ForeignServer { db, .. }
+            | Self::UserMapping { db, .. } => db,
         }
     }
 
@@ -247,7 +328,16 @@ impl DependsTarget {
             | Self::ForeignDataWrapper { label, .. }
             | Self::Type { label, .. }
             | Self::Domain { label, .. }
-            | Self::ForeignTable { label, .. } => label.clone(),
+            | Self::ForeignTable { label, .. }
+            | Self::Collation { label, .. }
+            | Self::FtsConfiguration { label, .. }
+            | Self::FtsDictionary { label, .. }
+            | Self::FtsParser { label, .. }
+            | Self::FtsTemplate { label, .. }
+            | Self::Publication { label, .. }
+            | Self::Subscription { label, .. }
+            | Self::ForeignServer { label, .. }
+            | Self::UserMapping { label, .. } => label.clone(),
         }
     }
 
@@ -877,6 +967,76 @@ pub fn build_row_target(entry: &DependencyEntry, server: usize, db: &str) -> Row
             });
             RowTarget::Navigable { steps, status: make_status() }
         }
+        "Co" => {
+            let mut steps = base_steps();
+            steps.push(folder_step(server, db, schema, None, Coll::Collations));
+            steps.push(PathStep {
+                kind: NodeKind::Collation,
+                server,
+                db: db_opt,
+                schema: sc_opt,
+                table: None,
+                label: Some(entry.name.clone()),
+                oid: entry.oid,
+            });
+            RowTarget::Navigable { steps, status: make_status() }
+        }
+        "Fc" => {
+            let mut steps = base_steps();
+            steps.push(folder_step(server, db, schema, None, Coll::FtsConfigurations));
+            steps.push(PathStep {
+                kind: NodeKind::FtsConfiguration,
+                server,
+                db: db_opt,
+                schema: sc_opt,
+                table: None,
+                label: Some(entry.name.clone()),
+                oid: entry.oid,
+            });
+            RowTarget::Navigable { steps, status: make_status() }
+        }
+        "Fd" => {
+            let mut steps = base_steps();
+            steps.push(folder_step(server, db, schema, None, Coll::FtsDictionaries));
+            steps.push(PathStep {
+                kind: NodeKind::FtsDictionary,
+                server,
+                db: db_opt,
+                schema: sc_opt,
+                table: None,
+                label: Some(entry.name.clone()),
+                oid: entry.oid,
+            });
+            RowTarget::Navigable { steps, status: make_status() }
+        }
+        "Fp" => {
+            let mut steps = base_steps();
+            steps.push(folder_step(server, db, schema, None, Coll::FtsParsers));
+            steps.push(PathStep {
+                kind: NodeKind::FtsParser,
+                server,
+                db: db_opt,
+                schema: sc_opt,
+                table: None,
+                label: Some(entry.name.clone()),
+                oid: entry.oid,
+            });
+            RowTarget::Navigable { steps, status: make_status() }
+        }
+        "Ft" => {
+            let mut steps = base_steps();
+            steps.push(folder_step(server, db, schema, None, Coll::FtsTemplates));
+            steps.push(PathStep {
+                kind: NodeKind::FtsTemplate,
+                server,
+                db: db_opt,
+                schema: sc_opt,
+                table: None,
+                label: Some(entry.name.clone()),
+                oid: entry.oid,
+            });
+            RowTarget::Navigable { steps, status: make_status() }
+        }
         "S" => {
             let mut steps = base_steps();
             steps.push(folder_step(server, db, schema, None, Coll::Sequences));
@@ -1385,7 +1545,16 @@ pub async fn fetch(
         | DependsTarget::ForeignDataWrapper { oid, .. }
         | DependsTarget::Type { oid, .. }
         | DependsTarget::Domain { oid, .. }
-        | DependsTarget::ForeignTable { oid, .. } => {
+        | DependsTarget::ForeignTable { oid, .. }
+        | DependsTarget::Collation { oid, .. }
+        | DependsTarget::FtsConfiguration { oid, .. }
+        | DependsTarget::FtsDictionary { oid, .. }
+        | DependsTarget::FtsParser { oid, .. }
+        | DependsTarget::FtsTemplate { oid, .. }
+        | DependsTarget::Publication { oid, .. }
+        | DependsTarget::Subscription { oid, .. }
+        | DependsTarget::ForeignServer { oid, .. }
+        | DependsTarget::UserMapping { oid, .. } => {
             let include_rewrite = matches!(target, DependsTarget::View { .. } | DependsTarget::MatView { .. });
             let include_attrdef = matches!(target, DependsTarget::Table { .. } | DependsTarget::ForeignTable { .. });
             let ctx = minijinja::context! {

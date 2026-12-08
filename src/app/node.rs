@@ -25,6 +25,15 @@ pub enum NodeKind {
     Type,
     Domain,
     ForeignTable,
+    Collation,
+    FtsConfiguration,
+    FtsDictionary,
+    FtsParser,
+    FtsTemplate,
+    Publication,
+    Subscription,
+    ForeignServer,
+    UserMapping,
 }
 
 /// Types de dossiers de l'arbre.
@@ -48,6 +57,15 @@ pub enum Coll {
     Domains,
     ForeignTables,
     Partitions,
+    Collations,
+    FtsConfigurations,
+    FtsDictionaries,
+    FtsParsers,
+    FtsTemplates,
+    Publications,
+    Subscriptions,
+    ForeignServers,
+    UserMappings,
 }
 
 impl Coll {
@@ -71,6 +89,15 @@ impl Coll {
             Coll::Domains => "Domaines",
             Coll::ForeignTables => "Tables étrangères",
             Coll::Partitions => "Partitions",
+            Coll::Collations => "Collations",
+            Coll::FtsConfigurations => "Configurations FTS",
+            Coll::FtsDictionaries => "Dictionnaires FTS",
+            Coll::FtsParsers => "Analyseurs FTS",
+            Coll::FtsTemplates => "Modèles FTS",
+            Coll::Publications => "Publications",
+            Coll::Subscriptions => "Abonnements",
+            Coll::ForeignServers => "Serveurs étrangers",
+            Coll::UserMappings => "Mappages utilisateurs",
         }
     }
 
@@ -95,13 +122,22 @@ impl Coll {
             Coll::Domains => ("domains.sql", NodeKind::Domain),
             Coll::ForeignTables => ("foreign_tables.sql", NodeKind::ForeignTable),
             Coll::Partitions => ("partitions.sql", NodeKind::Table),
+            Coll::Collations => ("collations.sql", NodeKind::Collation),
+            Coll::FtsConfigurations => ("fts_configurations.sql", NodeKind::FtsConfiguration),
+            Coll::FtsDictionaries => ("fts_dictionaries.sql", NodeKind::FtsDictionary),
+            Coll::FtsParsers => ("fts_parsers.sql", NodeKind::FtsParser),
+            Coll::FtsTemplates => ("fts_templates.sql", NodeKind::FtsTemplate),
+            Coll::Publications => ("publications.sql", NodeKind::Publication),
+            Coll::Subscriptions => ("subscriptions.sql", NodeKind::Subscription),
+            Coll::ForeignServers => ("foreign_servers.sql", NodeKind::ForeignServer),
+            Coll::UserMappings => ("user_mappings.sql", NodeKind::UserMapping),
         }
     }
 }
 
 impl NodeKind {
     /// Dossiers affichés sous un nœud, sans requête.
-    pub(super) fn folders(self) -> &'static [Coll] {
+    pub(crate) fn folders(self) -> &'static [Coll] {
         match self {
             NodeKind::Schema => &[
                 Coll::Tables,
@@ -112,9 +148,16 @@ impl NodeKind {
                 Coll::Sequences,
                 Coll::Types,
                 Coll::Domains,
+                Coll::Collations,
+                Coll::FtsConfigurations,
+                Coll::FtsDictionaries,
+                Coll::FtsParsers,
+                Coll::FtsTemplates,
             ],
             NodeKind::Table => &[Coll::Columns, Coll::Indexes, Coll::Constraints, Coll::Triggers],
             NodeKind::View | NodeKind::MatView | NodeKind::ForeignTable => &[Coll::Columns],
+            NodeKind::ForeignDataWrapper => &[Coll::ForeignServers],
+            NodeKind::ForeignServer => &[Coll::UserMappings],
             _ => &[],
         }
     }
@@ -158,6 +201,15 @@ impl NodeKind {
             NodeKind::Type => "type",
             NodeKind::Domain => "domain",
             NodeKind::ForeignTable => "foreign_table",
+            NodeKind::Collation => "collation",
+            NodeKind::FtsConfiguration => "fts_configuration",
+            NodeKind::FtsDictionary => "fts_dictionary",
+            NodeKind::FtsParser => "fts_parser",
+            NodeKind::FtsTemplate => "fts_template",
+            NodeKind::Publication => "publication",
+            NodeKind::Subscription => "subscription",
+            NodeKind::ForeignServer => "foreign_server",
+            NodeKind::UserMapping => "user_mapping",
             NodeKind::LoginRole | NodeKind::GroupRole | NodeKind::Folder(_) => return None,
         })
     }
@@ -199,7 +251,7 @@ impl Node {
     }
 
     /// Enfant de ce nœud : hérite du contexte, et le complète selon son type.
-    pub(super) fn child(&self, kind: NodeKind, label: String, oid: Option<u32>) -> Node {
+    pub(crate) fn child(&self, kind: NodeKind, label: String, oid: Option<u32>) -> Node {
         Node {
             kind,
             depth: self.depth + 1,
@@ -212,6 +264,11 @@ impl Node {
                 NodeKind::Table | NodeKind::View | NodeKind::MatView | NodeKind::ForeignTable
             ) {
                 Some(label.clone())
+            } else if matches!(
+                kind,
+                NodeKind::Folder(Coll::ForeignServers | Coll::UserMappings)
+            ) {
+                Some(self.label.clone())
             } else {
                 self.table.clone()
             },

@@ -26,6 +26,7 @@ mod keymap;
 mod macros;
 mod maintenance;
 mod objects;
+mod objects2;
 mod psql;
 mod roles;
 mod schema_diff;

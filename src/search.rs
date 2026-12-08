@@ -36,9 +36,18 @@ pub enum ObjectKind {
     Sequence,
     Type,
     Domain,
+    Collation,
+    FtsConfiguration,
+    FtsDictionary,
+    FtsParser,
+    FtsTemplate,
     Extension,
     EventTrigger,
     ForeignDataWrapper,
+    ForeignServer,
+    UserMapping,
+    Publication,
+    Subscription,
     Tablespace,
     Column,
     Index,
@@ -58,9 +67,18 @@ impl ObjectKind {
             "sequence" => Self::Sequence,
             "type" => Self::Type,
             "domain" => Self::Domain,
+            "collation" => Self::Collation,
+            "fts_configuration" => Self::FtsConfiguration,
+            "fts_dictionary" => Self::FtsDictionary,
+            "fts_parser" => Self::FtsParser,
+            "fts_template" => Self::FtsTemplate,
             "extension" => Self::Extension,
             "event_trigger" => Self::EventTrigger,
             "fdw" => Self::ForeignDataWrapper,
+            "foreign_server" => Self::ForeignServer,
+            "user_mapping" => Self::UserMapping,
+            "publication" => Self::Publication,
+            "subscription" => Self::Subscription,
             "tablespace" => Self::Tablespace,
             "column" => Self::Column,
             "index" => Self::Index,
@@ -81,9 +99,18 @@ impl ObjectKind {
             Self::Sequence => "Séquence",
             Self::Type => "Type",
             Self::Domain => "Domaine",
+            Self::Collation => "Collation",
+            Self::FtsConfiguration => "Config. FTS",
+            Self::FtsDictionary => "Dict. FTS",
+            Self::FtsParser => "Anal. FTS",
+            Self::FtsTemplate => "Mod. FTS",
             Self::Extension => "Extension",
             Self::EventTrigger => "Trigger év.",
             Self::ForeignDataWrapper => "FDW",
+            Self::ForeignServer => "Serveur étr.",
+            Self::UserMapping => "Mappage",
+            Self::Publication => "Publication",
+            Self::Subscription => "Abonnement",
             Self::Tablespace => "Tablespace",
             Self::Column => "Colonne",
             Self::Index => "Index",
@@ -102,9 +129,18 @@ impl ObjectKind {
             Self::Sequence => NodeKind::Sequence,
             Self::Type => NodeKind::Type,
             Self::Domain => NodeKind::Domain,
+            Self::Collation => NodeKind::Collation,
+            Self::FtsConfiguration => NodeKind::FtsConfiguration,
+            Self::FtsDictionary => NodeKind::FtsDictionary,
+            Self::FtsParser => NodeKind::FtsParser,
+            Self::FtsTemplate => NodeKind::FtsTemplate,
             Self::Extension => NodeKind::Extension,
             Self::EventTrigger => NodeKind::EventTrigger,
             Self::ForeignDataWrapper => NodeKind::ForeignDataWrapper,
+            Self::ForeignServer => NodeKind::ForeignServer,
+            Self::UserMapping => NodeKind::UserMapping,
+            Self::Publication => NodeKind::Publication,
+            Self::Subscription => NodeKind::Subscription,
             Self::Tablespace => NodeKind::Tablespace,
             Self::Column => NodeKind::Column,
             Self::Index => NodeKind::Index,
@@ -124,9 +160,18 @@ impl ObjectKind {
             Self::Sequence => Coll::Sequences,
             Self::Type => Coll::Types,
             Self::Domain => Coll::Domains,
+            Self::Collation => Coll::Collations,
+            Self::FtsConfiguration => Coll::FtsConfigurations,
+            Self::FtsDictionary => Coll::FtsDictionaries,
+            Self::FtsParser => Coll::FtsParsers,
+            Self::FtsTemplate => Coll::FtsTemplates,
             Self::Extension => Coll::Extensions,
             Self::EventTrigger => Coll::EventTriggers,
             Self::ForeignDataWrapper => Coll::ForeignDataWrappers,
+            Self::ForeignServer => Coll::ForeignServers,
+            Self::UserMapping => Coll::UserMappings,
+            Self::Publication => Coll::Publications,
+            Self::Subscription => Coll::Subscriptions,
             Self::Tablespace => Coll::Tablespaces,
             Self::Column => Coll::Columns,
             Self::Index => Coll::Indexes,
@@ -145,9 +190,18 @@ impl ObjectKind {
             Self::Sequence => ("# ", Color::LightRed),
             Self::Type => ("τ ", Color::LightCyan),
             Self::Domain => ("δ ", Color::Cyan),
+            Self::Collation => ("Aa ", Color::LightYellow),
+            Self::FtsConfiguration => ("⌕ ", Color::LightCyan),
+            Self::FtsDictionary => ("📖 ", Color::LightGreen),
+            Self::FtsParser => ("⌘ ", Color::Yellow),
+            Self::FtsTemplate => ("◰ ", Color::Cyan),
             Self::Extension => ("❖ ", Color::LightGreen),
             Self::EventTrigger => ("⚡ ", Color::LightMagenta),
             Self::ForeignDataWrapper => ("⇄ ", Color::LightBlue),
+            Self::ForeignServer => ("⇄ ", Color::Cyan),
+            Self::UserMapping => ("👤 ", Color::LightYellow),
+            Self::Publication => ("⇒ ", Color::LightGreen),
+            Self::Subscription => ("⇐ ", Color::LightCyan),
             Self::Tablespace => ("⛁ ", Color::LightYellow),
             Self::Column => ("· ", Color::Gray),
             Self::Index => ("↯ ", Color::LightGreen),
@@ -228,8 +282,36 @@ impl SearchResult {
                 | ObjectKind::Extension
                 | ObjectKind::EventTrigger
                 | ObjectKind::ForeignDataWrapper
+                | ObjectKind::Publication
+                | ObjectKind::Subscription
         ) {
             return format!("{} › {}", self.kind.folder().title(), self.display_name());
+        }
+        if self.kind == ObjectKind::ForeignServer {
+            if let Some(fdw) = &self.parent_name {
+                return format!(
+                    "{} › {} › {} › {}",
+                    Coll::ForeignDataWrappers.title(),
+                    fdw,
+                    Coll::ForeignServers.title(),
+                    self.display_name()
+                );
+            }
+            return format!("{} › {}", Coll::ForeignServers.title(), self.display_name());
+        }
+        if self.kind == ObjectKind::UserMapping {
+            if let Some((fdw, srv)) = self.parent_name.as_deref().and_then(|p| p.split_once('\x1f')) {
+                return format!(
+                    "{} › {} › {} › {} › {} › {}",
+                    Coll::ForeignDataWrappers.title(),
+                    fdw,
+                    Coll::ForeignServers.title(),
+                    srv,
+                    Coll::UserMappings.title(),
+                    self.display_name()
+                );
+            }
+            return format!("{} › {}", Coll::UserMappings.title(), self.display_name());
         }
         match (self.parent_kind, &self.parent_name) {
             (Some(pk), Some(pname)) => format!(
@@ -296,7 +378,11 @@ impl SearchResult {
         }
         if matches!(
             self.kind,
-            ObjectKind::Extension | ObjectKind::EventTrigger | ObjectKind::ForeignDataWrapper
+            ObjectKind::Extension
+                | ObjectKind::EventTrigger
+                | ObjectKind::ForeignDataWrapper
+                | ObjectKind::Publication
+                | ObjectKind::Subscription
         ) {
             return vec![
                 PathStep {
@@ -332,6 +418,147 @@ impl SearchResult {
                     db: db_opt,
                     schema: None,
                     table: None,
+                    label: Some(self.node_label.clone()),
+                    oid: self.oid,
+                },
+            ];
+        }
+        if self.kind == ObjectKind::ForeignServer {
+            let fdw_opt = self.parent_name.clone();
+            return vec![
+                PathStep {
+                    kind: NodeKind::Server,
+                    server,
+                    db: None,
+                    schema: None,
+                    table: None,
+                    label: None,
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::Database,
+                    server,
+                    db: db_opt.clone(),
+                    schema: None,
+                    table: None,
+                    label: db_opt.clone(),
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::Folder(Coll::ForeignDataWrappers),
+                    server,
+                    db: db_opt.clone(),
+                    schema: None,
+                    table: None,
+                    label: None,
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::ForeignDataWrapper,
+                    server,
+                    db: db_opt.clone(),
+                    schema: None,
+                    table: None,
+                    label: fdw_opt.clone(),
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::Folder(Coll::ForeignServers),
+                    server,
+                    db: db_opt.clone(),
+                    schema: None,
+                    table: fdw_opt.clone(),
+                    label: None,
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::ForeignServer,
+                    server,
+                    db: db_opt,
+                    schema: None,
+                    table: fdw_opt,
+                    label: Some(self.node_label.clone()),
+                    oid: self.oid,
+                },
+            ];
+        }
+        if self.kind == ObjectKind::UserMapping {
+            let (fdw_opt, srv_opt) = self
+                .parent_name
+                .as_deref()
+                .and_then(|p| p.split_once('\x1f'))
+                .map(|(f, s)| (Some(f.to_string()), Some(s.to_string())))
+                .unwrap_or((None, None));
+            return vec![
+                PathStep {
+                    kind: NodeKind::Server,
+                    server,
+                    db: None,
+                    schema: None,
+                    table: None,
+                    label: None,
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::Database,
+                    server,
+                    db: db_opt.clone(),
+                    schema: None,
+                    table: None,
+                    label: db_opt.clone(),
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::Folder(Coll::ForeignDataWrappers),
+                    server,
+                    db: db_opt.clone(),
+                    schema: None,
+                    table: None,
+                    label: None,
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::ForeignDataWrapper,
+                    server,
+                    db: db_opt.clone(),
+                    schema: None,
+                    table: None,
+                    label: fdw_opt.clone(),
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::Folder(Coll::ForeignServers),
+                    server,
+                    db: db_opt.clone(),
+                    schema: None,
+                    table: fdw_opt.clone(),
+                    label: None,
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::ForeignServer,
+                    server,
+                    db: db_opt.clone(),
+                    schema: None,
+                    table: fdw_opt,
+                    label: srv_opt.clone(),
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::Folder(Coll::UserMappings),
+                    server,
+                    db: db_opt.clone(),
+                    schema: None,
+                    table: srv_opt.clone(),
+                    label: None,
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::UserMapping,
+                    server,
+                    db: db_opt,
+                    schema: None,
+                    table: srv_opt,
                     label: Some(self.node_label.clone()),
                     oid: self.oid,
                 },
@@ -985,6 +1212,15 @@ pub async fn fetch_objects(
     query: &str,
 ) -> Result<(Vec<SearchResult>, bool)> {
     let pattern = escape_like_pattern(query);
+    let can_read_subscriptions = if conn.version_num >= 100_000 {
+        conn.run("SELECT has_table_privilege('pg_catalog.pg_subscription', 'SELECT')")
+            .await
+            .ok()
+            .and_then(|r| r.rows.first().and_then(|row| row.first()).cloned().flatten())
+            .is_some_and(|v| v == "true" || v == "t")
+    } else {
+        false
+    };
     let sql = tpl.render(
         "search",
         "objects.sql",
@@ -992,6 +1228,7 @@ pub async fn fetch_objects(
         minijinja::context! {
             pattern,
             version_num => conn.version_num,
+            can_read_subscriptions,
             limit => MAX_RESULTS + 1,
         },
     )?;
@@ -1138,7 +1375,7 @@ fn draw_results(f: &mut Frame, search: &mut Search, area: Rect) {
     });
 
     let widths = [
-        Constraint::Length(11),
+        Constraint::Length(14),
         Constraint::Length(schema_w),
         Constraint::Length(name_w),
         Constraint::Min(12),

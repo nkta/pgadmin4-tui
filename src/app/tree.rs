@@ -96,6 +96,12 @@ impl App {
 
     pub(super) fn insert_children(&mut self, parent: NodeKey, kind: NodeKind, items: Vec<(String, Option<u32>)>) {
         let parent_kind = parent.0;
+        let pg10_plus = parent
+            .2
+            .as_deref()
+            .and_then(|db| self.conns.get(&(parent.1, db.to_string())))
+            .map(|c| c.version_num >= 100_000)
+            .unwrap_or(true);
         self.insert_nodes(parent, |p| {
             let mut nodes: Vec<Node> = items.into_iter().map(|(l, o)| p.child(kind, l, o)).collect();
             if parent_kind == NodeKind::Server {
@@ -108,6 +114,11 @@ impl App {
             } else if parent_kind == NodeKind::Database {
                 for c in [Coll::Extensions, Coll::EventTriggers, Coll::ForeignDataWrappers] {
                     nodes.push(p.child(NodeKind::Folder(c), c.title().into(), None));
+                }
+                if pg10_plus {
+                    for c in [Coll::Publications, Coll::Subscriptions] {
+                        nodes.push(p.child(NodeKind::Folder(c), c.title().into(), None));
+                    }
                 }
             }
             nodes

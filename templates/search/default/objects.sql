@@ -253,6 +253,156 @@ FROM (
         ts.oid::text AS oid
     FROM pg_catalog.pg_tablespace ts
     WHERE ts.spcname ILIKE {{ pattern|qtLiteral(conn) }} ESCAPE E'\\'
+
+    UNION ALL
+
+    {# Collations #}
+    SELECT
+        'collation'::text AS obj_type,
+        n.nspname AS schema_name,
+        NULL::text AS parent_kind,
+        NULL::text AS parent_name,
+        c.collname AS obj_name,
+        c.collname AS node_label,
+        c.oid::text AS oid
+    FROM pg_catalog.pg_collation c
+    JOIN pg_catalog.pg_namespace n ON n.oid = c.collnamespace
+    WHERE n.nspname NOT LIKE 'pg\_%'
+      AND n.nspname <> 'information_schema'
+      AND c.collname ILIKE {{ pattern|qtLiteral(conn) }} ESCAPE E'\\'
+
+    UNION ALL
+
+    {# Configurations FTS #}
+    SELECT
+        'fts_configuration'::text AS obj_type,
+        n.nspname AS schema_name,
+        NULL::text AS parent_kind,
+        NULL::text AS parent_name,
+        cfg.cfgname AS obj_name,
+        cfg.cfgname AS node_label,
+        cfg.oid::text AS oid
+    FROM pg_catalog.pg_ts_config cfg
+    JOIN pg_catalog.pg_namespace n ON n.oid = cfg.cfgnamespace
+    WHERE n.nspname NOT LIKE 'pg\_%'
+      AND n.nspname <> 'information_schema'
+      AND cfg.cfgname ILIKE {{ pattern|qtLiteral(conn) }} ESCAPE E'\\'
+
+    UNION ALL
+
+    {# Dictionnaires FTS #}
+    SELECT
+        'fts_dictionary'::text AS obj_type,
+        n.nspname AS schema_name,
+        NULL::text AS parent_kind,
+        NULL::text AS parent_name,
+        d.dictname AS obj_name,
+        d.dictname AS node_label,
+        d.oid::text AS oid
+    FROM pg_catalog.pg_ts_dict d
+    JOIN pg_catalog.pg_namespace n ON n.oid = d.dictnamespace
+    WHERE n.nspname NOT LIKE 'pg\_%'
+      AND n.nspname <> 'information_schema'
+      AND d.dictname ILIKE {{ pattern|qtLiteral(conn) }} ESCAPE E'\\'
+
+    UNION ALL
+
+    {# Analyseurs FTS #}
+    SELECT
+        'fts_parser'::text AS obj_type,
+        n.nspname AS schema_name,
+        NULL::text AS parent_kind,
+        NULL::text AS parent_name,
+        p.prsname AS obj_name,
+        p.prsname AS node_label,
+        p.oid::text AS oid
+    FROM pg_catalog.pg_ts_parser p
+    JOIN pg_catalog.pg_namespace n ON n.oid = p.prsnamespace
+    WHERE n.nspname NOT LIKE 'pg\_%'
+      AND n.nspname <> 'information_schema'
+      AND p.prsname ILIKE {{ pattern|qtLiteral(conn) }} ESCAPE E'\\'
+
+    UNION ALL
+
+    {# Modèles FTS #}
+    SELECT
+        'fts_template'::text AS obj_type,
+        n.nspname AS schema_name,
+        NULL::text AS parent_kind,
+        NULL::text AS parent_name,
+        t.tmplname AS obj_name,
+        t.tmplname AS node_label,
+        t.oid::text AS oid
+    FROM pg_catalog.pg_ts_template t
+    JOIN pg_catalog.pg_namespace n ON n.oid = t.tmplnamespace
+    WHERE n.nspname NOT LIKE 'pg\_%'
+      AND n.nspname <> 'information_schema'
+      AND t.tmplname ILIKE {{ pattern|qtLiteral(conn) }} ESCAPE E'\\'
+
+    UNION ALL
+
+    {# Serveurs étrangers #}
+    SELECT
+        'foreign_server'::text AS obj_type,
+        ''::text AS schema_name,
+        NULL::text AS parent_kind,
+        fdw.fdwname AS parent_name,
+        srv.srvname AS obj_name,
+        srv.srvname AS node_label,
+        srv.oid::text AS oid
+    FROM pg_catalog.pg_foreign_server srv
+    JOIN pg_catalog.pg_foreign_data_wrapper fdw ON fdw.oid = srv.srvfdw
+    WHERE srv.srvname ILIKE {{ pattern|qtLiteral(conn) }} ESCAPE E'\\'
+
+    UNION ALL
+
+    {# Mappages utilisateurs #}
+    SELECT
+        'user_mapping'::text AS obj_type,
+        ''::text AS schema_name,
+        NULL::text AS parent_kind,
+        fdw.fdwname || E'\x1f' || srv.srvname AS parent_name,
+        COALESCE(u.usename, 'PUBLIC') AS obj_name,
+        COALESCE(u.usename, 'PUBLIC') AS node_label,
+        u.umid::text AS oid
+    FROM pg_catalog.pg_user_mappings u
+    JOIN pg_catalog.pg_foreign_server srv ON srv.oid = u.srvid
+    JOIN pg_catalog.pg_foreign_data_wrapper fdw ON fdw.oid = srv.srvfdw
+    WHERE COALESCE(u.usename, 'PUBLIC') ILIKE {{ pattern|qtLiteral(conn) }} ESCAPE E'\\'
+{% if version_num is not defined or version_num >= 100000 %}
+
+    UNION ALL
+
+    {# Publications (PG 10+) #}
+    SELECT
+        'publication'::text AS obj_type,
+        ''::text AS schema_name,
+        NULL::text AS parent_kind,
+        NULL::text AS parent_name,
+        pub.pubname AS obj_name,
+        pub.pubname AS node_label,
+        pub.oid::text AS oid
+    FROM pg_catalog.pg_publication pub
+    WHERE pub.pubname ILIKE {{ pattern|qtLiteral(conn) }} ESCAPE E'\\'
+{% if can_read_subscriptions is defined and can_read_subscriptions %}
+
+    UNION ALL
+
+    {# Abonnements (PG 10+, lecture restreinte au superutilisateur) #}
+    SELECT
+        'subscription'::text AS obj_type,
+        ''::text AS schema_name,
+        NULL::text AS parent_kind,
+        NULL::text AS parent_name,
+        sub.subname AS obj_name,
+        sub.subname AS node_label,
+        sub.oid::text AS oid
+    FROM pg_catalog.pg_subscription sub
+    JOIN pg_catalog.pg_database d ON d.oid = sub.subdbid
+    WHERE d.datname = current_database()
+      AND sub.subname ILIKE {{ pattern|qtLiteral(conn) }} ESCAPE E'\\'
+{% endif %}
+{% endif %}
 ) objs
 ORDER BY
     CASE obj_type
@@ -265,14 +415,23 @@ ORDER BY
         WHEN 'sequence' THEN 7
         WHEN 'type' THEN 8
         WHEN 'domain' THEN 9
-        WHEN 'extension' THEN 10
-        WHEN 'event_trigger' THEN 11
-        WHEN 'fdw' THEN 12
-        WHEN 'tablespace' THEN 13
-        WHEN 'column' THEN 14
-        WHEN 'index' THEN 15
-        WHEN 'trigger' THEN 16
-        ELSE 17
+        WHEN 'collation' THEN 10
+        WHEN 'fts_configuration' THEN 11
+        WHEN 'fts_dictionary' THEN 12
+        WHEN 'fts_parser' THEN 13
+        WHEN 'fts_template' THEN 14
+        WHEN 'extension' THEN 15
+        WHEN 'event_trigger' THEN 16
+        WHEN 'fdw' THEN 17
+        WHEN 'foreign_server' THEN 18
+        WHEN 'user_mapping' THEN 19
+        WHEN 'publication' THEN 20
+        WHEN 'subscription' THEN 21
+        WHEN 'tablespace' THEN 22
+        WHEN 'column' THEN 23
+        WHEN 'index' THEN 24
+        WHEN 'trigger' THEN 25
+        ELSE 26
     END,
     schema_name,
     obj_name,

@@ -127,11 +127,11 @@ ssh_key = "~/.ssh/id_ed25519"
 | `x` dans les résultats | Exporter les lignes visibles (filtrées et/ou triées) vers un fichier (`.csv`, `.tsv`, `.json`, `.md`) |
 | `y` / `Y` dans les résultats | Copier la cellule courante (`y`) ou la ligne courante en TSV (`Y`) dans le presse-papier |
 | `Entrée` sur une table, partition, table étrangère, vue ou séquence | Aperçu des 100 premières lignes |
-| `Entrée` sur une fonction, un index, une contrainte, un trigger, un type, un domaine, une extension, un tablespace, un trigger d'événement ou un FDW | Définition / DDL SQL dans l'éditeur |
-| `s` sur une table, partition, vue, rôle, extension, type, domaine, tablespace, trigger d'événement, table étrangère ou FDW | DDL complet ou définition SQL dans l'éditeur |
-| `p` sur n'importe quel objet (y compris rôle, tablespace, extension, type, domaine, partition, table étrangère, FDW) | Propriétés (liste « Propriété / Valeur ») |
+| `Entrée` sur une fonction, un index, une contrainte, un trigger, un type, un domaine, une collation, un objet FTS, une publication, un abonnement, un mappage utilisateur, une extension, un tablespace ou un trigger d'événement | Définition / DDL SQL dans l'éditeur |
+| `s` sur un objet de l'arbre (table, partition, vue, rôle, extension, type, domaine, collation, FTS, publication, abonnement, tablespace, trigger d'événement, table étrangère, FDW, serveur étranger, mappage utilisateur) | DDL complet ou définition SQL dans l'éditeur (mots de passe masqués pour les abonnements et mappages) |
+| `p` sur n'importe quel objet (y compris rôle, tablespace, extension, type, domaine, collation, FTS, publication, abonnement, partition, table étrangère, FDW, serveur étranger, mappage utilisateur) | Propriétés (liste « Propriété / Valeur ») |
 | `S` sur un serveur, une base, un schéma, un dossier ou un objet | Statistiques détaillées (« Statistique / Valeur » ou vue par objet triée par taille) |
-| `D` dans l'arbre (table, partition, table étrangère, vue, vue matérialisée, fonction, séquence, type, domaine, index, contrainte, trigger, schéma, colonne, base, extension, trigger d'événement, FDW, rôle, tablespace) | Dépendances (« Dépend de » et « Dépendants ») de l'objet sélectionné |
+| `D` dans l'arbre (tout objet : table, partition, table étrangère, vue, vue matérialisée, fonction, séquence, type, domaine, collation, FTS, index, contrainte, trigger, schéma, colonne, base, extension, trigger d'événement, publication, abonnement, FDW, serveur étranger, mappage utilisateur, rôle, tablespace) | Dépendances (« Dépend de » et « Dépendants ») de l'objet sélectionné |
 | `Ctrl+D` dans l'arbre (sur un schéma) | Ouvrir **Schema Diff** pour comparer le schéma sélectionné (source) avec un autre schéma cible (même base, autre base ou autre serveur) |
 | `r` dans l'arbre (sur un schéma ou une table) | Ouvrir le **Diagramme ERD** en lecture seule (tables du schéma, ou table et ses voisines directes par clé étrangère) |
 | `g` sur une table, vue, séquence, fonction, schéma ou base | Droits (ACL décodés : bénéficiaire, privilèges, `GRANT OPTION`, accordé par) |
@@ -666,6 +666,7 @@ Chaque ligne : **touche tapée** = **touche d'origine** qu'elle imite.
 | `src/macros.rs` | Macros SQL (`macros.toml`, substitution `$SELECTION$`, `Alt+M`+`1..9` / `Ctrl+Alt+1..9`, modale `Alt+0`) |
 | `src/roles.rs` | Rôles serveur (arbre, propriétés, DDL) et décodage des droits (ACL) |
 | `src/objects.rs` | Objets complémentaires de l'arbre (tablespaces, extensions, triggers d'événement, FDW, types, domaines, tables étrangères, partitions) : requêtes, méta-données de partitionnement et génération DDL |
+| `src/objects2.rs` | Objets avancés de l'arbre (collations, configurations/dictionnaires/analyseurs/modèles FTS, publications, abonnements, serveurs étrangers, mappages utilisateurs) : requêtes et génération DDL avec masquage des mots de passe |
 | `src/schema_diff.rs` | Outil Schema Diff (`Ctrl+D`, modale de sélection cible, comparaison multi-catégories, diff unifié et génération du script de migration `s`) |
 | `src/search.rs` | Recherche d'objets dans l'arbre (`/` et `n` / `N`) |
 | `src/tabs.rs` | Onglets de requête (`QueryTab`, `TabManager`, raccourcis, barre d'onglets, routage) |
@@ -691,7 +692,7 @@ Chaque ligne : **touche tapée** = **touche d'origine** qu'elle imite.
 | `templates/erd/` | Requêtes versionnées (`default`, `10_plus`) pour les tables, colonnes (PK/FK/NOT NULL) et clés étrangères du diagramme ERD |
 | `templates/forms/` | Templates SQL versionnés pour les formulaires (`create.sql`, `update.sql`, `delete.sql`, `signature.sql`) |
 | `templates/maintenance/` | Templates SQL versionnés (`default`, `11_plus`) pour l'outil Maintenance (`command.sql`, adapté de pgAdmin4) |
-| `templates/objects/` | Requêtes catalogue versionnées (`default`, `10_plus`, `14_plus`) pour le DDL des extensions, tablespaces, triggers d'événement, FDW, types, domaines, tables étrangères et partitions |
+| `templates/objects/` | Requêtes catalogue versionnées (`default`, `10_plus` à `17_plus`) pour le DDL des objets de l'arbre (extensions, tablespaces, triggers d'événement, FDW, serveurs étrangers, mappages utilisateurs, types, domaines, tables étrangères, partitions, collations, objets FTS, publications, abonnements) |
 | `templates/properties/` | Une requête de propriétés par type d'objet |
 | `templates/roles/` | Requêtes versionnées pour les rôles (`nodes`, `properties`, `memberships`, `variables`) et droits (`grants`) |
 | `templates/search/` | Requête catalogue pour la recherche d'objets dans l'arbre |
@@ -745,21 +746,30 @@ L'arbre suit l'organisation de pgAdmin4 à tous les niveaux :
   - **Schémas**
   - **Extensions** : propriétés (`p`), DDL (`s` : `CREATE EXTENSION … SCHEMA … VERSION …`), dépendances (`D`).
   - **Triggers d'événement** : propriétés (`p`), DDL (`s` : `CREATE EVENT TRIGGER … ON … WHEN TAG IN (…) EXECUTE FUNCTION …`, état `DISABLE`/`ENABLE REPLICA`/`ENABLE ALWAYS`), dépendances (`D`).
-  - **Wrappers FDW** (*Foreign Data Wrappers*) : propriétés (`p`), DDL (`s` : `CREATE FOREIGN DATA WRAPPER … HANDLER … VALIDATOR … OPTIONS …`), dépendances (`D`).
+  - **Wrappers FDW** (*Foreign Data Wrappers*) : propriétés (`p`), DDL (`s` : `CREATE FOREIGN DATA WRAPPER … HANDLER … VALIDATOR … OPTIONS …`), dépendances (`D`), dépliable vers :
+    - **Serveurs étrangers** : propriétés (`p`), DDL (`s` : `CREATE SERVER … TYPE … VERSION … FOREIGN DATA WRAPPER … OPTIONS …`), dépendances (`D`), dépliable vers :
+      - **Mappages utilisateurs** : propriétés (`p`), DDL (`s` : `CREATE USER MAPPING FOR … SERVER … OPTIONS …`), dépendances (`D`) ; l'option `password` est systématiquement masquée (`********`) dans les propriétés et le DDL.
+  - **Publications** (PG 10+) : propriétés (`p`), DDL (`s` : `CREATE PUBLICATION … FOR ALL TABLES / FOR TABLE … [WHERE (…)] / FOR TABLES IN SCHEMA … WITH (publish = …)`), dépendances (`D`).
+  - **Abonnements** (PG 10+) : propriétés (`p`), DDL (`s` : `CREATE SUBSCRIPTION … CONNECTION '…' PUBLICATION … WITH (…)`), dépendances (`D`) ; le mot de passe de la chaîne de connexion est systématiquement masqué (`********`). Note : la lecture de `pg_subscription` requiert les privilèges superutilisateur dans PostgreSQL.
 - **Niveau schéma** :
   - **Tables** : les partitions (PG 10+) ne sont plus listées au premier niveau dans « Tables », comme dans pgAdmin4.
   - **Tables étrangères** : aperçu `SELECT` (`Entrée`), colonnes dépliables, propriétés (`p`), DDL (`s` : `CREATE FOREIGN TABLE … SERVER … OPTIONS …`, contraintes, héritage, propriétaire, commentaire), dépendances (`D`).
   - **Vues**, **Vues matérialisées**, **Fonctions**, **Séquences**.
   - **Types** (composite, enum, range, base) : propriétés (`p`), DDL (`s` : `CREATE TYPE … AS (…)`, `AS ENUM (…)`, `AS RANGE (…)`), dépendances (`D`).
   - **Domaines** : propriétés (`p`), DDL (`s` : `CREATE DOMAIN … COLLATE … DEFAULT … NOT NULL CONSTRAINT … CHECK (…)`), dépendances (`D`).
+  - **Collations** : propriétés (`p`, versionnées PG 9.5 → 17+), DDL (`s` : `CREATE COLLATION … (PROVIDER = …, LOCALE/LC_COLLATE/LC_CTYPE, DETERMINISTIC, RULES, VERSION)`), dépendances (`D`).
+  - **Configurations FTS** : propriétés (`p`), DDL (`s` : `CREATE TEXT SEARCH CONFIGURATION … PARSER = …` suivi des `ALTER TEXT SEARCH CONFIGURATION … ADD MAPPING FOR … WITH …`), dépendances (`D`).
+  - **Dictionnaires FTS** : propriétés (`p`), DDL (`s` : `CREATE TEXT SEARCH DICTIONARY … (TEMPLATE = …, …)`), dépendances (`D`).
+  - **Analyseurs FTS** : propriétés (`p`), DDL (`s` : `CREATE TEXT SEARCH PARSER … (START, GETTOKEN, END, LEXTYPES, HEADLINE)`), dépendances (`D`).
+  - **Modèles FTS** : propriétés (`p`), DDL (`s` : `CREATE TEXT SEARCH TEMPLATE … (INIT, LEXIZE)`), dépendances (`D`).
 - **Sous une table** :
   - **Colonnes**, **Index**, **Contraintes**, **Triggers**.
   - **Partitions** (uniquement sous les tables partitionnées `relkind = 'p'`, PG 10+) : chaque partition est un nœud de table affichant sa borne `FOR VALUES …` en libellé secondaire discret, avec aperçu `Entrée`, propriétés (`p`), DDL (`s` : `CREATE TABLE … PARTITION OF … FOR VALUES …`), statistiques (`S`), dépendances (`D`) et sous-dossiers dépliables (y compris sous-partitions récursives).
 
-La recherche d'objets (`/`) indexe l'ensemble de ces objets (y compris les partitions, tables étrangères, types, domaines, extensions, triggers d'événement, FDW et tablespaces), et la vue **Dépendances (`D`)** permet désormais de sauter directement (`Entrée`) vers ces objets dans l'arbre.
+La recherche d'objets (`/`) indexe l'ensemble de ces objets (y compris collations, objets FTS, publications, abonnements si le rôle dispose du droit de lecture sur `pg_subscription`, serveurs étrangers, mappages utilisateurs, partitions, tables étrangères, types, domaines, extensions, triggers d'événement, FDW et tablespaces), et la vue **Dépendances (`D`)** permet de consulter leurs dépendances et de sauter directement (`Entrée`) vers ces objets dans l'arbre.
 
 ## Limites actuelles
 
 - Une seule requête à la fois par onglet.
 - Résultats limités à 10 000 lignes.
-- Objets non encore affichés dans l'arbre : serveurs étrangers individuels et mappages utilisateurs (sous les FDW), collations, configurations FTS, publications/abonnements.
+- La lecture des **Abonnements** (`pg_catalog.pg_subscription`) dépend des privilèges PostgreSQL (réservée au superutilisateur par défaut).

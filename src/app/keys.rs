@@ -258,7 +258,12 @@ impl App {
             KeyCode::Right | KeyCode::Char('l') => self.expand(),
             KeyCode::Enter => match self.nodes.get(self.selected).map(|n| (n.kind, n.expanded)) {
                 Some((k, _)) if k.is_relation() => self.preview_table(),
-                Some((k, _)) if k.definition_kind().is_some() || DdlKind::from_node_kind(k).is_some() => {
+                Some((k, _))
+                    if k.is_leaf()
+                        && (k.definition_kind().is_some()
+                            || DdlKind::from_node_kind(k).is_some()
+                            || crate::objects2::DdlKind2::from_node_kind(k).is_some()) =>
+                {
                     self.show_definition();
                 }
                 Some((k, _)) if k.is_leaf() => {}
