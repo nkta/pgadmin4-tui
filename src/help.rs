@@ -361,6 +361,21 @@ pub const SHORTCUTS: &[Shortcut] = &[
         description: "Ouvrir un nouvel onglet de requête (sur la base du nœud sélectionné)",
     },
     Shortcut {
+        group: HelpGroup::Editor,
+        keys: "Ctrl+K",
+        description: "Basculer auto-commit / transaction manuelle (TRANSACTION) sur l'onglet courant",
+    },
+    Shortcut {
+        group: HelpGroup::Editor,
+        keys: "F9",
+        description: "Valider la transaction ouverte de l'onglet (COMMIT)",
+    },
+    Shortcut {
+        group: HelpGroup::Editor,
+        keys: "F10",
+        description: "Annuler la transaction ouverte ou en erreur de l'onglet (ROLLBACK)",
+    },
+    Shortcut {
         group: HelpGroup::Tabs,
         keys: "Ctrl+W",
         description: "Fermer l'onglet courant (confirmation si modifié ou requête en cours ; jamais le dernier)",

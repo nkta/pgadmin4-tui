@@ -43,6 +43,10 @@ use crate::tabs::{
 use crate::stats;
 use crate::templates::Templates;
 use crate::viewer::{CellViewer, ViewerAction};
+use crate::transaction::{
+    self, BatchFinishItem, BatchFinishOutcome, OpenTxTab, TxConfirmAction, TxControlOutcome,
+    TxFinishOp, TxManager, TxMode, TxPostAction, TxQueryOutcome, TxShortcut, TxStatus,
+};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
@@ -266,6 +270,16 @@ enum Outcome {
     FormExecuted(RefreshPlan),
     GrantReady(Box<GrantInit>),
     GrantExecuted { res: QueryResult, status: String },
+    TxQuery(TxQueryOutcome),
+    TxControl(TxControlOutcome),
+    TxBatchFinished(BatchFinishOutcome),
+}
+
+/// Portée de connexion d'une tâche de fond : partagée (utilitaire) ou dédiée à un onglet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConnScope {
+    Shared,
+    TabDedicated(TabId),
 }
 
 type BoxJob = Box<
@@ -276,6 +290,7 @@ type BoxJob = Box<
 struct PendingJob {
     key: ConnKey,
     tab_id: Option<TabId>,
+    scope: ConnScope,
     label: String,
     job: BoxJob,
 }
@@ -289,6 +304,7 @@ struct AuthRetry {
 struct Done {
     key: ConnKey,
     tab_id: Option<TabId>,
+    scope: ConnScope,
     new_conn: Option<Arc<Db>>,
     outcome: Result<Outcome>,
     elapsed_ms: u64,
@@ -334,6 +350,7 @@ pub struct App {
     pub complete: CompletionState,
     pub help: HelpPanel,
     pub viewer: CellViewer,
+    pub transactions: TxManager,
     pub status: String,
     pub quit: bool,
 }
@@ -398,6 +415,7 @@ impl App {
             complete: CompletionState::new(),
             help: HelpPanel::default(),
             viewer: CellViewer::default(),
+            transactions: TxManager::new(),
             status,
             quit: false,
         })
@@ -444,7 +462,11 @@ impl App {
 
     /// Version et chiffrement de la connexion courante.
     pub fn current_conn_info(&self) -> Option<(u32, bool)> {
-        self.current().and_then(|k| self.conns.get(k)).map(|d| (d.version_num, d.ssl))
+        let tab = self.tabs.active();
+        let key = tab.target.as_ref()?;
+        self.transactions
+            .conn_info(tab.id, key)
+            .or_else(|| self.conns.get(key).map(|d| (d.version_num, d.ssl)))
     }
 
     // ---------- Boucle ----------
@@ -475,6 +497,7 @@ impl App {
             && !self.files.is_open()
             && !self.help.open
             && !self.viewer.is_open()
+            && !self.transactions.is_open()
             && !self.search.has_pending_reveal()
             && self.dashboard.due()
         {
@@ -488,8 +511,15 @@ impl App {
             self.tabs.set_running(tab_id, false);
         }
         let auth_note = if let Some(db) = done.new_conn {
-            self.conns.insert(done.key.clone(), db.clone());
-            self.complete.load_catalog(done.key.clone(), db, &self.rt, &self.templates, true);
+            match done.scope {
+                ConnScope::Shared => {
+                    self.conns.insert(done.key.clone(), db.clone());
+                    self.complete.load_catalog(done.key.clone(), db, &self.rt, &self.templates, true);
+                }
+                ConnScope::TabDedicated(id) => {
+                    self.transactions.set_conn(id, done.key.clone(), db);
+                }
+            }
             self.auth.on_connect_success(done.key.0)
         } else {
             None
@@ -502,6 +532,7 @@ impl App {
             self.pending_auth_job = Some(PendingJob {
                 key: done.key,
                 tab_id: done.tab_id,
+                scope: done.scope,
                 label: retry.label,
                 job: retry.job,
             });
@@ -695,6 +726,131 @@ impl App {
                     self.status = format_routed_status(&routed, status);
                 }
             }
+            Ok(Outcome::TxQuery(tx_out)) => {
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                if tx_out.connection_closed {
+                    self.transactions.remove_tab(target_id);
+                }
+                if let Some(tab) = self.tabs.get_mut_by_id(target_id) {
+                    tab.tx = tx_out.next_state;
+                }
+                match tx_out.result {
+                    Ok(res) => {
+                        let warn = pending
+                            .and_then(|p| self.history.record(p.finish_ok(&res, tx_out.elapsed_ms)).err());
+                        let extra = if res.truncated { " (tronqué)" } else { "" };
+                        let raw = format!("{}{extra} · {} ms", res.message, tx_out.elapsed_ms);
+                        let status = transaction::format_query_status(
+                            raw,
+                            &tx_out.next_state,
+                            tx_out.implicit_begin,
+                        );
+                        let base = match self.tabs.route_rows(target_id, res) {
+                            Some(routed) => {
+                                if routed.is_active {
+                                    self.export.close();
+                                }
+                                format_routed_status(&routed, status)
+                            }
+                            None => status,
+                        };
+                        self.status = match warn {
+                            Some(w) => format!("{base} (historique non sauvegardé : {w:#})"),
+                            None => base,
+                        };
+                    }
+                    Err(e) => {
+                        let msg = format!("{e:#}");
+                        let warn = pending.and_then(|p| {
+                            self.history.record(p.finish_err(msg.clone(), tx_out.elapsed_ms)).err()
+                        });
+                        let routed = self.tabs.route_error(target_id, msg.clone());
+                        let mut base = match routed {
+                            Some(Routed { tab_title, is_active: false }) => {
+                                format!("Erreur ({tab_title}) : {msg}")
+                            }
+                            _ => format!("Erreur : {msg}"),
+                        };
+                        if tx_out.next_state.is_aborted() {
+                            base.push_str(" · tx en erreur (F10 : ROLLBACK requis)");
+                        }
+                        self.status = match warn {
+                            Some(w) => format!("{base} (historique non sauvegardé : {w:#})"),
+                            None => base,
+                        };
+                    }
+                }
+            }
+            Ok(Outcome::TxControl(ctrl)) => {
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                if ctrl.connection_closed {
+                    self.transactions.remove_tab(target_id);
+                }
+                if let Some(tab) = self.tabs.get_mut_by_id(target_id) {
+                    tab.tx = ctrl.next_state;
+                }
+                match ctrl.result {
+                    Ok(()) => {
+                        if let Some(tab) = self.tabs.get_mut_by_id(target_id) {
+                            tab.clear_error();
+                        }
+                        match ctrl.post {
+                            TxPostAction::None => {
+                                let msg = format!("{} · {} ms", ctrl.op.done_label(), ctrl.elapsed_ms);
+                                let is_active = self.tabs.active_id() == target_id;
+                                self.status = match self.tabs.get_by_id(target_id) {
+                                    Some(tab) if !is_active => format!("[{}] {msg}", tab.title()),
+                                    _ => msg,
+                                };
+                            }
+                            TxPostAction::SwitchToAutoCommit => {
+                                self.status = format!("{} · Mode auto-commit activé.", ctrl.op.done_label());
+                            }
+                            TxPostAction::CloseTab => {
+                                self.transactions.remove_tab(target_id);
+                                self.view = View::Query;
+                                self.export.close();
+                                self.status = match self.tabs.close_by_id(target_id) {
+                                    Some(t) => format!("{} · Onglet « {t} » fermé.", ctrl.op.done_label()),
+                                    None => format!(
+                                        "{} · Impossible de fermer le dernier onglet.",
+                                        ctrl.op.done_label()
+                                    ),
+                                };
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        let msg = format!("{e:#}");
+                        let _ = self.tabs.route_error(target_id, msg.clone());
+                        self.status = format!("Erreur {} : {msg}", ctrl.op.busy_label());
+                    }
+                }
+            }
+            Ok(Outcome::TxBatchFinished(batch)) => {
+                for id in batch.finished {
+                    self.transactions.remove_tab(id);
+                    if let Some(tab) = self.tabs.get_mut_by_id(id) {
+                        tab.tx.status = TxStatus::Idle;
+                        tab.clear_error();
+                    }
+                }
+                match batch.error {
+                    Some((tab_id, title, msg)) => {
+                        let _ = self.tabs.route_error(tab_id, msg.clone());
+                        self.status = format!("Erreur {} sur « {title} » : {msg}", batch.op.busy_label());
+                    }
+                    None => {
+                        let modified = self.tabs.modified_tab_titles();
+                        if modified.is_empty() {
+                            self.backup.abort();
+                            self.quit = true;
+                        } else {
+                            self.status = self.files.open_quit_confirm(modified);
+                        }
+                    }
+                }
+            }
         }
         if let Some(note) = auth_note {
             if self.status.is_empty() {
@@ -714,10 +870,11 @@ impl App {
         Fut: Future<Output = Result<Outcome>> + Send + 'static,
     {
         let boxed: BoxJob = Box::new(move |conn, tpl| Box::pin(job(conn, tpl)));
-        self.spawn_boxed(srv, db, None, label.into(), boxed, None);
+        self.spawn_boxed(srv, db, None, ConnScope::Shared, label.into(), boxed, None);
     }
 
-    /// Lance `job` rattaché à l'onglet actif (son résultat sera déposé dans cet onglet).
+    /// Lance `job` rattaché à l'onglet actif sur la connexion utilitaire partagée
+    /// (aperçu, propriétés, DDL, droits, édition de grille, EXPLAIN).
     fn spawn_for_tab<F, Fut>(&mut self, srv: usize, db: &str, label: impl Into<String>, job: F)
     where
         F: FnOnce(Arc<Db>, Arc<Templates>) -> Fut + Send + 'static,
@@ -725,14 +882,32 @@ impl App {
     {
         let tab_id = self.tabs.active_id();
         let boxed: BoxJob = Box::new(move |conn, tpl| Box::pin(job(conn, tpl)));
-        self.spawn_boxed(srv, db, Some(tab_id), label.into(), boxed, None);
+        self.spawn_boxed(srv, db, Some(tab_id), ConnScope::Shared, label.into(), boxed, None);
     }
 
+    /// Lance `job` sur la connexion dédiée de l'onglet `tab_id` (exécution `F5`, `COMMIT`, `ROLLBACK`).
+    fn spawn_tab_query<F, Fut>(
+        &mut self,
+        tab_id: TabId,
+        srv: usize,
+        db: &str,
+        label: impl Into<String>,
+        job: F,
+    ) where
+        F: FnOnce(Arc<Db>, Arc<Templates>) -> Fut + Send + 'static,
+        Fut: Future<Output = Result<Outcome>> + Send + 'static,
+    {
+        let boxed: BoxJob = Box::new(move |conn, tpl| Box::pin(job(conn, tpl)));
+        self.spawn_boxed(srv, db, Some(tab_id), ConnScope::TabDedicated(tab_id), label.into(), boxed, None);
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn spawn_boxed(
         &mut self,
         srv: usize,
         db: &str,
         tab_id: Option<TabId>,
+        scope: ConnScope,
         label: String,
         job: BoxJob,
         override_password: Option<String>,
@@ -747,17 +922,23 @@ impl App {
         }
         if let Some(id) = tab_id {
             if let Some(tab) = self.tabs.get_mut_by_id(id) {
-                tab.target = Some(key.clone());
+                if matches!(scope, ConnScope::TabDedicated(_)) || !tab.tx.has_open_tx() {
+                    tab.target = Some(key.clone());
+                }
                 tab.running = true;
                 tab.clear_error();
             }
-        } else if self.tabs.active().target.is_none()
-            || (self.tabs.len() == 1 && self.tabs.active().is_editor_empty())
+        } else if (self.tabs.active().target.is_none()
+            || (self.tabs.len() == 1 && self.tabs.active().is_editor_empty()))
+            && !self.tabs.active().tx.has_open_tx()
         {
             self.tabs.active_mut().target = Some(key.clone());
         }
 
-        let existing = self.conns.get(&key).cloned();
+        let existing = match scope {
+            ConnScope::Shared => self.conns.get(&key).cloned(),
+            ConnScope::TabDedicated(id) => self.transactions.get_conn(id, &key),
+        };
         let task_label = label.clone();
         self.busy = Some(Busy {
             label,
@@ -788,6 +969,7 @@ impl App {
                         let _ = tx.send(Done {
                             key,
                             tab_id,
+                            scope,
                             new_conn: None,
                             outcome: Err(e),
                             elapsed_ms,
@@ -800,7 +982,7 @@ impl App {
             let start = Instant::now();
             let outcome = job(conn, templates).await;
             let elapsed_ms = start.elapsed().as_millis() as u64;
-            let _ = tx.send(Done { key, tab_id, new_conn, outcome, elapsed_ms, auth_retry: None });
+            let _ = tx.send(Done { key, tab_id, scope, new_conn, outcome, elapsed_ms, auth_retry: None });
         });
     }
 
@@ -834,6 +1016,10 @@ impl App {
             self.on_file_key(key);
             return;
         }
+        if self.transactions.is_open() {
+            self.on_tx_confirm_key(key);
+            return;
+        }
         if self.auth.is_open() {
             self.on_auth_key(key);
             return;
@@ -857,9 +1043,13 @@ impl App {
             return;
         }
         if self.tabs.is_confirming_close() {
+            let closing_id = self.tabs.close_confirm().map(|c| c.tab_id);
             match self.tabs.handle_confirm_key(key) {
                 ConfirmAction::Consumed => {}
                 ConfirmAction::Closed(msg) => {
+                    if let Some(id) = closing_id {
+                        self.transactions.remove_tab(id);
+                    }
                     self.view = View::Query;
                     self.export.close();
                     self.status = msg;
@@ -938,6 +1128,11 @@ impl App {
         if files::is_open_shortcut(key) {
             self.complete.close();
             self.on_file_shortcut(FileShortcut::Open);
+            return;
+        }
+        if let Some(shortcut) = transaction::match_shortcut(key) {
+            self.complete.close();
+            self.on_tx_shortcut(shortcut);
             return;
         }
         if key.code == KeyCode::F(5) {
@@ -1160,19 +1355,41 @@ impl App {
                 let title = self.tabs.active().title();
                 self.status = format!("Nouvel onglet « {title} » ({idx}/{total})");
             }
-            TabShortcut::Close => match self.tabs.request_close_active() {
-                CloseOutcome::LastTab => {
+            TabShortcut::Close => {
+                if self.tabs.len() <= 1 {
                     self.status = "Impossible de fermer le dernier onglet.".into();
+                    return;
                 }
-                CloseOutcome::NeedsConfirm { prompt } => {
-                    self.status = prompt;
+                let tab = self.tabs.active();
+                if tab.tx.has_open_tx() {
+                    if self.busy.is_some() {
+                        self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+                        return;
+                    }
+                    self.status = self.transactions.open_close_tab(
+                        tab.id,
+                        tab.title(),
+                        tab.tx.status,
+                        tab.is_modified(),
+                    );
+                    return;
                 }
-                CloseOutcome::Closed { closed_title, .. } => {
-                    self.view = View::Query;
-                    self.export.close();
-                    self.status = format!("Onglet « {closed_title} » fermé.");
+                let closing_id = tab.id;
+                match self.tabs.request_close_active() {
+                    CloseOutcome::LastTab => {
+                        self.status = "Impossible de fermer le dernier onglet.".into();
+                    }
+                    CloseOutcome::NeedsConfirm { prompt } => {
+                        self.status = prompt;
+                    }
+                    CloseOutcome::Closed { closed_title, .. } => {
+                        self.transactions.remove_tab(closing_id);
+                        self.view = View::Query;
+                        self.export.close();
+                        self.status = format!("Onglet « {closed_title} » fermé.");
+                    }
                 }
-            },
+            }
             TabShortcut::Next => {
                 if self.tabs.next() {
                     self.after_tab_switch();
@@ -1406,8 +1623,17 @@ impl App {
                         })
                     });
                 } else {
-                    self.tabs.active_mut().target = Some((srv, db));
-                    self.run_editor(false);
+                    // Aperçu de vue / vue matérialisée / séquence sur la connexion utilitaire
+                    // afin de ne jamais ouvrir ni perturber une transaction manuelle de l'onglet.
+                    self.view = View::Query;
+                    let label = format!("Aperçu de {table}");
+                    self.spawn_for_tab(srv, &db, label, move |conn, _| async move {
+                        let start = Instant::now();
+                        let res = conn.run(&sql).await?;
+                        let extra = if res.truncated { " (tronqué)" } else { "" };
+                        let status = format!("{}{extra} · {} ms", res.message, start.elapsed().as_millis());
+                        Ok(Outcome::Rows { res, status })
+                    });
                 }
             }
             Err(e) => self.status = format!("Erreur : {e:#}"),
@@ -1610,7 +1836,14 @@ impl App {
     }
 
     fn own_server_pids(&self, srv: usize) -> Vec<i32> {
-        self.conns.iter().filter(|((s, _), _)| *s == srv).map(|(_, d)| d.backend_pid).collect()
+        let mut pids: Vec<i32> = self
+            .conns
+            .iter()
+            .filter(|((s, _), _)| *s == srv)
+            .map(|(_, d)| d.backend_pid)
+            .collect();
+        pids.extend(self.transactions.pids_for_server(srv));
+        pids
     }
 
     fn on_dashboard_session_key(&mut self, key: KeyEvent) -> bool {
@@ -1803,13 +2036,171 @@ impl App {
                 db.clone(),
             ));
         }
+        let tab_id = self.tabs.active_id();
+        let state = self.tabs.active().tx;
+        let util_conn = self.conns.get(&(srv, db.clone())).cloned();
         self.view = View::Query;
-        self.spawn_for_tab(srv, &db, "Exécution", move |conn, _| async move {
+        self.spawn_tab_query(tab_id, srv, &db, "Exécution", move |conn, _| async move {
+            let outcome = transaction::execute_query(&conn, util_conn.as_deref(), &sql, state).await;
+            Ok(Outcome::TxQuery(outcome))
+        });
+    }
+
+    // ---------- Mode transaction manuelle (Ctrl+K, F9, F10) ----------
+
+    fn on_tx_shortcut(&mut self, shortcut: TxShortcut) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        match shortcut {
+            TxShortcut::ToggleAutoCommit => {
+                let tab = self.tabs.active();
+                if !tab.tx.is_manual() {
+                    self.tabs.active_mut().tx.mode = TxMode::Manual;
+                    self.status = "Mode transaction manuelle activé (F9 : COMMIT · F10 : ROLLBACK).".into();
+                } else if tab.tx.has_open_tx() {
+                    let id = tab.id;
+                    let title = tab.title();
+                    let status = tab.tx.status;
+                    self.status = self.transactions.open_switch_autocommit(id, title, status);
+                } else {
+                    self.tabs.active_mut().tx.mode = TxMode::AutoCommit;
+                    self.status = "Mode auto-commit activé.".into();
+                }
+            }
+            TxShortcut::Commit => {
+                let tab = self.tabs.active();
+                match tab.tx.status {
+                    TxStatus::Idle => {
+                        self.status = "Aucune transaction ouverte à valider (COMMIT).".into();
+                    }
+                    TxStatus::Aborted => {
+                        self.status =
+                            "Transaction en erreur : COMMIT impossible. Appuie sur F10 pour annuler (ROLLBACK)."
+                                .into();
+                    }
+                    TxStatus::Open => {
+                        let tab_id = tab.id;
+                        self.start_tx_control(tab_id, TxFinishOp::Commit, TxPostAction::None);
+                    }
+                }
+            }
+            TxShortcut::Rollback => {
+                let tab = self.tabs.active();
+                if !tab.tx.has_open_tx() {
+                    self.status = "Aucune transaction ouverte à annuler (ROLLBACK).".into();
+                } else {
+                    let tab_id = tab.id;
+                    self.start_tx_control(tab_id, TxFinishOp::Rollback, TxPostAction::None);
+                }
+            }
+        }
+    }
+
+    fn start_tx_control(&mut self, tab_id: TabId, op: TxFinishOp, post: TxPostAction) {
+        let Some(tab) = self.tabs.get_by_id(tab_id) else {
+            return;
+        };
+        let state = tab.tx;
+        let conn_pair = self.transactions.get_any_conn(tab_id);
+        let Some(((srv, db), _)) = conn_pair else {
+            // Aucune connexion ouverte pour cet onglet : réinitialise l'état directement.
+            if let Some(tab) = self.tabs.get_mut_by_id(tab_id) {
+                tab.tx.status = TxStatus::Idle;
+                if post == TxPostAction::SwitchToAutoCommit {
+                    tab.tx.mode = TxMode::AutoCommit;
+                }
+            }
+            match post {
+                TxPostAction::None => self.status = format!("{} (aucune session active).", op.done_label()),
+                TxPostAction::SwitchToAutoCommit => self.status = "Mode auto-commit activé.".into(),
+                TxPostAction::CloseTab => {
+                    self.transactions.remove_tab(tab_id);
+                    self.view = View::Query;
+                    self.export.close();
+                    self.status = match self.tabs.close_by_id(tab_id) {
+                        Some(t) => format!("Onglet « {t} » fermé."),
+                        None => "Impossible de fermer le dernier onglet.".into(),
+                    };
+                }
+            }
+            return;
+        };
+        let util_conn = self.conns.get(&(srv, db.clone())).cloned();
+        self.spawn_tab_query(tab_id, srv, &db, op.busy_label(), move |conn, _| async move {
+            let outcome = transaction::execute_control(&conn, util_conn.as_deref(), state, op, post).await;
+            Ok(Outcome::TxControl(outcome))
+        });
+    }
+
+    fn on_tx_confirm_key(&mut self, key: KeyEvent) {
+        match self.transactions.on_key(key) {
+            TxConfirmAction::Consumed => {}
+            TxConfirmAction::Cancelled(msg) => self.status = msg,
+            TxConfirmAction::FinishTab { tab_id, op, post } => {
+                self.start_tx_control(tab_id, op, post);
+            }
+            TxConfirmAction::FinishQuit { tabs, op } => {
+                self.start_tx_batch_finish(tabs, op);
+            }
+        }
+    }
+
+    fn start_tx_batch_finish(&mut self, open_tabs: Vec<OpenTxTab>, op: TxFinishOp) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        let mut items = Vec::new();
+        for t in open_tabs {
+            if let Some((_, conn)) = self.transactions.get_any_conn(t.tab_id) {
+                let effective_op = if t.status == TxStatus::Aborted {
+                    TxFinishOp::Rollback
+                } else {
+                    op
+                };
+                items.push(BatchFinishItem {
+                    tab_id: t.tab_id,
+                    title: t.title,
+                    conn,
+                    op: effective_op,
+                });
+            } else if let Some(tab) = self.tabs.get_mut_by_id(t.tab_id) {
+                tab.tx.status = TxStatus::Idle;
+            }
+        }
+        if items.is_empty() {
+            let modified = self.tabs.modified_tab_titles();
+            if modified.is_empty() {
+                self.backup.abort();
+                self.quit = true;
+            } else {
+                self.status = self.files.open_quit_confirm(modified);
+            }
+            return;
+        }
+        let label = format!("{} des transactions ouvertes", op.busy_label());
+        self.busy = Some(Busy {
+            label,
+            started: Instant::now(),
+            tab_id: None,
+            cancel: None,
+        });
+        let tx = self.tx.clone();
+        self.rt.spawn(async move {
             let start = Instant::now();
-            let res = conn.run(&sql).await?;
-            let extra = if res.truncated { " (tronqué)" } else { "" };
-            let status = format!("{}{extra} · {} ms", res.message, start.elapsed().as_millis());
-            Ok(Outcome::Rows { res, status })
+            let outcome = transaction::execute_batch_finish(items, op).await;
+            let elapsed_ms = start.elapsed().as_millis() as u64;
+            let _ = tx.send(Done {
+                key: (0, String::new()),
+                tab_id: None,
+                scope: ConnScope::Shared,
+                new_conn: None,
+                outcome: Ok(Outcome::TxBatchFinished(outcome)),
+                elapsed_ms,
+                auth_retry: None,
+            });
         });
     }
 
@@ -1836,6 +2227,7 @@ impl App {
                         server_idx,
                         &pending.key.1,
                         pending.tab_id,
+                        pending.scope,
                         pending.label,
                         pending.job,
                         Some(password),
@@ -2331,6 +2723,8 @@ impl App {
                 }
                 if conn_changed {
                     self.conns.retain(|(s, _), _| *s != index);
+                    let affected = self.transactions.invalidate_server(index);
+                    self.tabs.reset_tx_for_tabs(&affected);
                     self.complete.invalidate_server(index);
                     if let Some(pos) = self
                         .nodes
@@ -2396,6 +2790,8 @@ impl App {
                     })
                     .collect();
                 self.tabs.remap_server_removed(index);
+                let removed_tx = self.transactions.remap_server_removed(index);
+                self.tabs.reset_tx_for_tabs(&removed_tx);
                 self.auth.on_server_removed(index);
                 self.complete.on_server_removed(index);
                 self.search.on_server_removed(index);
@@ -2413,6 +2809,17 @@ impl App {
     // ---------- Fichiers SQL et confirmation de sortie ----------
 
     fn request_quit(&mut self, from_ctrl_c: bool) {
+        let open_tx = self.tabs.open_tx_tabs();
+        if !open_tx.is_empty() {
+            if from_ctrl_c && self.transactions.is_confirming_quit() {
+                self.backup.abort();
+                self.quit = true;
+                return;
+            }
+            self.complete.close();
+            self.status = self.transactions.open_quit(open_tx);
+            return;
+        }
         let modified = self.tabs.modified_tab_titles();
         if modified.is_empty() || (from_ctrl_c && self.files.is_confirming_quit()) {
             self.backup.abort();

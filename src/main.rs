@@ -26,6 +26,7 @@ mod tabs;
 mod stats;
 mod templates;
 mod tls;
+mod transaction;
 mod ui;
 mod viewer;
 

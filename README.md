@@ -97,17 +97,20 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `Tab` dans l'éditeur | Compléter après un mot partiel ou un point (`alias.`), sinon passer à la zone Résultats |
 | `F7` | Plan d'exécution estimé (`EXPLAIN (FORMAT JSON)`) |
 | `F8` / `Maj+F7` | Plan d'exécution réel (`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`) |
+| `Ctrl+K` | Basculer le mode auto-commit / transaction manuelle (`TRANSACTION`) sur l'onglet courant |
+| `F9` | Valider la transaction ouverte de l'onglet courant (`COMMIT`) |
+| `F10` | Annuler la transaction ouverte ou en erreur de l'onglet courant (`ROLLBACK`) |
 | `F3` | Ouvrir / fermer l'historique des requêtes (`/` filtrer, `Entrée` recharger dans l'onglet courant, `Échap` fermer) |
 | `Ctrl+O` | Ouvrir un fichier `.sql` dans l'onglet courant (complétion du chemin par `Tab`, confirmation `o` / `n` si modifications non enregistrées) |
 | `Ctrl+S` dans l'éditeur | Enregistrer le fichier courant (invite de chemin si aucun fichier n'est associé ; confirmation `o` / `n` avant écrasement) |
 | `Alt+S` dans l'éditeur | Enregistrer sous un nouveau chemin (confirmation `o` / `n` avant écrasement) |
 | `Ctrl+T` | Ouvrir un nouvel onglet de requête (sur la base du nœud sélectionné) |
-| `Ctrl+W` | Fermer l'onglet courant (confirmation `o` / `n` si modifications non enregistrées ou requête en cours ; jamais le dernier) |
+| `Ctrl+W` | Fermer l'onglet courant (confirmation `COMMIT`/`ROLLBACK`/annuler si transaction ouverte, ou `o`/`n` si modifications non enregistrées ou requête en cours ; jamais le dernier) |
 | `Ctrl+PageDown` / `Ctrl+PageUp` (ou `Alt+→` / `Alt+←`) | Onglet de requête suivant / précédent |
 | `Alt+1` à `Alt+9` | Aller directement à l'onglet de requête n° 1 à 9 |
 | Modale mot de passe | `Entrée` valider · `Tab`/`Espace` ou `Ctrl+S` enregistrer dans `~/.pgpass` (0600) · `Ctrl+U` vider · `Échap` annuler |
 | `Échap` | Annuler la requête en cours, sinon quitter l'éditeur |
-| `q` / `Ctrl+C` | Quitter (confirmation `o` / `n` si au moins un onglet contient des modifications non enregistrées) |
+| `q` / `Ctrl+C` | Quitter (confirmation `COMMIT`/`ROLLBACK`/annuler si transaction ouverte, puis `o`/`n` si modifications non enregistrées) |
 
 ## Aide intégrée et visionneuse de cellule
 
@@ -148,6 +151,22 @@ Comme les onglets « Query Tool » de pgAdmin4, `pgadmin4-tui` permet de travail
   - `Alt+1` à `Alt+9` : accède directement à l'onglet correspondant.
 - **Routage asynchrone** : une requête lancée dans un onglet dépose toujours son résultat (ou son erreur) dans son onglet d'origine, même si l'on change d'onglet pendant l'exécution.
 - **Historique (`F3` → `Entrée`)** : recharge la requête choisie dans l'onglet courant sans modifier les autres onglets.
+
+## Mode transaction manuelle
+
+Comme le bouton « Auto commit » désactivable du Query Tool de pgAdmin4, chaque onglet de requête peut basculer indépendamment entre le mode **auto-commit** (par défaut) et le mode **transaction manuelle** :
+
+- **Basculer le mode (`Ctrl+K`)** : active ou désactive le mode transaction manuelle sur l'onglet courant. Le titre de l'éditeur affiche en permanence **`auto-commit`** ou **`TRANSACTION`** (en jaune gras). Si une transaction est déjà ouverte lors d'un retour en auto-commit, une fenêtre modale propose `COMMIT`, `ROLLBACK` ou annuler.
+- **Ouverture implicite (`BEGIN`) et états affichés** : en mode manuel, la première requête exécutée via `F5` ouvre automatiquement une transaction (`BEGIN`) sur la connexion dédiée de l'onglet (sauf si le script commence déjà par `BEGIN`, `START TRANSACTION`, `COMMIT` ou `ROLLBACK`).
+  - **`tx ouverte`** (badge jaune dans le titre de l'éditeur, marqueur `TX` dans la barre d'onglets) : transaction active en attente de validation ou d'annulation.
+  - **`tx en erreur (F10 : ROLLBACK)`** (badge rouge vif et bordure d'éditeur rouge, marqueur `✗` dans la barre d'onglets) : après une erreur SQL, PostgreSQL place la transaction en état avorté (`25P02`) et refuse toute nouvelle instruction jusqu'à un `ROLLBACK` (ou `ROLLBACK TO SAVEPOINT`).
+- **Valider ou annuler (`F9` / `F10`)** :
+  - **`F9`** exécute `COMMIT` sur la connexion de l'onglet courant (refusé avec un message explicite si la transaction est en erreur, afin d'éviter un rollback silencieux trompeur).
+  - **`F10`** exécute `ROLLBACK` sur la connexion de l'onglet courant (fonctionne sur une transaction ouverte ou en erreur).
+- **Isolation stricte par onglet** : chaque onglet dispose de sa **propre connexion PostgreSQL** (`TabId`), distincte de celle des autres onglets (même sur une même base) et distincte de la connexion utilitaire partagée. Une transaction ouverte dans l'onglet 1 n'est donc ni visible ni perturbée par l'onglet 2.
+- **Protection des opérations annexes** : la navigation dans l'arbre, les propriétés (`p`), les statistiques (`S`), les droits (`g`), l'assistant `GRANT`/`REVOKE` (`G`, qui utilise son propre `BEGIN`/`COMMIT`), les formulaires DDL (`n`/`F2`/`Suppr`), la recherche (`/`), le tableau de bord (`d`), l'aperçu/édition/insertion/suppression dans la grille (`Entrée`/`e`/`a`/`i`/`D`), le catalogue d'autocomplétion et `EXPLAIN` / `EXPLAIN ANALYZE` (`F7`/`F8`, qui exécute `BEGIN`/`ROLLBACK`) passent tous par la connexion utilitaire partagée et ne peuvent donc jamais casser ni annuler la transaction de l'utilisateur. (En contrepartie, `EXPLAIN` et l'édition de grille ne voient pas les modifications non validées d'une transaction manuelle en cours.)
+- **Suivi de l'état de transaction** : `tokio-postgres` 0.7 n'exposant pas l'octet `ReadyForQuery` (`'I'`/`'T'`/`'E'`) et `pg_current_xact_id_if_assigned()` renvoyant `NULL` pour une transaction en lecture seule (`BEGIN; SELECT 1;`), l'état est suivi par une **machine d'états côté client** (analyse lexicale des commandes `BEGIN`, `COMMIT`, `ROLLBACK`, `ROLLBACK TO SAVEPOINT`, `ABORT`, `END`, `PREPARE TRANSACTION` et des codes `SQLSTATE`) **complétée par une lecture non intrusive de `pg_stat_activity.state`** pour le `backend_pid` de l'onglet via la connexion utilitaire (`idle`, `idle in transaction`, `idle in transaction (aborted)`).
+- **Confirmations à la fermeture et à la sortie** : fermer un onglet (`Ctrl+W`) ou quitter l'application (`q` / `Ctrl+C`) alors qu'au moins une transaction est ouverte affiche une modale proposant **`c` / `F9` (COMMIT)**, **`r` / `F10` (ROLLBACK)** ou **`Échap` / `a` (annuler)** (un second `Ctrl+C` force la sortie immédiate).
 
 ## Fichiers SQL dans l'éditeur
 
@@ -416,7 +435,7 @@ Comme les actions « Register > Server », « Properties » et « Delete/Drop se
 | `src/roles.rs` | Rôles serveur (arbre, propriétés, DDL) et décodage des droits (ACL) |
 | `src/search.rs` | Recherche d'objets dans l'arbre (`/` et `n` / `N`) |
 | `src/tabs.rs` | Onglets de requête (`QueryTab`, `TabManager`, raccourcis, barre d'onglets, routage) |
-
+| `src/transaction.rs` | Mode transaction manuelle par onglet (`Ctrl+K`, `F9` COMMIT, `F10` ROLLBACK, connexions dédiées, machine d'états et modale de confirmation) |
 | `src/stats.rs` | Statistiques d'objets et de dossiers (`S`, transposition « Statistique / Valeur ») |
 | `src/backup.rs` | Sauvegarde et restauration (`b` / `R`, `pg_dump`, `pg_restore`, `psql`) |
 | `src/forms.rs` | Formulaires de création, renommage et suppression d'objets (`n`, `F2`, `Suppr`) avec aperçu SQL |
