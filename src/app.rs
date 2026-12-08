@@ -19,6 +19,7 @@ use tokio::runtime::Runtime;
 
 use crate::auth::{AuthAction, AuthFailure, AuthState};
 use crate::backup::{BackupPanel, BackupTarget};
+use crate::complete::{CompletionState, EditorKeyResult};
 use crate::config::{Config, Server};
 use crate::dashboard::{self, Dashboard, Snapshot, Tab};
 use crate::db::{Canceller, Db, QueryResult};
@@ -313,6 +314,7 @@ pub struct App {
     pending_auth_job: Option<PendingJob>,
     pub backup: BackupPanel,
     pub forms: FormPanel,
+    pub complete: CompletionState,
     pub status: String,
     pub quit: bool,
 }
@@ -367,6 +369,7 @@ impl App {
             pending_auth_job: None,
             backup: BackupPanel::default(),
             forms: FormPanel::new(templates),
+            complete: CompletionState::new(),
             status,
             quit: false,
         })
@@ -426,6 +429,7 @@ impl App {
         if let Some(msg) = self.backup.tick() {
             self.status = msg;
         }
+        self.complete.tick();
         if !self.auth.is_open() {
             self.tick_search();
         }
@@ -449,7 +453,8 @@ impl App {
             self.tabs.set_running(tab_id, false);
         }
         let auth_note = if let Some(db) = done.new_conn {
-            self.conns.insert(done.key.clone(), db);
+            self.conns.insert(done.key.clone(), db.clone());
+            self.complete.load_catalog(done.key.clone(), db, &self.rt, &self.templates, true);
             self.auth.on_connect_success(done.key.0)
         } else {
             None
@@ -603,6 +608,9 @@ impl App {
                 self.status = self.forms.open(init);
             }
             Ok(Outcome::FormExecuted(refresh)) => {
+                if let Some(db) = self.conns.get(&done.key).cloned() {
+                    self.complete.load_catalog(done.key.clone(), db, &self.rt, &self.templates, true);
+                }
                 self.forms.on_executed(refresh.clone());
                 self.start_form_refresh(refresh);
             }
@@ -765,6 +773,7 @@ impl App {
             return;
         }
         if key.code == KeyCode::F(3) {
+            self.complete.close();
             self.history.toggle();
             return;
         }
@@ -800,14 +809,21 @@ impl App {
             return;
         }
         if let Some(shortcut) = tabs::match_shortcut(key) {
+            self.complete.close();
             self.on_tab_shortcut(shortcut);
             return;
         }
         if key.code == KeyCode::F(5) {
-            self.execute_editor();
+            self.complete.close();
+            if self.focus == Focus::Tree {
+                self.refresh_tree_and_catalog();
+            } else {
+                self.execute_editor();
+            }
             return;
         }
         if key.code == KeyCode::F(7) && !key.modifiers.contains(KeyModifiers::SHIFT) {
+            self.complete.close();
             self.explain_editor(false);
             return;
         }
@@ -815,10 +831,11 @@ impl App {
             || key.code == KeyCode::F(8)
             || key.code == KeyCode::F(19)
         {
+            self.complete.close();
             self.explain_editor(true);
             return;
         }
-        if key.code == KeyCode::Tab {
+        if key.code == KeyCode::Tab && self.focus != Focus::Editor {
             self.focus = match self.focus {
                 Focus::Tree => Focus::Editor,
                 Focus::Editor => Focus::Results,
@@ -839,11 +856,7 @@ impl App {
         let res = match self.focus {
             Focus::Tree => self.on_tree_key(key),
             Focus::Editor => {
-                if key.code == KeyCode::Esc {
-                    self.focus = Focus::Tree;
-                } else {
-                    self.tabs.active_mut().editor.input(key);
-                }
+                self.on_editor_key(key);
                 Ok(())
             }
             Focus::Results => {
@@ -963,6 +976,7 @@ impl App {
             TabShortcut::New => {
                 let target = self.target_for_new_tab();
                 self.tabs.open(target);
+                self.ensure_active_catalog();
                 self.view = View::Query;
                 self.focus = Focus::Editor;
                 let idx = self.tabs.active_index() + 1;
@@ -1011,6 +1025,7 @@ impl App {
     }
 
     fn after_tab_switch(&mut self) {
+        self.ensure_active_catalog();
         self.view = View::Query;
         self.export.close();
         let idx = self.tabs.active_index() + 1;
@@ -1359,6 +1374,80 @@ impl App {
     }
 
     // ---------- Éditeur ----------
+
+    fn on_editor_key(&mut self, key: KeyEvent) {
+        let conn_key = self.current().cloned();
+        if let Some(k) = &conn_key
+            && let Some(db) = self.conns.get(k).cloned()
+        {
+            self.complete.load_catalog(k.clone(), db, &self.rt, &self.templates, false);
+        }
+        match self.complete.on_editor_key(key, &mut self.tabs.active_mut().editor, conn_key.as_ref()) {
+            EditorKeyResult::Consumed => {}
+            EditorKeyResult::SwitchFocus => self.focus = Focus::Results,
+            EditorKeyResult::LeaveEditor => self.focus = Focus::Tree,
+            EditorKeyResult::Status(msg) => self.status = msg,
+        }
+    }
+
+    fn ensure_active_catalog(&mut self) {
+        if let Some(key) = self.current().cloned()
+            && let Some(db) = self.conns.get(&key).cloned()
+        {
+            self.complete.load_catalog(key, db, &self.rt, &self.templates, false);
+        }
+    }
+
+    fn refresh_tree_and_catalog(&mut self) {
+        let mut refreshed_catalog = false;
+        if let Some(node) = self.nodes.get(self.selected) {
+            let srv = node.server;
+            if let Some(db) = &node.db {
+                let key = (srv, db.clone());
+                if let Some(conn) = self.conns.get(&key).cloned() {
+                    self.complete.load_catalog(key, conn, &self.rt, &self.templates, true);
+                    refreshed_catalog = true;
+                }
+            } else {
+                let keys: Vec<(ConnKey, Arc<Db>)> = self
+                    .conns
+                    .iter()
+                    .filter(|((s, _), _)| *s == srv)
+                    .map(|(k, c)| (k.clone(), c.clone()))
+                    .collect();
+                for (key, conn) in keys {
+                    self.complete.load_catalog(key, conn, &self.rt, &self.templates, true);
+                    refreshed_catalog = true;
+                }
+            }
+        }
+        if !refreshed_catalog
+            && let Some(key) = self.current().cloned()
+            && let Some(conn) = self.conns.get(&key).cloned()
+        {
+            self.complete.load_catalog(key, conn, &self.rt, &self.templates, true);
+            refreshed_catalog = true;
+        }
+
+        let refreshed_node = if self.busy.is_none()
+            && self.nodes.get(self.selected).is_some_and(|n| n.expanded && !n.kind.is_leaf())
+        {
+            let idx = self.selected;
+            self.collapse_at(idx);
+            self.expand_at(idx);
+            true
+        } else {
+            false
+        };
+
+        if refreshed_node && refreshed_catalog {
+            self.status = "Actualisation de l'arbre et du catalogue d'autocomplétion…".into();
+        } else if refreshed_catalog {
+            self.status = "Catalogue d'autocomplétion rafraîchi.".into();
+        } else if !refreshed_node {
+            self.status = "Aucune base connectée à rafraîchir.".into();
+        }
+    }
 
     fn execute_editor(&mut self) {
         self.run_editor(true);

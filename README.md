@@ -79,7 +79,9 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `R` sur une base | Restauration (`pg_restore` ou `psql -f`) depuis un fichier/dossier, avec confirmation explicite |
 | `d` | Ouvrir / fermer le tableau de bord |
 | `1` à `5` | Onglet du tableau de bord (activité, verrous, tx préparées, configuration, réplication) |
-| `F5` | Exécuter la requête |
+| `F5` | Exécuter la requête (éditeur / résultats) · rafraîchir le nœud déplié et le catalogue d'autocomplétion (arbre) |
+| `Ctrl+Espace` / `Ctrl+N` dans l'éditeur | Ouvrir l'autocomplétion SQL (`↑`/`↓` choisir, `Entrée`/`Tab` insérer, `Échap` fermer) |
+| `Tab` dans l'éditeur | Compléter après un mot partiel ou un point (`alias.`), sinon passer à la zone Résultats |
 | `F7` | Plan d'exécution estimé (`EXPLAIN (FORMAT JSON)`) |
 | `F8` / `Maj+F7` | Plan d'exécution réel (`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`) |
 | `F3` | Ouvrir / fermer l'historique des requêtes (`/` filtrer, `Entrée` recharger dans l'onglet courant, `Échap` fermer) |
@@ -90,6 +92,22 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | Modale mot de passe | `Entrée` valider · `Tab`/`Espace` ou `Ctrl+S` enregistrer dans `~/.pgpass` (0600) · `Ctrl+U` vider · `Échap` annuler |
 | `Échap` | Annuler la requête en cours, sinon quitter l'éditeur |
 | `q` / `Ctrl+C` | Quitter |
+
+## Coloration syntaxique et autocomplétion SQL
+
+L'éditeur de requête propose une coloration syntaxique PostgreSQL en temps réel et une autocomplétion contextuelle inspirées du Query Tool de pgAdmin4 :
+
+- **Coloration syntaxique** : mots-clés SQL/PostgreSQL, chaînes `'…'` (dont `E'…'`, `B'…'`, `X'…'`, `U&'…'`), identifiants quotés `"…"`, littéraux numériques, paramètres positionnels (`$1`, `$2`…), commentaires ligne (`--`) et bloc imbriqués (`/* … */`), ainsi que le dollar-quoting (`$$…$$` et `$tag$…$tag$`) sur plusieurs lignes. Curseur, sélection, défilement horizontal/vertical et onglets restent entièrement synchronisés.
+- **Déclenchement de l'autocomplétion** :
+  - `Ctrl+Espace` ou `Ctrl+N` (repli fiable sur les terminaux qui ne transmettent pas `Ctrl+Espace`) ouvrent la liste de suggestions sous le curseur à tout moment dans l'éditeur.
+  - `Tab` ouvre également la liste lorsque le curseur suit immédiatement un mot partiel ou un point (`alias.`, `ventes.`), tout en conservant le changement de zone (`Éditeur → Résultats`) dès qu'il n'y a rien à compléter.
+- **Suggestions contextuelles** :
+  - Après `FROM`, `JOIN`, `UPDATE`, `INSERT INTO` : tables, vues, vues matérialisées et schémas de la base courante (les objets hors `search_path` sont automatiquement préfixés par leur schéma).
+  - Après `alias.` ou `table.` (ou `schema.table.`) : colonnes de la table/vue correspondante avec leur type PostgreSQL, y compris pour les alias déclarés plus bas dans la même instruction.
+  - Après `schema.` : tables, vues, vues matérialisées et fonctions du schéma.
+  - Dans `SELECT`, `WHERE`, `ON`, `SET`, `GROUP BY`, `ORDER BY`, `HAVING`, `INSERT (…)` : colonnes des tables citées dans l'instruction, alias, fonctions (utilisateur + fonctions PostgreSQL usuelles) et mots-clés SQL.
+- **Navigation et insertion** : `↑`/`↓` (ou `Ctrl+P`/`Ctrl+N`, `PageUp`/`PageDown`) pour choisir, frappe directe pour filtrer (insensible à la casse), `Entrée` ou `Tab` pour insérer (les identifiants réservés ou contenant des majuscules/caractères spéciaux sont automatiquement quotés via `quote_ident`), `Échap` pour fermer la liste sans quitter l'éditeur.
+- **Catalogue en cache** : chargé en tâche de fond via `templates/complete/default/objects.sql` dès la connexion à la base et mis en cache par connexion `(serveur, base)`. Il est rafraîchi automatiquement à la reconnexion, après exécution d'un formulaire DDL, ou manuellement avec `F5` lorsque le focus est sur l'arbre.
 
 ## Onglets de requête
 
@@ -263,6 +281,8 @@ Les templates SQL correspondants se trouvent dans `templates/forms/<objet>/<vers
 | `src/main.rs` | Boucle principale |
 | `src/app.rs` | État, arbre, touches |
 | `src/ui.rs` | Affichage |
+| `src/highlight.rs` | Coloration syntaxique SQL PostgreSQL et rendu personnalisé de l'éditeur |
+| `src/complete.rs` | Autocomplétion SQL contextuelle, cache catalogue et fenêtre sous le curseur |
 | `src/dashboard.rs` | Tableau de bord (templates pgAdmin) |
 | `src/edit.rs` | Curseur de cellule, édition et suppression dans la grille |
 | `src/export.rs` | Export des résultats (CSV, TSV, JSON, Markdown) et copie presse-papier (OSC 52) |
@@ -283,6 +303,7 @@ Les templates SQL correspondants se trouvent dans `templates/forms/<objet>/<vers
 | `src/tls.rs` | Connexion chiffrée (rustls) |
 | `src/templates.rs` | Moteur de templates compatible pgAdmin |
 | `templates/` | Templates SQL, classés par version |
+| `templates/complete/` | Requête catalogue pour l'autocomplétion SQL (`objects.sql`) |
 | `templates/ddl/` | Requêtes catalogue versionnées pour le DDL des tables |
 | `templates/forms/` | Templates SQL versionnés pour les formulaires (`create.sql`, `update.sql`, `delete.sql`, `signature.sql`) |
 | `templates/properties/` | Une requête de propriétés par type d'objet |

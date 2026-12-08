@@ -1,6 +1,7 @@
 mod app;
 mod auth;
 mod backup;
+mod complete;
 mod config;
 mod dashboard;
 mod db;
@@ -9,6 +10,7 @@ mod edit;
 mod explain;
 mod export;
 mod forms;
+mod highlight;
 mod history;
 mod insert;
 mod roles;
