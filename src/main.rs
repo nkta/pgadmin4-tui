@@ -14,6 +14,7 @@ mod files;
 mod forms;
 mod grant;
 mod gridview;
+mod help;
 mod highlight;
 mod history;
 mod insert;
@@ -26,6 +27,7 @@ mod stats;
 mod templates;
 mod tls;
 mod ui;
+mod viewer;
 
 use std::time::Duration;
 
