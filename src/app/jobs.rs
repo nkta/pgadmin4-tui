@@ -459,6 +459,49 @@ impl App {
                     }
                 }
             }
+            Ok(Outcome::ScriptQuery(script_out)) => {
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                if script_out.connection_closed {
+                    self.transactions.remove_tab(target_id);
+                }
+                if let Some(tab) = self.tabs.get_mut_by_id(target_id) {
+                    tab.tx = script_out.next_state;
+                }
+                let routed = self.tabs.route_script_outcome(target_id, &script_out);
+                if routed.as_ref().is_some_and(|r| r.is_active) {
+                    self.export.close();
+                    self.viewer.close();
+                }
+                if let Some(err_banner) = script_out.format_error_banner() {
+                    let warn = pending.and_then(|p| {
+                        self.history.record(p.finish_err(err_banner.clone(), done.elapsed_ms)).err()
+                    });
+                    let base = match routed {
+                        Some(Routed { tab_title, is_active: false }) => {
+                            format!("[{tab_title}] {err_banner}")
+                        }
+                        _ => err_banner,
+                    };
+                    self.status = match warn {
+                        Some(w) => format!("{base} (historique non sauvegardé : {w:#})"),
+                        None => base,
+                    };
+                } else {
+                    let summary = script_out.history_summary();
+                    let warn = pending.and_then(|p| {
+                        self.history.record(p.finish_ok(&summary, done.elapsed_ms)).err()
+                    });
+                    let status = script_out.format_ok_status(done.elapsed_ms);
+                    let base = match routed {
+                        Some(r) => format_routed_status(&r, status),
+                        None => status,
+                    };
+                    self.status = match warn {
+                        Some(w) => format!("{base} (historique non sauvegardé : {w:#})"),
+                        None => base,
+                    };
+                }
+            }
             Ok(Outcome::TxControl(ctrl)) => {
                 let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
                 if ctrl.connection_closed {

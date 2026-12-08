@@ -135,6 +135,7 @@ enum Outcome {
     MaintenanceReady(Box<MaintenanceInit>),
     MaintenanceExecuted { res: QueryResult, status: String },
     TxQuery(TxQueryOutcome),
+    ScriptQuery(crate::script::ScriptOutcome),
     TxControl(TxControlOutcome),
     TxBatchFinished(BatchFinishOutcome),
     SchemaDiffDatabases { server_idx: usize, databases: Vec<String> },

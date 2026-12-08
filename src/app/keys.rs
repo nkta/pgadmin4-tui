@@ -197,6 +197,19 @@ impl App {
             }
             return;
         }
+        if self.focus != Focus::Tree
+            && let Some(action) = crate::script::match_global_shortcut(key)
+        {
+            self.complete.close();
+            match action {
+                crate::script::ScriptShortcut::ExecCurrentOrSelection => {
+                    self.execute_current_statement();
+                }
+                other if self.view == View::Query => self.switch_script_result(other),
+                _ => {}
+            }
+            return;
+        }
         if key.code == KeyCode::F(7) && !key.modifiers.contains(KeyModifiers::SHIFT) {
             self.complete.close();
             self.explain_editor(false);
@@ -303,6 +316,12 @@ impl App {
 
     pub(super) fn on_results_key(&mut self, key: KeyEvent) {
         if self.view == View::Dashboard && self.on_dashboard_session_key(key) {
+            return;
+        }
+        if self.view == View::Query
+            && let Some(action) = crate::script::match_results_shortcut(key)
+        {
+            self.switch_script_result(action);
             return;
         }
         match key.code {

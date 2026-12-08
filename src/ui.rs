@@ -273,6 +273,8 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
     f.render_widget(outer, area);
     if view == View::Dashboard {
         area_table = crate::charts::draw_dashboard_header(f, &app.dashboard.charts, dashboard_tab, area_table);
+    } else {
+        area_table = crate::script::draw_result_bar(f, &tab.script_results, area_table);
     }
     let area = area_table;
 
@@ -281,11 +283,14 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
         .style(Style::default().add_modifier(Modifier::BOLD).fg(Color::Yellow));
     let is_depends = tab.depends.is_some();
     let is_schema_diff = tab.schema_diff.is_some();
+    let is_script_messages = view == View::Query && tab.script_results.is_messages();
     let rows = tab.grid_view.visible_rows(res).map(|r| {
         let style = if is_schema_diff {
             crate::schema_diff::row_style(true, r)
+        } else if is_depends {
+            crate::depends::row_style(true, r)
         } else {
-            crate::depends::row_style(is_depends, r)
+            crate::script::row_style(is_script_messages, r)
         };
         Row::new(cols.iter().map(|&c| match &r[c] {
             Some(v) => Span::raw(v.replace('\n', "⏎")),

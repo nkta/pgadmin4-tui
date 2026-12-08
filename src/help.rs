@@ -119,17 +119,22 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Global,
         keys: "F5",
-        description: "Exécuter la requête (éditeur / résultats) · rafraîchir le nœud et le catalogue (arbre)",
+        description: "Exécuter tout le script ou la sélection active (éditeur / résultats) · rafraîchir le nœud (arbre)",
+    },
+    Shortcut {
+        group: HelpGroup::Global,
+        keys: "Ctrl+Entrée / Alt+Entrée",
+        description: "Exécuter uniquement l'instruction sous le curseur (ou la sélection active)",
     },
     Shortcut {
         group: HelpGroup::Global,
         keys: "F7",
-        description: "Plan d'exécution estimé (EXPLAIN (FORMAT JSON))",
+        description: "Plan d'exécution estimé (EXPLAIN) sur la sélection ou l'instruction sous le curseur",
     },
     Shortcut {
         group: HelpGroup::Global,
         keys: "F8 / Maj+F7",
-        description: "Plan d'exécution réel (EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON), rollback garanti)",
+        description: "Plan d'exécution réel (EXPLAIN ANALYZE, BUFFERS, rollback garanti) sur la sélection ou le curseur",
     },
     Shortcut {
         group: HelpGroup::Global,
@@ -286,17 +291,27 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Editor,
         keys: "F5",
-        description: "Exécuter la requête de l'onglet courant",
+        description: "Exécuter tout le script ou la sélection active (résultats multiples + Messages)",
+    },
+    Shortcut {
+        group: HelpGroup::Editor,
+        keys: "Ctrl+Entrée / Alt+Entrée",
+        description: "Exécuter uniquement l'instruction sous le curseur (ou la sélection active)",
+    },
+    Shortcut {
+        group: HelpGroup::Editor,
+        keys: "Alt+PageUp / Alt+PageDown",
+        description: "Passer au résultat précédent / suivant (ou Messages) d'un script multi-instructions",
     },
     Shortcut {
         group: HelpGroup::Editor,
         keys: "F7",
-        description: "Plan d'exécution estimé (EXPLAIN)",
+        description: "Plan d'exécution estimé (EXPLAIN) sur la sélection ou l'instruction sous le curseur",
     },
     Shortcut {
         group: HelpGroup::Editor,
         keys: "F8 / Maj+F7",
-        description: "Plan d'exécution réel (EXPLAIN ANALYZE, BUFFERS)",
+        description: "Plan d'exécution réel (EXPLAIN ANALYZE, BUFFERS) sur la sélection ou le curseur",
     },
     Shortcut {
         group: HelpGroup::Editor,
@@ -363,6 +378,16 @@ pub const SHORTCUTS: &[Shortcut] = &[
         group: HelpGroup::Results,
         keys: "Home / End",
         description: "Aller à la première / dernière ligne",
+    },
+    Shortcut {
+        group: HelpGroup::Results,
+        keys: "[ / ] (Alt+PageUp / Alt+PageDown)",
+        description: "Résultat précédent / suivant (et panneau Messages) d'un script multi-instructions",
+    },
+    Shortcut {
+        group: HelpGroup::Results,
+        keys: "m",
+        description: "Basculer entre la grille de résultats et le panneau Messages (INSERT, NOTICE, erreurs)",
     },
     Shortcut {
         group: HelpGroup::Results,

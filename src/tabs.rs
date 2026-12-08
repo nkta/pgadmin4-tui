@@ -61,6 +61,8 @@ pub struct QueryTab {
     pub depends: Option<DependsView>,
     /// Rapport Schema Diff affiché dans la grille (`Ctrl+D` sur un schéma).
     pub schema_diff: Option<crate::schema_diff::SchemaDiffReport>,
+    /// Résultats multiples et panneau Messages issus d'un script SQL.
+    pub script_results: crate::script::ScriptResults,
     /// Vrai tant qu'une requête lancée depuis cet onglet est en cours.
     pub running: bool,
     /// Vrai si la dernière requête lancée depuis cet onglet a échoué.
@@ -87,6 +89,7 @@ impl QueryTab {
             grid_view: GridView::default(),
             depends: None,
             schema_diff: None,
+            script_results: crate::script::ScriptResults::default(),
             running: false,
             has_error: false,
             last_error: None,
@@ -173,6 +176,14 @@ impl QueryTab {
     pub fn set_result(&mut self, res: QueryResult) {
         self.has_error = false;
         self.last_error = None;
+        self.script_results.clear();
+        self.result = res;
+        self.reset_result_view();
+    }
+
+    /// Affiche un jeu de résultats ou le panneau Messages issu de `self.script_results`
+    /// sans effacer l'état multi-résultats de l'onglet.
+    pub fn show_script_pane(&mut self, res: QueryResult) {
         self.result = res;
         self.reset_result_view();
     }
@@ -545,6 +556,29 @@ impl TabManager {
         tab.running = false;
         tab.edit.clear_source();
         tab.set_result(res);
+        Some(Routed { tab_title: tab.title(), is_active })
+    }
+
+    /// Dépose le résultat multi-instructions (`Outcome::ScriptQuery`) dans l'onglet d'origine,
+    /// et place le curseur de l'éditeur sur la ligne fautive en cas d'erreur.
+    pub fn route_script_outcome(
+        &mut self,
+        id: TabId,
+        outcome: &crate::script::ScriptOutcome,
+    ) -> Option<Routed> {
+        let is_active = self.active_id() == id;
+        let tab = self.get_mut_by_id(id)?;
+        tab.running = false;
+        tab.edit.clear_source();
+        let shown = tab.script_results.load_outcome(outcome);
+        tab.show_script_pane(shown);
+        if let Some(err) = &outcome.error {
+            tab.has_error = true;
+            tab.last_error = outcome.format_error_banner();
+            crate::script::move_editor_cursor(&mut tab.editor, err.line, err.col);
+        } else {
+            tab.clear_error();
+        }
         Some(Routed { tab_title: tab.title(), is_active })
     }
 
