@@ -691,6 +691,28 @@ impl AuthState {
         }
     }
 
+    /// Oublie le mot de passe de session associé à `server_idx` (ex. après changement d'hôte/utilisateur).
+    pub fn clear_server(&mut self, server_idx: usize) {
+        self.session_passwords.remove(&server_idx);
+        if self.in_flight.as_ref().is_some_and(|f| f.server_idx == server_idx) {
+            self.in_flight = None;
+        }
+    }
+
+    /// Remappe les indices de serveurs après suppression de `removed_idx`.
+    pub fn on_server_removed(&mut self, removed_idx: usize) {
+        let mut remapped = HashMap::with_capacity(self.session_passwords.len());
+        for (idx, pw) in self.session_passwords.drain() {
+            if idx < removed_idx {
+                remapped.insert(idx, pw);
+            } else if idx > removed_idx {
+                remapped.insert(idx - 1, pw);
+            }
+        }
+        self.session_passwords = remapped;
+        self.in_flight = None;
+    }
+
     /// Traite une touche lorsque la modale de mot de passe est ouverte.
     pub fn on_key(&mut self, key: KeyEvent) -> AuthAction {
         let Some(prompt) = self.prompt.as_mut() else {

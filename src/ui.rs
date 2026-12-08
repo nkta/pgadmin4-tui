@@ -47,6 +47,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.forms.is_open() {
         app.forms.draw(f, main);
     }
+    if app.servers_panel.is_open() {
+        app.servers_panel.draw(f, main);
+    }
     if app.sessions.is_open() {
         app.sessions.draw(f, main);
     }
