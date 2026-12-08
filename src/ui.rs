@@ -65,6 +65,12 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.files.is_open() {
         app.files.draw(f, main);
     }
+    if app.viewer.is_open() {
+        app.viewer.draw(f, main);
+    }
+    if app.help.open {
+        crate::help::draw(f, &mut app.help, main);
+    }
 
     let text = match &app.busy {
         Some(b) => {

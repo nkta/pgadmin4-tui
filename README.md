@@ -56,6 +56,7 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 
 | Touche | Action |
 |---|---|
+| `F1` | Ouvrir / fermer l'aide intégrée plein écran (positionnée sur le contexte courant, `/` pour filtrer) |
 | `Tab` | Changer de zone (arbre → requête → résultats) |
 | `→` / `←` | Déplier / replier un nœud (arbre) · déplacer le curseur de cellule (résultats) |
 | `/` dans l'arbre | Rechercher des objets dans la base courante (`↑`/`↓` choisir, `Entrée` aller à l'objet, `Échap` fermer) |
@@ -66,6 +67,7 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `F2` dans l'arbre (table, colonne de table, schéma) | Renommer l'objet (`ALTER … RENAME`) avec aperçu SQL |
 | `Suppr` dans l'arbre (table, vue, colonne, index, schéma, fonction, séquence) | Supprimer l'objet (`DROP … [CASCADE]`) après confirmation du nom |
 | `n` / `N` dans l'arbre (autres nœuds) | Résultat suivant / précédent de la dernière recherche |
+| `v` dans les résultats | Ouvrir la visionneuse de cellule en grand (multi-ligne, JSON indenté, XML, `y` copier, `Échap` fermer) |
 | `o` dans les résultats | Trier par la colonne courante (croissant `▲` → décroissant `▼` → ordre d'origine ; numérique si possible, `NULL` en dernier) |
 | `f` dans les résultats | Filtrer les résultats (`texte`, `col:texte`, `col=valeur`, `col:null` ; `Entrée` valide, `Échap` annule) |
 | `F` dans les résultats | Effacer le filtre actif |
@@ -89,7 +91,6 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `Entrée` dans le tableau de bord (Activité / Verrous) | Afficher le détail complet de la session sélectionnée (requête complète, attente, `blocked_by`, horaires…) ; `Échap` ferme |
 | `K` dans le tableau de bord (Activité / Verrous) | Annuler la requête de la session sélectionnée (`pg_cancel_backend`) après confirmation (`o` / `n`) |
 | `X` dans le tableau de bord (Activité / Verrous) | Terminer la session sélectionnée (`pg_terminate_backend`) après confirmation (`o` / `n`) |
-| `F5` | Exécuter la requête |
 | `F5` | Exécuter la requête (éditeur / résultats) · rafraîchir le nœud déplié et le catalogue d'autocomplétion (arbre) |
 | `Ctrl+Espace` / `Ctrl+N` dans l'éditeur | Ouvrir l'autocomplétion SQL (`↑`/`↓` choisir, `Entrée`/`Tab` insérer, `Échap` fermer) |
 | `Tab` dans l'éditeur | Compléter après un mot partiel ou un point (`alias.`), sinon passer à la zone Résultats |
@@ -106,6 +107,16 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | Modale mot de passe | `Entrée` valider · `Tab`/`Espace` ou `Ctrl+S` enregistrer dans `~/.pgpass` (0600) · `Ctrl+U` vider · `Échap` annuler |
 | `Échap` | Annuler la requête en cours, sinon quitter l'éditeur |
 | `q` / `Ctrl+C` | Quitter (confirmation `o` / `n` si au moins un onglet contient des modifications non enregistrées) |
+
+## Aide intégrée et visionneuse de cellule
+
+- **Aide intégrée (`F1`)** : accessible partout hors fenêtre modale, elle ouvre un panneau plein écran regroupant **tous** les raccourcis clavier de l'application par contexte (**Global**, **Arbre**, **Éditeur SQL**, **Résultats**, **Tableau de bord**, **Onglets**, **Fichiers SQL**, **Modales et panneaux**), depuis une table statique unique (`src/help.rs`).
+  - **Contextuelle** : à l'ouverture, le panneau se positionne directement sur la section correspondant au focus courant (arbre, éditeur, résultats ou tableau de bord) et la signale par un repère visuel.
+  - **Recherche en direct (`/`)** : filtre par touche, action ou contexte (insensible à la casse et aux accents, recherche multi-termes) ; `Entrée` valide le filtre, `Ctrl+U` le vide, `Échap` annule le filtre en cours.
+  - **Navigation** : `↑` / `↓` (ou `k` / `j`), `PageUp` / `PageDown`, `Home` / `End` pour défiler ; `Échap` ou `F1` pour fermer.
+- **Visionneuse de cellule (`v` dans les résultats)** : ouvre en grand la cellule sous le curseur pour lire confortablement les textes longs, requêtes, documents XML ou charges utiles JSON/JSONB.
+  - **Mise en forme automatique** : les objets et tableaux JSON/JSONB valides sont automatiquement indentés et colorés (`serde_json`), le XML détecté est affiché tel quel, les textes multi-lignes bénéficient du retour à la ligne automatique, et `NULL` est clairement signalé.
+  - **Navigation et copie** : `↑` / `↓` (ou `k` / `j`), `PageUp` / `PageDown`, `Home` / `End` pour défiler ; `y` copie la valeur brute dans le presse-papier via OSC 52 (et `Y` copie la version JSON indentée lorsque la cellule est du JSON) ; `Échap` ferme la visionneuse.
 
 ## Coloration syntaxique et autocomplétion SQL
 
@@ -376,6 +387,8 @@ Comme les actions « Register > Server », « Properties » et « Delete/Drop se
 | `src/sessions.rs` | Actions sur les sessions du tableau de bord (`K`, `X`, `Entrée`, conservation de sélection par PID) |
 | `src/edit.rs` | Curseur de cellule, édition et suppression dans la grille |
 | `src/gridview.rs` | Tri et filtre côté client de la grille de résultats (`o`, `f`, `F`) |
+| `src/help.rs` | Aide intégrée plein écran (`F1`), table unique des raccourcis et filtrage (`/`) |
+| `src/viewer.rs` | Visionneuse de cellule en grand (`v`), indentation JSON, détection XML, copie OSC 52 |
 | `src/export.rs` | Export des résultats (CSV, TSV, JSON, Markdown) et copie presse-papier (OSC 52) |
 | `src/files.rs` | Ouverture et enregistrement de fichiers SQL (`Ctrl+O`, `Ctrl+S`, `Alt+S`, complétion de chemin, suivi `*`) |
 | `src/insert.rs` | Formulaire et requête paramétrée d'insertion de lignes dans la grille |

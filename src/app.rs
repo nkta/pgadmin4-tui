@@ -29,6 +29,7 @@ use crate::export::GridExport;
 use crate::files::{self, FileAction, FilePanel, FileShortcut};
 use crate::forms::{self, CreateResolution, DropResolution, FormAction, FormInit, FormPanel, RefreshPlan};
 use crate::grant::{self, GrantAction, GrantInit, GrantPanel};
+use crate::help::{HelpGroup, HelpPanel};
 use crate::history::{self, Action as HistoryAction, History};
 use crate::roles;
 use crate::search::{self, RevealAction, Search, SearchAction, SearchResult};
@@ -41,6 +42,7 @@ use crate::tabs::{
 };
 use crate::stats;
 use crate::templates::Templates;
+use crate::viewer::{CellViewer, ViewerAction};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
@@ -330,6 +332,8 @@ pub struct App {
     pub servers_panel: ServerPanel,
     pub grant: GrantPanel,
     pub complete: CompletionState,
+    pub help: HelpPanel,
+    pub viewer: CellViewer,
     pub status: String,
     pub quit: bool,
 }
@@ -359,7 +363,7 @@ impl App {
                 crate::config::path().display()
             )
         } else {
-            "→ : déplier · Ctrl+T : onglet · Tab : zone · F5 : exécuter · F3 : historique · d : tableau de bord · q : quitter".into()
+            "→ : déplier · F1 : aide · Ctrl+T : onglet · Tab : zone · F5 : exécuter · F3 : historique · d : tableau de bord · q : quitter".into()
         };
 
         let (tx, rx) = channel();
@@ -392,6 +396,8 @@ impl App {
             servers_panel: ServerPanel::new(),
             grant: GrantPanel::new(),
             complete: CompletionState::new(),
+            help: HelpPanel::default(),
+            viewer: CellViewer::default(),
             status,
             quit: false,
         })
@@ -467,6 +473,8 @@ impl App {
             && !self.sessions.is_open()
             && !self.tabs.active().grid_view.is_modal()
             && !self.files.is_open()
+            && !self.help.open
+            && !self.viewer.is_open()
             && !self.search.has_pending_reveal()
             && self.dashboard.due()
         {
@@ -818,6 +826,10 @@ impl App {
             self.request_quit(true);
             return;
         }
+        if self.help.open {
+            self.help.on_key(key);
+            return;
+        }
         if self.files.is_open() {
             self.on_file_key(key);
             return;
@@ -903,6 +915,19 @@ impl App {
             if let Some(msg) = tab.grid_view.handle_modal_key(key, &tab.result, &mut tab.result_state) {
                 self.status = msg;
             }
+            return;
+        }
+        if self.viewer.is_open() {
+            match self.viewer.on_key(key) {
+                ViewerAction::Consumed => {}
+                ViewerAction::Status(msg) => self.status = msg,
+                ViewerAction::Closed => {}
+            }
+            return;
+        }
+        if key.code == KeyCode::F(1) {
+            self.complete.close();
+            self.help.open_for(HelpGroup::from_context(self.focus, self.view));
             return;
         }
         if let Some(shortcut) = tabs::match_shortcut(key) {
@@ -1068,6 +1093,18 @@ impl App {
                 let tab = self.tabs.active_mut();
                 let cols = tab.result.columns.len();
                 tab.edit.move_right(cols);
+            }
+            KeyCode::Char('v')
+                if !key.modifiers.contains(KeyModifiers::CONTROL)
+                    && !key.modifiers.contains(KeyModifiers::ALT) =>
+            {
+                let tab = self.tabs.active();
+                self.status = self.viewer.open_cell(
+                    &tab.result,
+                    tab.selected_original_row(),
+                    tab.result_state.selected(),
+                    tab.edit.selected_col,
+                );
             }
             KeyCode::Char('o') => {
                 let tab = self.tabs.active_mut();
@@ -2059,6 +2096,7 @@ impl App {
     fn reset_result_view(&mut self) {
         self.tabs.active_mut().reset_result_view();
         self.export.close();
+        self.viewer.close();
     }
 
     // ---------- Formulaires (création, renommage, suppression) ----------
