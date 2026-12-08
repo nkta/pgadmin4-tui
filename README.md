@@ -100,6 +100,9 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `F5` | Exécuter la requête (éditeur / résultats) · rafraîchir le nœud déplié et le catalogue d'autocomplétion (arbre) |
 | `Ctrl+Espace` / `Ctrl+N` dans l'éditeur | Ouvrir l'autocomplétion SQL (`↑`/`↓` choisir, `Entrée`/`Tab` insérer, `Échap` fermer) |
 | `Tab` dans l'éditeur | Compléter après un mot partiel ou un point (`alias.`), sinon passer à la zone Résultats |
+| `Alt+F` | Formater le SQL de l'éditeur (ou uniquement la sélection active) : mots-clés en majuscules, indentation des clauses et sous-requêtes |
+| `Alt+M` puis `1` à `9` (ou `Ctrl+Alt+1` à `Ctrl+Alt+9`) | Exécuter la macro SQL n° 1 à 9 dans l'onglet courant (`$SELECTION$` remplacé par la sélection) |
+| `Alt+0` | Ouvrir le gestionnaire de macros SQL (liste, éditer nom/SQL, exécuter, supprimer, enregistrer dans `macros.toml`) |
 | `F7` | Plan d'exécution estimé (`EXPLAIN (FORMAT JSON)`) |
 | `F8` / `Maj+F7` | Plan d'exécution réel (`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`) |
 | `Ctrl+K` | Basculer le mode auto-commit / transaction manuelle (`TRANSACTION`) sur l'onglet courant |
@@ -451,6 +454,20 @@ Comme les actions « Register > Server », « Properties » et « Delete/Drop se
 - **Aucun mot de passe dans le formulaire** : pour ne pas écrire de secret en clair dans `config.toml`, le formulaire ne propose pas de champ mot de passe et renvoie vers `~/.pgpass`, `PGPASSWORD` ou la modale de mot de passe lors de la connexion. Une éventuelle clé `password` déjà présente dans `config.toml` reste toutefois intacte lors d'une édition.
 - **Écriture sûre de `config.toml`** : la modification utilise `toml_edit` afin de préserver les commentaires, l'ordre des serveurs et les clés personnalisées, crée systématiquement une sauvegarde `config.toml.bak` avant d'écrire, puis rafraîchit immédiatement l'arbre.
 
+## Formatage SQL et macros
+
+Inspirés des outils de mise en forme et des macros de l'outil de requête pgAdmin4 :
+
+- **Formatage SQL (`Alt+F`)** :
+  - `Ctrl+Shift+F` n'étant pas transmis de manière fiable dans tous les terminaux, `Alt+F` formate le contenu de l'éditeur actif — ou **uniquement la sélection** s'il y en a une.
+  - **Règles de mise en page** (`src/format.rs`) : mots-clés SQL en majuscules (configurable via `FormatOptions::uppercase_keywords`), indentation des clauses (`WITH`, `SELECT`, `FROM`, `JOIN`/`ON`/`USING`, `WHERE` avec `AND`/`OR` alignés sans casser `BETWEEN … AND …`, `GROUP BY`, `HAVING`, `ORDER BY`, `LIMIT`/`OFFSET`, `UNION`/`INTERSECT`/`EXCEPT`, `INSERT`/`VALUES`/`ON CONFLICT`/`RETURNING`, `UPDATE`/`SET`, `DELETE`, `CREATE TABLE`), passage automatique à **une colonne par ligne** pour les listes longues, indentation des sous-requêtes et des blocs `CASE … WHEN … END`.
+  - **Intégrité et idempotence** : réutilise l'analyseur lexical multi-ligne de `src/highlight.rs` afin de ne jamais altérer le contenu des chaînes (`'…'`, `E'…'`), des identifiants entre guillemets (`"…"`), des commentaires (`-- …`, `/* … */` imbriqués) ni des blocs dollar-quotés (`$$…$$`, `$tag$…$tag$`). Formater deux fois produit strictement le même résultat.
+- **Macros SQL (`Alt+0`, `Alt+M` puis `1`..`9`, `Ctrl+Alt+1`..`Ctrl+Alt+9`)** :
+  - `Alt+1` à `Alt+9` étant déjà attribués à la navigation directe entre onglets, l'exécution des macros utilise la séquence fiable **`Alt+M` puis `1`..`9`** (et conserve en plus le raccourci pgAdmin4 **`Ctrl+Alt+1`..`Ctrl+Alt+9`** pour les terminaux qui le transmettent).
+  - **Persistance** : stockées dans `~/.config/pgadmin4-tui/macros.toml` (respecte `XDG_CONFIG_HOME`). Cinq macros utiles sont proposées par défaut avant la première sauvegarde.
+  - **Substitution `$SELECTION$`** : comme dans pgAdmin4, chaque occurrence de `$SELECTION$` dans la macro est remplacée par le texte sélectionné dans l'éditeur avant exécution dans l'onglet courant (sans écraser le contenu de l'éditeur). Si la macro utilise `$SELECTION$` sans sélection active, un message explicite prévient l'utilisateur.
+  - **Modale de gestion (`Alt+0`)** : liste des 9 emplacements avec aperçu SQL coloré, édition du nom et du SQL multi-ligne (`Entrée` / `e`, `Tab` pour changer de champ, `Alt+F` pour formater la macro), exécution immédiate (`F5` / `x`), suppression (`d` / `Suppr`) et enregistrement dans `macros.toml` (`Ctrl+S`).
+
 ## Structure
 
 | Fichier | Rôle |
@@ -470,9 +487,11 @@ Comme les actions « Register > Server », « Properties » et « Delete/Drop se
 | `src/export.rs` | Export des résultats (CSV, TSV, JSON, Markdown) et copie presse-papier (OSC 52) |
 | `src/import.rs` | Import de données CSV / TSV / texte en streaming (`I`, aperçu 5 lignes, `COPY … FROM STDIN` transactionnel) |
 | `src/files.rs` | Ouverture et enregistrement de fichiers SQL (`Ctrl+O`, `Ctrl+S`, `Alt+S`, complétion de chemin, suivi `*`) |
+| `src/format.rs` | Formateur SQL PostgreSQL idempotent (`Alt+F`, réutilise le tokenizer de `highlight.rs`) |
 | `src/insert.rs` | Formulaire et requête paramétrée d'insertion de lignes dans la grille |
 | `src/explain.rs` | Plan d'exécution PostgreSQL (`F7` / `F8`, parsing JSON, temps exclusifs, panneau arborescent) |
 | `src/history.rs` | Historique des requêtes (persistance JSONL et panneau `F3`) |
+| `src/macros.rs` | Macros SQL (`macros.toml`, substitution `$SELECTION$`, `Alt+M`+`1..9` / `Ctrl+Alt+1..9`, modale `Alt+0`) |
 | `src/roles.rs` | Rôles serveur (arbre, propriétés, DDL) et décodage des droits (ACL) |
 | `src/search.rs` | Recherche d'objets dans l'arbre (`/` et `n` / `N`) |
 | `src/tabs.rs` | Onglets de requête (`QueryTab`, `TabManager`, raccourcis, barre d'onglets, routage) |

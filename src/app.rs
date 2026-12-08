@@ -28,11 +28,13 @@ use crate::edit::{self, GridEdit, ModalAction};
 use crate::explain::{self, ExplainPanel, ExplainPlan};
 use crate::export::GridExport;
 use crate::files::{self, FileAction, FilePanel, FileShortcut};
+use crate::format::{self, FormatOptions};
 use crate::forms::{self, CreateResolution, DropResolution, FormAction, FormInit, FormPanel, RefreshPlan};
 use crate::grant::{self, GrantAction, GrantInit, GrantPanel};
 use crate::help::{HelpGroup, HelpPanel};
 use crate::history::{self, Action as HistoryAction, History};
 use crate::import::{self, ImportAction, ImportColumn, ImportInit, ImportPanel, ImportResult};
+use crate::macros::{self, MacroAction, MacroManager};
 use crate::roles;
 use crate::search::{self, RevealAction, Search, SearchAction, SearchResult};
 use crate::servers::{self, ServerAction, ServerPanel};
@@ -357,6 +359,7 @@ pub struct App {
     pub help: HelpPanel,
     pub viewer: CellViewer,
     pub transactions: TxManager,
+    pub macros: MacroManager,
     pub status: String,
     pub quit: bool,
 }
@@ -423,6 +426,7 @@ impl App {
             help: HelpPanel::default(),
             viewer: CellViewer::default(),
             transactions: TxManager::new(),
+            macros: MacroManager::load_or_default(),
             status,
             quit: false,
         })
@@ -511,6 +515,7 @@ impl App {
             && !self.help.open
             && !self.viewer.is_open()
             && !self.transactions.is_open()
+            && !self.macros.is_open()
             && !self.search.has_pending_reveal()
             && self.dashboard.due()
         {
@@ -1047,6 +1052,16 @@ impl App {
             self.help.on_key(key);
             return;
         }
+        if self.macros.is_open() {
+            let act = self.macros.on_key(key);
+            self.handle_macro_action(act);
+            return;
+        }
+        if self.macros.is_prefix_active() {
+            let act = self.macros.on_prefix_key(key);
+            self.handle_macro_action(act);
+            return;
+        }
         if self.files.is_open() {
             self.on_file_key(key);
             return;
@@ -1172,6 +1187,16 @@ impl App {
         if let Some(shortcut) = transaction::match_shortcut(key) {
             self.complete.close();
             self.on_tx_shortcut(shortcut);
+            return;
+        }
+        if let Some(act) = self.macros.match_shortcut(key) {
+            self.complete.close();
+            self.handle_macro_action(act);
+            return;
+        }
+        if format::is_format_shortcut(key) {
+            self.complete.close();
+            self.format_active_editor();
             return;
         }
         if key.code == KeyCode::F(5) {
@@ -2211,6 +2236,76 @@ impl App {
         let util_conn = self.conns.get(&(srv, db.clone())).cloned();
         self.view = View::Query;
         self.spawn_tab_query(tab_id, srv, &db, "Exécution", move |conn, _| async move {
+            let outcome = transaction::execute_query(&conn, util_conn.as_deref(), &sql, state).await;
+            Ok(Outcome::TxQuery(outcome))
+        });
+    }
+
+    // ---------- Formatage SQL (Alt+F) et macros (Alt+0 / Alt+M / Ctrl+Alt+1..9) ----------
+
+    fn format_active_editor(&mut self) {
+        let tab = self.tabs.active_mut();
+        let res = format::format_editor(&mut tab.editor, &FormatOptions::default());
+        self.status = if res.empty {
+            if res.selection_only {
+                "Sélection vide : rien à formater.".into()
+            } else {
+                "Éditeur vide : rien à formater.".into()
+            }
+        } else if !res.changed {
+            if res.selection_only {
+                "Sélection déjà formatée.".into()
+            } else {
+                "SQL déjà formaté.".into()
+            }
+        } else if res.selection_only {
+            "Sélection SQL formatée.".into()
+        } else {
+            "SQL formaté.".into()
+        };
+    }
+
+    fn handle_macro_action(&mut self, action: MacroAction) {
+        match action {
+            MacroAction::None => {}
+            MacroAction::Status(msg) => self.status = msg,
+            MacroAction::Execute { slot, name, sql } => self.run_macro(slot, &name, &sql),
+        }
+    }
+
+    fn run_macro(&mut self, slot: u8, name: &str, raw_sql: &str) {
+        let selection = {
+            let ed = &self.tabs.active().editor;
+            ed.selection_range()
+                .filter(|(s, e)| s != e)
+                .map(|(s, e)| format::extract_selection(ed.lines(), s, e))
+        };
+        let sql = match macros::expand_macro(raw_sql, selection.as_deref()) {
+            Ok(s) => s,
+            Err(err) => {
+                self.status = format!("Macro {slot} ({name}) : {err}");
+                return;
+            }
+        };
+        let Some((srv, db)) = self.current().cloned() else {
+            self.status = "Aucune connexion : déplie d'abord une base dans l'arbre.".into();
+            return;
+        };
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        self.pending_history = Some(history::Pending::start(
+            sql.clone(),
+            self.server_name(srv).to_string(),
+            db.clone(),
+        ));
+        let tab_id = self.tabs.active_id();
+        let state = self.tabs.active().tx;
+        let util_conn = self.conns.get(&(srv, db.clone())).cloned();
+        let label = format!("Macro {slot} : {name}");
+        self.view = View::Query;
+        self.spawn_tab_query(tab_id, srv, &db, &label, move |conn, _| async move {
             let outcome = transaction::execute_query(&conn, util_conn.as_deref(), &sql, state).await;
             Ok(Outcome::TxQuery(outcome))
         });

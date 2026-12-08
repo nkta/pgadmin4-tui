@@ -244,6 +244,21 @@ pub const SHORTCUTS: &[Shortcut] = &[
     },
     Shortcut {
         group: HelpGroup::Editor,
+        keys: "Alt+F",
+        description: "Formater le SQL de l'éditeur (ou uniquement la sélection active)",
+    },
+    Shortcut {
+        group: HelpGroup::Editor,
+        keys: "Alt+M puis 1..9 / Ctrl+Alt+1 à Ctrl+Alt+9",
+        description: "Exécuter la macro SQL 1 à 9 dans l'onglet courant ($SELECTION$ remplacé)",
+    },
+    Shortcut {
+        group: HelpGroup::Editor,
+        keys: "Alt+0",
+        description: "Ouvrir le gestionnaire de macros SQL (liste, éditer, supprimer, enregistrer)",
+    },
+    Shortcut {
+        group: HelpGroup::Editor,
         keys: "Ctrl+Espace / Ctrl+N",
         description: "Ouvrir l'autocomplétion SQL (↑/↓ choisir, Entrée/Tab insérer, Échap fermer)",
     },
@@ -506,6 +521,11 @@ pub const SHORTCUTS: &[Shortcut] = &[
         group: HelpGroup::Modals,
         keys: "Import CSV / TSV / texte (I)",
         description: "Tab compléter chemin (// racine) · ↑/↓/Tab champs · ←/→/Espace options et colonnes · Ctrl+T cycles · Ctrl+S importer · Échap annuler",
+    },
+    Shortcut {
+        group: HelpGroup::Modals,
+        keys: "Macros SQL (Alt+0)",
+        description: "↑/↓ ou 1..9 choisir · Entrée/e éditer · F5/x exécuter · d/Suppr supprimer · Tab champ · Alt+F formater · Ctrl+S enregistrer · Échap fermer",
     },
 ];
 
