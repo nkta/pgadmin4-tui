@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::Instant;
 
@@ -40,6 +41,9 @@ use crate::maintenance::{
     self, MaintenanceAction, MaintenanceInit, MaintenanceState, MaintenanceTarget,
 };
 use crate::objects::{self, DdlKind, PartitionNode, TableNode, TreeMeta};
+use crate::pager::{
+    self, PagerFirstOutcome, PagerMoreOutcome, PagerPrompt, PagerPromptAction, PendingGridAction,
+};
 use crate::roles;
 use crate::schema_diff::{
     self, SchemaDiffAction, SchemaDiffModal, SchemaDiffReport, SchemaEndpoint,
@@ -137,6 +141,9 @@ enum Outcome {
     TxQuery(TxQueryOutcome),
     TxControl(TxControlOutcome),
     TxBatchFinished(BatchFinishOutcome),
+    PagerFirst(PagerFirstOutcome),
+    PagerMore(PagerMoreOutcome),
+    PagerClosed,
     SchemaDiffDatabases { server_idx: usize, databases: Vec<String> },
     SchemaDiffSchemas { server_idx: usize, db: String, schemas: Vec<String> },
     SchemaDiffResult { report: Box<SchemaDiffReport>, extra_conn: Option<(ConnKey, Arc<Db>)> },
@@ -239,6 +246,9 @@ pub struct App {
     pub help: HelpPanel,
     pub viewer: CellViewer,
     pub transactions: TxManager,
+    pub pager_prompt: PagerPrompt,
+    pub max_rows: usize,
+    pager_cancel: Option<Arc<AtomicBool>>,
     pub macros: MacroManager,
     pub tree_meta: TreeMeta,
     /// Thème de couleurs (`theme.toml`, F12 pour changer).
@@ -324,6 +334,9 @@ impl App {
             help: HelpPanel::default(),
             viewer: CellViewer::default(),
             transactions: TxManager::new(),
+            pager_prompt: PagerPrompt::default(),
+            max_rows: pager::load_max_rows(),
+            pager_cancel: None,
             macros: MacroManager::load_or_default(),
             tree_meta: TreeMeta::default(),
             theme,

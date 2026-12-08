@@ -51,6 +51,7 @@ impl App {
 
     pub(super) fn on_done(&mut self, done: Done) {
         let label = self.busy.take().map(|b| b.label).unwrap_or_default();
+        self.pager_cancel = None;
         if let Some(tab_id) = done.tab_id {
             self.tabs.set_running(tab_id, false);
         }
@@ -135,6 +136,13 @@ impl App {
                     self.schema_diff.set_error(msg.clone());
                 }
                 let warn = pending.and_then(|p| self.history.record(p.finish_err(msg.clone(), done.elapsed_ms)).err());
+                if let Some(id) = done.tab_id
+                    && let Some(tab) = self.tabs.get_mut_by_id(id)
+                    && tab.pager.phase == pager::PagerPhase::LoadingMore
+                {
+                    tab.pager
+                        .apply_status(pager::PagerFetchStatus::Cancelled, self.max_rows);
+                }
                 let routed = done.tab_id.and_then(|id| self.tabs.route_error(id, msg.clone()));
                 let base = match routed {
                     Some(Routed { tab_title, is_active: false }) => format!("Erreur ({tab_title}) : {msg}"),
@@ -529,6 +537,108 @@ impl App {
                     }
                 }
             }
+            Ok(Outcome::PagerFirst(out)) => {
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                if out.connection_closed {
+                    self.transactions.remove_tab(target_id);
+                }
+                match out.result {
+                    Ok(res) => {
+                        let warn = pending.and_then(|p| {
+                            self.history.record(p.finish_ok(&res, out.elapsed_ms)).err()
+                        });
+                        let loaded = res.rows.len();
+                        let status = if out.fell_back {
+                            let extra = if res.truncated { " (tronqué)" } else { "" };
+                            format!("{}{extra} · {} ms", res.message, out.elapsed_ms)
+                        } else {
+                            pager::format_status_line(loaded, out.status, out.elapsed_ms)
+                        };
+                        let base = match self.tabs.route_rows(target_id, res) {
+                            Some(routed) => {
+                                if !out.fell_back
+                                    && let Some(tab) = self.tabs.get_mut_by_id(target_id)
+                                {
+                                    tab.pager.apply_status(out.status, self.max_rows);
+                                }
+                                if routed.is_active {
+                                    self.export.close();
+                                    self.pager_prompt.close();
+                                }
+                                format_routed_status(&routed, status)
+                            }
+                            None => status,
+                        };
+                        self.status = match warn {
+                            Some(w) => format!("{base} (historique non sauvegardé : {w:#})"),
+                            None => base,
+                        };
+                    }
+                    Err(e) => {
+                        let msg = format!("{e:#}");
+                        let warn = pending.and_then(|p| {
+                            self.history.record(p.finish_err(msg.clone(), out.elapsed_ms)).err()
+                        });
+                        if let Some(tab) = self.tabs.get_mut_by_id(target_id) {
+                            tab.pager.reset();
+                        }
+                        let routed = self.tabs.route_error(target_id, msg.clone());
+                        let base = match routed {
+                            Some(Routed { tab_title, is_active: false }) => {
+                                format!("Erreur ({tab_title}) : {msg}")
+                            }
+                            _ => format!("Erreur : {msg}"),
+                        };
+                        self.status = match warn {
+                            Some(w) => format!("{base} (historique non sauvegardé : {w:#})"),
+                            None => base,
+                        };
+                    }
+                }
+            }
+            Ok(Outcome::PagerMore(out)) => {
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                if out.connection_closed {
+                    self.transactions.remove_tab(target_id);
+                }
+                match out.rows {
+                    Ok(rows) => {
+                        let is_active = self.tabs.active_id() == target_id;
+                        if let Some(tab) = self.tabs.get_mut_by_id(target_id) {
+                            tab.append_pager_rows(rows, out.jump_to_end);
+                            tab.pager.apply_status(out.status, self.max_rows);
+                            let total = tab.result.rows.len();
+                            let status =
+                                pager::format_status_line(total, out.status, out.elapsed_ms);
+                            self.status = if is_active {
+                                status
+                            } else {
+                                format!("{} : {status}", tab.title())
+                            };
+                            if is_active
+                                && let Some(action) = out.pending_action
+                            {
+                                self.execute_grid_action(action);
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        if let Some(tab) = self.tabs.get_mut_by_id(target_id) {
+                            tab.pager.apply_status(out.status, self.max_rows);
+                        }
+                        self.status = format!("Erreur chargement curseur : {e:#}");
+                    }
+                }
+            }
+            Ok(Outcome::PagerClosed) => {
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                if let Some(tab) = self.tabs.get_mut_by_id(target_id) {
+                    tab.pager
+                        .apply_status(pager::PagerFetchStatus::Cancelled, self.max_rows);
+                    let n = pager::format_count(tab.result.rows.len());
+                    self.status = format!("Curseur fermé · {n} lignes chargées conservées.");
+                }
+            }
             Ok(Outcome::SchemaDiffDatabases { server_idx, databases }) => {
                 if let Some(next) = self.schema_diff.set_databases(server_idx, databases) {
                     self.handle_schema_diff_action(next);
@@ -771,6 +881,9 @@ impl App {
         self.search.cancel_reveal();
         self.forms.clear_submitting();
         self.import.request_cancel();
+        if let Some(flag) = &self.pager_cancel {
+            flag.store(true, Ordering::Release);
+        }
         let Some(busy) = &self.busy else { return };
         match busy.cancel.clone() {
             Some(canceller) => {

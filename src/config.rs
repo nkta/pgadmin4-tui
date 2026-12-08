@@ -9,6 +9,8 @@ use serde::Deserialize;
 
 const EXAMPLE: &str = r#"# Liste des serveurs PostgreSQL affichés dans l'arbre.
 # Dupliquer le bloc [[servers]] pour en ajouter.
+# Limite de sécurité du chargement progressif (lignes par requête SELECT, défaut : 200000) :
+# max_rows = 200000
 
 [[servers]]
 name = "local"
@@ -151,6 +153,8 @@ pub fn load() -> Result<Config> {
     }
     let text = std::fs::read_to_string(&path)
         .with_context(|| format!("lecture de {}", path.display()))?;
+    let _ = crate::pager::parse_max_rows(&text)
+        .with_context(|| format!("syntaxe de {}", path.display()))?;
     toml::from_str(&text).with_context(|| format!("syntaxe de {}", path.display()))
 }
 

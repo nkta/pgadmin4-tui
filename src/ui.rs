@@ -254,7 +254,9 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
     );
     tab.grid_view.widen_sorted_header(&mut vis, &tab.result);
     let res = &tab.result;
-    let counts = tab.grid_view.format_counts(
+    let counts = crate::pager::format_grid_counts(
+        &tab.pager,
+        &tab.grid_view,
         res,
         tab.edit.selected_col,
         view == View::Query && tab.edit.is_editable() && !active_read_only,
@@ -324,4 +326,5 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
     tab.edit.draw_overlay(f, area);
     tab.grid_view.draw_overlay(f, area, &tab.result);
     app.export.draw_overlay(f, area);
+    app.pager_prompt.draw_overlay(f, area);
 }

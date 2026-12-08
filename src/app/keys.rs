@@ -74,14 +74,19 @@ impl App {
         }
         if self.tabs.is_confirming_close() {
             let closing_id = self.tabs.close_confirm().map(|c| c.tab_id);
+            let had_cursor = closing_id
+                .and_then(|id| self.tabs.get_by_id(id))
+                .is_some_and(|t| t.pager.has_open_cursor());
             match self.tabs.handle_confirm_key(key) {
                 ConfirmAction::Consumed => {}
                 ConfirmAction::Closed(msg) => {
                     if let Some(id) = closing_id {
+                        self.close_tab_cursor_if(id, had_cursor);
                         self.transactions.remove_tab(id);
                     }
                     self.view = View::Query;
                     self.export.close();
+                    self.pager_prompt.close();
                     self.status = msg;
                 }
                 ConfirmAction::Cancelled(msg) => self.status = msg,
@@ -130,15 +135,29 @@ impl App {
             let tab = self.tabs.active();
             let exported = tab.grid_view.visible_result(&tab.result);
             if let Some(msg) = self.export.handle_modal_key(key, &exported) {
-                self.status = tab.grid_view.annotate_export_status(msg, &tab.result);
+                let mut status = tab.grid_view.annotate_export_status(msg, &tab.result);
+                if status.contains("exporté") {
+                    status =
+                        pager::annotate_partial_status(status, tab.result.rows.len(), &tab.pager);
+                }
+                self.status = status;
             }
             return;
         }
         if self.tabs.active().grid_view.is_modal() {
             let tab = self.tabs.active_mut();
             if let Some(msg) = tab.grid_view.handle_modal_key(key, &tab.result, &mut tab.result_state) {
-                self.status = msg;
+                self.status = if msg.starts_with("Filtre «") {
+                    pager::annotate_partial_status(msg, tab.result.rows.len(), &tab.pager)
+                } else {
+                    msg
+                };
             }
+            return;
+        }
+        if self.pager_prompt.is_open() {
+            let action = self.pager_prompt.on_key(key);
+            self.handle_pager_prompt_action(action);
             return;
         }
         if self.viewer.is_open() {
@@ -147,6 +166,13 @@ impl App {
                 ViewerAction::Status(msg) => self.status = msg,
                 ViewerAction::Closed => {}
             }
+            return;
+        }
+        if key.code == KeyCode::Esc
+            && !self.complete.is_open()
+            && self.tabs.active().pager.has_open_cursor()
+        {
+            self.close_active_cursor_on_esc();
             return;
         }
         if key.code == KeyCode::F(12) {
@@ -325,6 +351,7 @@ impl App {
                     let sel = tab.result_state.selected().unwrap_or(0);
                     tab.result_state.select(Some((sel + 1).min(n - 1)));
                 }
+                self.maybe_prefetch_next_page();
             }
             KeyCode::PageUp => {
                 let tab = self.tabs.active_mut();
@@ -340,6 +367,7 @@ impl App {
                     let sel = tab.result_state.selected().unwrap_or(0);
                     tab.result_state.select(Some((sel + 20).min(n - 1)));
                 }
+                self.maybe_prefetch_next_page();
             }
             KeyCode::Home => {
                 let tab = self.tabs.active_mut();
@@ -347,12 +375,16 @@ impl App {
                     tab.result_state.select(Some(0));
                 }
             }
+            KeyCode::End if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.fetch_all_pages(true, None);
+            }
             KeyCode::End => {
                 let tab = self.tabs.active_mut();
                 let n = tab.visible_row_count();
                 if n > 0 {
                     tab.result_state.select(Some(n - 1));
                 }
+                self.maybe_prefetch_next_page();
             }
             KeyCode::Left | KeyCode::Char('h') => {
                 let tab = self.tabs.active_mut();
@@ -375,15 +407,8 @@ impl App {
                     tab.edit.selected_col,
                 );
             }
-            KeyCode::Char('o') => {
-                let tab = self.tabs.active_mut();
-                self.status =
-                    tab.grid_view.toggle_sort(tab.edit.selected_col, &tab.result, &mut tab.result_state);
-            }
-            KeyCode::Char('f') => {
-                let tab = self.tabs.active_mut();
-                self.status = tab.grid_view.start_filter_prompt(&tab.result);
-            }
+            KeyCode::Char('o') => self.trigger_grid_action(PendingGridAction::Sort),
+            KeyCode::Char('f') => self.trigger_grid_action(PendingGridAction::Filter),
             KeyCode::Char('F') => {
                 let tab = self.tabs.active_mut();
                 self.status = tab.grid_view.clear_filter(&tab.result, &mut tab.result_state);
@@ -393,12 +418,7 @@ impl App {
             KeyCode::Char('s') if self.view == View::Query => self.open_schema_diff_migration(),
             KeyCode::Char('D') => self.start_row_delete(),
             KeyCode::Char('a') | KeyCode::Char('i') => self.start_row_insert(),
-            KeyCode::Char('x') => {
-                let tab = self.tabs.active();
-                let visible = tab.grid_view.visible_result(&tab.result);
-                let msg = self.export.start_prompt(&visible);
-                self.status = tab.grid_view.export_prompt_status(&tab.result, msg);
-            }
+            KeyCode::Char('x') => self.trigger_grid_action(PendingGridAction::Export),
             KeyCode::Char('y') => {
                 let tab = self.tabs.active();
                 self.status = self.export.copy_cell(&tab.result, tab.selected_original_row(), tab.edit.selected_col);
@@ -451,6 +471,7 @@ impl App {
                     return;
                 }
                 let closing_id = tab.id;
+                let had_cursor = tab.pager.has_open_cursor();
                 match self.tabs.request_close_active() {
                     CloseOutcome::LastTab => {
                         self.status = "Impossible de fermer le dernier onglet.".into();
@@ -459,9 +480,11 @@ impl App {
                         self.status = prompt;
                     }
                     CloseOutcome::Closed { closed_title, .. } => {
+                        self.close_tab_cursor_if(closing_id, had_cursor);
                         self.transactions.remove_tab(closing_id);
                         self.view = View::Query;
                         self.export.close();
+                        self.pager_prompt.close();
                         self.status = format!("Onglet « {closed_title} » fermé.");
                     }
                 }
@@ -498,6 +521,7 @@ impl App {
         self.view = View::Query;
         self.sessions.close();
         self.export.close();
+        self.pager_prompt.close();
         let idx = self.tabs.active_index() + 1;
         let total = self.tabs.len();
         let tab = self.tabs.active();

@@ -125,6 +125,7 @@ ssh_key = "~/.ssh/id_ed25519"
 | `D` dans les résultats | Supprimer la ligne sélectionnée après confirmation (`o` / `n`) |
 | `a` / `i` dans les résultats | Insérer une ligne (`↑`/`↓`/`Tab` : champ, `Ctrl+N` : `NULL`, `Entrée`/`Ctrl+S` : insérer, `Échap` : annuler) |
 | `x` dans les résultats | Exporter les lignes visibles (filtrées et/ou triées) vers un fichier (`.csv`, `.tsv`, `.json`, `.md`) |
+| `Ctrl+End` dans les résultats | Charger toutes les lignes restantes du curseur serveur (jusqu'à `max_rows`) et aller à la dernière ligne |
 | `y` / `Y` dans les résultats | Copier la cellule courante (`y`) ou la ligne courante en TSV (`Y`) dans le presse-papier |
 | `Entrée` sur une table, partition, table étrangère, vue ou séquence | Aperçu des 100 premières lignes |
 | `Entrée` sur une fonction, un index, une contrainte, un trigger, un type, un domaine, une collation, un objet FTS, une publication, un abonnement, un mappage utilisateur, une extension, un tablespace ou un trigger d'événement | Définition / DDL SQL dans l'éditeur |
@@ -169,7 +170,7 @@ ssh_key = "~/.ssh/id_ed25519"
 | `Alt+1` à `Alt+9` | Aller directement à l'onglet de requête n° 1 à 9 |
 | Modale mot de passe / SSH | `Entrée` valider · `Tab`/`Espace` ou `Ctrl+S` enregistrer dans `~/.pgpass` (0600, PG uniquement) · `Ctrl+U` vider · `Échap` annuler |
 | Modale clé d'hôte SSH | `o` / `Entrée` accepter l'empreinte SHA256 et enregistrer dans `~/.ssh/known_hosts` · `n` / `Échap` refuser |
-| `Échap` | Annuler la requête en cours, sinon quitter l'éditeur |
+| `Échap` | Annuler la requête en cours, fermer le curseur serveur ouvert (en conservant les lignes chargées), sinon quitter l'éditeur |
 | `q` / `Ctrl+C` | Quitter (confirmation `COMMIT`/`ROLLBACK`/annuler si transaction ouverte, puis `o`/`n` si modifications non enregistrées) |
 
 ## Aide intégrée et visionneuse de cellule
@@ -306,6 +307,22 @@ Comme les options « Sort/Filter » du Data Grid de pgAdmin4, la zone **Résulta
   - `col:null` : lignes dont la colonne `col` vaut `NULL`.
   - Lorsqu'un filtre est actif, le titre de la zone **Résultats** affiche le compteur `visible/total lignes` (ex. `12/340 lignes`) et un aperçu du filtre.
 - **Cohérence avec l'édition et l'export** : une correspondance `indice visible → indice d'origine` garantit que l'édition (`e`), la suppression (`D`), l'insertion (`a`/`i`), la copie (`y`/`Y`) et les actions de session du tableau de bord visent toujours la bonne ligne. L'export (`x`) exporte uniquement les **lignes visibles** dans leur ordre filtré/trié et le précise dans la barre d'état.
+
+## Chargement progressif des résultats (curseur serveur)
+
+Comme le mode « on demand rows » de pgAdmin4, les requêtes de lecture ne sont plus plafonnées à 10 000 lignes :
+
+- **Requêtes éligibles** : toute instruction unique `SELECT`, `WITH` (sans CTE modificatrice `INSERT`/`UPDATE`/`DELETE`/`MERGE`), `VALUES` ou `TABLE` (hors `SELECT INTO` et clauses `FOR UPDATE`/`FOR SHARE`) exécutée en mode **auto-commit**. Les autres requêtes (DDL, DML, `EXPLAIN`, scripts à plusieurs instructions, mode transaction manuelle `Ctrl+K`) conservent le chemin standard. Si PostgreSQL rejette la transaction en lecture seule (`25006` ou `0A000`, ex. fonction volatile), le client bascule automatiquement sur l'exécution standard.
+- **Fonctionnement par curseur** : la requête est exécutée dans une transaction en lecture seule via un curseur serveur `NO SCROLL` (`BEGIN TRANSACTION READ ONLY; DECLARE pgtui_cur NO SCROLL CURSOR FOR …; FETCH 1000`). Les **1 000 premières lignes** s'affichent immédiatement.
+- **Chargement automatique et complet** :
+  - Le titre de la grille indique `1 000 lignes chargées · d'autres disponibles`, puis le total exact (`25 000 lignes`) dès que tout est lu.
+  - Dès que la sélection approche de la fin de la grille (moins de 50 lignes restantes, avec `↓`, `PageDown` ou `End`), le lot suivant de 1 000 lignes est chargé automatiquement en tâche de fond.
+  - **`Ctrl+End`** charge toutes les lignes restantes d'un coup jusqu'à la limite de sécurité configurable dans `config.toml` (à la racine du fichier, **200 000 par défaut**) :
+    ```toml
+    max_rows = 200000
+    ```
+- **Cycle de vie propre** : le curseur est fermé (`CLOSE pgtui_cur; COMMIT`, ou `ROLLBACK` en cas d'erreur/annulation) automatiquement dès que toutes les lignes sont lues, à l'atteinte de `max_rows`, lorsqu'une nouvelle requête est lancée dans l'onglet, au passage en transaction manuelle (`Ctrl+K`), à la fermeture de l'onglet (`Ctrl+W`) ou sur `Échap` (qui conserve les lignes déjà chargées).
+- **Tri, filtre et export sur résultat partiel** : lorsque d'autres lignes sont encore disponibles, appuyer sur `o` (tri), `f` (filtre) ou `x` (export) ouvre une boîte d'avertissement proposant de **tout charger d'abord** (`t` / `Entrée`), de **continuer sur les lignes chargées uniquement** (`c`, avec rappel dans la barre d'état) ou d'**annuler** (`Échap`).
 
 ## Historique des requêtes
 
@@ -667,6 +684,7 @@ Chaque ligne : **touche tapée** = **touche d'origine** qu'elle imite.
 | `src/roles.rs` | Rôles serveur (arbre, propriétés, DDL) et décodage des droits (ACL) |
 | `src/objects.rs` | Objets complémentaires de l'arbre (tablespaces, extensions, triggers d'événement, FDW, types, domaines, tables étrangères, partitions) : requêtes, méta-données de partitionnement et génération DDL |
 | `src/objects2.rs` | Objets avancés de l'arbre (collations, configurations/dictionnaires/analyseurs/modèles FTS, publications, abonnements, serveurs étrangers, mappages utilisateurs) : requêtes et génération DDL avec masquage des mots de passe |
+| `src/pager.rs` | Chargement progressif des résultats par curseur serveur (`DECLARE … NO SCROLL CURSOR`, `FETCH 1000`, `Ctrl+End`, limite `max_rows`, détection de requêtes et modale d'avertissement tri/filtre/export) |
 | `src/schema_diff.rs` | Outil Schema Diff (`Ctrl+D`, modale de sélection cible, comparaison multi-catégories, diff unifié et génération du script de migration `s`) |
 | `src/search.rs` | Recherche d'objets dans l'arbre (`/` et `n` / `N`) |
 | `src/tabs.rs` | Onglets de requête (`QueryTab`, `TabManager`, raccourcis, barre d'onglets, routage) |
@@ -771,5 +789,5 @@ La recherche d'objets (`/`) indexe l'ensemble de ces objets (y compris collation
 ## Limites actuelles
 
 - Une seule requête à la fois par onglet.
-- Résultats limités à 10 000 lignes.
+- Chargement progressif plafonné par sécurité à `max_rows` (200 000 lignes par défaut dans `config.toml`) pour les requêtes `SELECT`/`WITH`/`VALUES`/`TABLE` en auto-commit ; les scripts multi-instructions, requêtes non `SELECT` et le mode transaction manuelle restent limités à 10 000 lignes.
 - La lecture des **Abonnements** (`pg_catalog.pg_subscription`) dépend des privilèges PostgreSQL (réservée au superutilisateur par défaut).
