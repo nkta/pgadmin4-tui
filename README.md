@@ -87,6 +87,7 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `S` sur un serveur, une base, un schéma, un dossier ou un objet | Statistiques détaillées (« Statistique / Valeur » ou vue par objet triée par taille) |
 | `D` dans l'arbre (table, vue, vue matérialisée, fonction, séquence, index, contrainte, trigger, schéma, colonne, base, rôle) | Dépendances (« Dépend de » et « Dépendants ») de l'objet sélectionné |
 | `Ctrl+D` dans l'arbre (sur un schéma) | Ouvrir **Schema Diff** pour comparer le schéma sélectionné (source) avec un autre schéma cible (même base, autre base ou autre serveur) |
+| `r` dans l'arbre (sur un schéma ou une table) | Ouvrir le **Diagramme ERD** en lecture seule (tables du schéma, ou table et ses voisines directes par clé étrangère) |
 | `g` sur une table, vue, séquence, fonction, schéma ou base | Droits (ACL décodés : bénéficiaire, privilèges, `GRANT OPTION`, accordé par) |
 | `G` sur une table, vue, vue matérialisée, séquence, fonction, schéma ou base | Assistant `GRANT` / `REVOKE` (bénéficiaire filtrable ou `PUBLIC`, cases privilèges, `WITH GRANT OPTION`, `CASCADE`, aperçu SQL en direct) |
 | `c` sur une table ou une vue | Colonnes en détail |
@@ -510,6 +511,26 @@ Inspiré de l'outil **Schema Diff** de pgAdmin4, il permet de comparer la struct
 - **Inspection du diff (`Entrée` sur une ligne)** : ouvre dans l'éditeur SQL un diff unifié texte (`--- cible` / `+++ source`, blocs `@@ … @@`) pour les objets différents, ou le DDL complet pour les objets présents d'un seul côté ou identiques.
 - **Script de migration (`s` dans la grille)** : génère le script SQL de migration (`cible → source`) ordonné selon les dépendances PostgreSQL (suppressions de triggers/vues/contraintes/tables, séquences, fonctions, `CREATE TABLE` / `ALTER TABLE`, contraintes FK et index, vues, triggers) dans un **nouvel onglet de requête** ciblant la base cible. Le script n'est **jamais exécuté automatiquement** : relisez-le puis lancez-le manuellement avec `F5` (idéalement avec `Ctrl+K` pour exécuter en transaction).
 
+## Diagramme ERD
+
+Inspiré de l'outil **ERD** de pgAdmin4 (en lecture seule, version terminal), il permet de visualiser la structure relationnelle d'un schéma ou le voisinage d'une table directement dans le terminal :
+
+- **Ouverture (`r` sur un schéma ou une table dans l'arbre)** :
+  - Sur un **schéma** : charge en tâche de fond toutes les tables du schéma, leurs colonnes (types abrégés, marqueurs `PK`, `FK`, `PK,FK`, `NN` pour `NOT NULL`) et les clés étrangères qui les relient (y compris les clés multi-colonnes et les auto-références).
+  - Sur une **table** : affiche la table sélectionnée ainsi que ses **voisines directes par clé étrangère** (tables référencées et tables qui la référencent, même dans un autre schéma).
+- **Mise en page automatique et rendu Unicode** :
+  - Placement automatique en couches (algorithme de type Sugiyama : tables référencées à gauche, tables référençantes à droite, minimisation des croisements par barycentre, gestion des cycles et des tables isolées) **sans chevauchement de boîtes**.
+  - Routage orthogonal des liens (`┌─┐│└┘├┤┬┴┼` et flèches `▸`/`◂`/`▴`/`▾`) avec indication simple de cardinalité côté parent (`1` ou `0..1`) et côté enfant (`N` ou `1`).
+  - Les métadonnées proviennent des templates SQL `templates/erd/` (`default` et `10_plus`).
+- **Navigation et actions dans le panneau** :
+  - `↑` / `↓` / `←` / `→` ou `hjkl`, `PageUp` / `PageDown`, `Home` / `End` : faire défiler le canevas lorsqu'il dépasse la taille du terminal.
+  - `-` / `+` (ou `=`) : basculer entre le **mode compact** (titres des tables seuls) et le **mode détaillé** (colonnes complètes).
+  - `Tab` / `Maj+Tab` : parcourir les tables (boîte surlignée en double bordure `╔═╗` et liens associés mis en évidence) avec recadrage automatique du viewport.
+  - `Entrée` : fermer le diagramme et sélectionner la table surlignée dans l'arbre du navigateur.
+  - `m` : exporter le diagramme au format **Mermaid `erDiagram`** dans un nouvel onglet de l'éditeur.
+  - `t` : exporter le diagramme au format **DOT Graphviz** (`digraph erd`) dans un nouvel onglet de l'éditeur.
+  - `Échap` : fermer le diagramme.
+
 ## Structure
 
 | Fichier | Rôle |
@@ -523,6 +544,7 @@ Inspiré de l'outil **Schema Diff** de pgAdmin4, il permet de comparer la struct
 | `src/charts.rs` | Graphiques temporels du tableau de bord (historique glissant, taux/s, filtrage serveur/base, touche `g`) |
 | `src/sessions.rs` | Actions sur les sessions du tableau de bord (`K`, `X`, `Entrée`, conservation de sélection par PID) |
 | `src/edit.rs` | Curseur de cellule, édition et suppression dans la grille |
+| `src/erd.rs` | Diagramme ERD en lecture seule (`r` : mise en page Sugiyama sans chevauchement, routage orthogonal Unicode, exports Mermaid `m` et DOT `t`) |
 | `src/gridview.rs` | Tri et filtre côté client de la grille de résultats (`o`, `f`, `F`) |
 | `src/help.rs` | Aide intégrée plein écran (`F1`), table unique des raccourcis et filtrage (`/`) |
 | `src/viewer.rs` | Visionneuse de cellule en grand (`v`), indentation JSON, détection XML, copie OSC 52 |
@@ -557,6 +579,7 @@ Inspiré de l'outil **Schema Diff** de pgAdmin4, il permet de comparer la struct
 | `templates/complete/` | Requête catalogue pour l'autocomplétion SQL (`objects.sql`) |
 | `templates/ddl/` | Requêtes catalogue versionnées pour le DDL des tables |
 | `templates/depends/` | Requêtes versionnées (`default`, `11_plus`) pour `pg_depend`, `pg_shdepend` et `pg_rewrite` (adaptées de pgAdmin4) |
+| `templates/erd/` | Requêtes versionnées (`default`, `10_plus`) pour les tables, colonnes (PK/FK/NOT NULL) et clés étrangères du diagramme ERD |
 | `templates/forms/` | Templates SQL versionnés pour les formulaires (`create.sql`, `update.sql`, `delete.sql`, `signature.sql`) |
 | `templates/maintenance/` | Templates SQL versionnés (`default`, `11_plus`) pour l'outil Maintenance (`command.sql`, adapté de pgAdmin4) |
 | `templates/properties/` | Une requête de propriétés par type d'objet |

@@ -35,6 +35,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.explain.open {
         crate::explain::draw(f, &mut app.explain, main);
     }
+    if app.erd.open {
+        crate::erd::draw(f, &mut app.erd, main);
+    }
     if app.history.open {
         crate::history::draw(f, &mut app.history, main);
     }

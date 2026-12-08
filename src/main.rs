@@ -9,6 +9,7 @@ mod db;
 mod ddl;
 mod depends;
 mod edit;
+mod erd;
 mod explain;
 mod export;
 mod files;

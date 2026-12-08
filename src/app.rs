@@ -25,6 +25,7 @@ use crate::dashboard::{self, Dashboard, Snapshot, Tab};
 use crate::db::{Canceller, Db, QueryResult};
 use crate::depends::{self, DependsTarget, DependsView, RowTarget};
 use crate::edit::{self, GridEdit, ModalAction};
+use crate::erd::{self, ErdAction, ErdDiagram, ErdPanel, ErdScope};
 use crate::explain::{self, ExplainPanel, ExplainPlan};
 use crate::export::GridExport;
 use crate::files::{self, FileAction, FilePanel, FileShortcut};
@@ -267,6 +268,7 @@ enum Outcome {
     },
     RowInserted { row: Option<Vec<Option<String>>> },
     Explain(ExplainPlan),
+    Erd(ErdDiagram),
     SearchResults {
         generation: u64,
         query: String,
@@ -356,6 +358,7 @@ pub struct App {
     pub dashboard: Dashboard,
     pub sessions: SessionPanel,
     pub explain: ExplainPanel,
+    pub erd: ErdPanel,
     pub history: History,
     pending_history: Option<history::Pending>,
     pub search: Search,
@@ -425,6 +428,7 @@ impl App {
             dashboard: Dashboard::new(),
             sessions: SessionPanel::default(),
             explain: ExplainPanel::default(),
+            erd: ErdPanel::default(),
             history: History::load(),
             pending_history: None,
             search: Search::new(),
@@ -530,6 +534,7 @@ impl App {
             && !self.tabs.active().grid_view.is_modal()
             && !self.files.is_open()
             && !self.help.open
+            && !self.erd.open
             && !self.viewer.is_open()
             && !self.transactions.is_open()
             && !self.macros.is_open()
@@ -699,6 +704,16 @@ impl App {
                 }
                 self.status = plan.status_line();
                 self.explain.open(plan);
+            }
+            Ok(Outcome::Erd(diagram)) => {
+                self.status = format!(
+                    "Diagramme ERD · {} ({} tables, {} FK) · +/- : colonnes · Tab/Entrée : table · m/t : export",
+                    diagram.scope_label(),
+                    diagram.tables.len(),
+                    diagram.foreign_keys.len()
+                );
+                self.erd.server_idx = done.key.0;
+                self.erd.show(diagram);
             }
             Ok(Outcome::SearchResults { generation, query, results, truncated }) => {
                 self.search.apply_results(generation, query, results, truncated);
@@ -1210,6 +1225,10 @@ impl App {
             self.explain.on_key(key);
             return;
         }
+        if self.erd.open {
+            self.on_erd_key(key);
+            return;
+        }
         if self.sessions.is_open() {
             self.on_session_key(key);
             return;
@@ -1363,6 +1382,12 @@ impl App {
             KeyCode::Delete => self.on_tree_delete(),
             KeyCode::Char('b') => self.open_backup(),
             KeyCode::Char('R') => self.open_restore(),
+            KeyCode::Char('r')
+                if !key.modifiers.contains(KeyModifiers::CONTROL)
+                    && !key.modifiers.contains(KeyModifiers::ALT) =>
+            {
+                self.open_erd();
+            }
             KeyCode::Char('I') => self.open_import(),
             KeyCode::Char('M') => self.open_maintenance(),
             _ => {}
@@ -3520,6 +3545,161 @@ impl App {
         } else {
             "Les deux schémas sont identiques : aucune migration nécessaire.".into()
         };
+    }
+
+    // ---------- Diagramme ERD ----------
+
+    /// Ouvre le diagramme ERD en tâche de fond pour le schéma ou la table sélectionné(e) (`r`).
+    fn open_erd(&mut self) {
+        let Some(node) = self.nodes.get(self.selected).cloned() else {
+            return;
+        };
+        let (srv, Some(db), scope, label) = (
+            node.server,
+            node.db.clone(),
+            match node.kind {
+                NodeKind::Schema => node.schema.clone().map(|schema| ErdScope::Schema { schema }),
+                NodeKind::Table => match (node.schema.clone(), node.table.clone(), node.oid) {
+                    (Some(schema), Some(table), Some(oid)) => {
+                        Some(ErdScope::Table { schema, table, oid })
+                    }
+                    _ => None,
+                },
+                _ => None,
+            },
+            match node.kind {
+                NodeKind::Schema => format!(
+                    "Diagramme ERD · schéma {}",
+                    node.schema.as_deref().unwrap_or("")
+                ),
+                NodeKind::Table => format!(
+                    "Diagramme ERD · {}.{}",
+                    node.schema.as_deref().unwrap_or(""),
+                    node.table.as_deref().unwrap_or("")
+                ),
+                _ => String::new(),
+            },
+        ) else {
+            self.status =
+                "Sélectionne un schéma ou une table dans l'arbre pour ouvrir le diagramme ERD (r)."
+                    .into();
+            return;
+        };
+        let Some(scope) = scope else {
+            self.status =
+                "Sélectionne un schéma ou une table dans l'arbre pour ouvrir le diagramme ERD (r)."
+                    .into();
+            return;
+        };
+        let server_name = self.server_name(srv).to_string();
+        let db_name = db.clone();
+        self.spawn(srv, &db, label, move |conn, tpl| async move {
+            let diagram = erd::fetch_erd(&conn, &tpl, server_name, db_name, scope).await?;
+            Ok(Outcome::Erd(diagram))
+        });
+    }
+
+    /// Gère les touches lorsque le panneau plein écran « Diagramme ERD » est ouvert.
+    fn on_erd_key(&mut self, key: KeyEvent) {
+        match self.erd.on_key(key) {
+            ErdAction::None => {}
+            ErdAction::Closed => {
+                self.status = "Diagramme ERD fermé.".into();
+            }
+            ErdAction::SelectTable {
+                db,
+                schema,
+                table,
+                oid,
+                ..
+            } => {
+                let server = self.erd.server_idx;
+                let db_opt = Some(db);
+                let schema_opt = Some(schema.clone());
+                let table_opt = Some(table.clone());
+                let steps = vec![
+                    search::PathStep {
+                        kind: NodeKind::Server,
+                        server,
+                        db: None,
+                        schema: None,
+                        table: None,
+                        label: None,
+                        oid: None,
+                    },
+                    search::PathStep {
+                        kind: NodeKind::Database,
+                        server,
+                        db: db_opt.clone(),
+                        schema: None,
+                        table: None,
+                        label: db_opt.clone(),
+                        oid: None,
+                    },
+                    search::PathStep {
+                        kind: NodeKind::Schema,
+                        server,
+                        db: db_opt.clone(),
+                        schema: schema_opt.clone(),
+                        table: None,
+                        label: schema_opt.clone(),
+                        oid: None,
+                    },
+                    search::PathStep {
+                        kind: NodeKind::Folder(Coll::Tables),
+                        server,
+                        db: db_opt.clone(),
+                        schema: schema_opt.clone(),
+                        table: None,
+                        label: None,
+                        oid: None,
+                    },
+                    search::PathStep {
+                        kind: NodeKind::Table,
+                        server,
+                        db: db_opt,
+                        schema: schema_opt,
+                        table: table_opt.clone(),
+                        label: table_opt,
+                        oid: Some(oid),
+                    },
+                ];
+                let status = format!("Table {schema}.{table} sélectionnée depuis le diagramme ERD.");
+                self.focus = Focus::Tree;
+                self.search.start_reveal_steps(steps, status);
+                self.advance_search_reveal();
+            }
+            ErdAction::ExportMermaid { title, content } => {
+                let conn_key = self
+                    .erd
+                    .diagram
+                    .as_ref()
+                    .map(|d| (self.erd.server_idx, d.db.clone()));
+                let id = self.tabs.open(conn_key);
+                if let Some(tab) = self.tabs.get_mut_by_id(id) {
+                    tab.custom_title = Some(title.clone());
+                    tab.set_editor_text(&content);
+                }
+                self.view = View::Query;
+                self.focus = Focus::Editor;
+                self.status = format!("{title} ouvert dans un nouvel onglet de l'éditeur.");
+            }
+            ErdAction::ExportDot { title, content } => {
+                let conn_key = self
+                    .erd
+                    .diagram
+                    .as_ref()
+                    .map(|d| (self.erd.server_idx, d.db.clone()));
+                let id = self.tabs.open(conn_key);
+                if let Some(tab) = self.tabs.get_mut_by_id(id) {
+                    tab.custom_title = Some(title.clone());
+                    tab.set_editor_text(&content);
+                }
+                self.view = View::Query;
+                self.focus = Focus::Editor;
+                self.status = format!("{title} ouvert dans un nouvel onglet de l'éditeur.");
+            }
+        }
     }
 }
 

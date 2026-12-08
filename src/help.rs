@@ -198,6 +198,11 @@ pub const SHORTCUTS: &[Shortcut] = &[
     },
     Shortcut {
         group: HelpGroup::Tree,
+        keys: "r",
+        description: "Diagramme ERD (lecture seule) du schéma ou de la table (+ voisines FK)",
+    },
+    Shortcut {
+        group: HelpGroup::Tree,
         keys: "g",
         description: "Droits (ACL décodés) sur table, vue, séquence, fonction, schéma ou base",
     },
@@ -546,6 +551,11 @@ pub const SHORTCUTS: &[Shortcut] = &[
         group: HelpGroup::Modals,
         keys: "Maintenance (M)",
         description: "Tab section · ↑/↓ option · ←/→/Espace modifier · PageUp/PageDown SQL · Ctrl+S/Entrée exécuter · Échap fermer/annuler",
+    },
+    Shortcut {
+        group: HelpGroup::Modals,
+        keys: "Diagramme ERD (r)",
+        description: "↑↓←→/hjkl/PageUp/PageDown/Home défiler · +/- colonnes (mode compact) · Tab/Maj+Tab table · Entrée arbre · m Mermaid · t DOT · Échap fermer",
     },
 ];
 
