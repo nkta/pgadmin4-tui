@@ -213,6 +213,11 @@ pub const SHORTCUTS: &[Shortcut] = &[
     },
     Shortcut {
         group: HelpGroup::Tree,
+        keys: "I",
+        description: "Importer un fichier CSV / TSV / texte dans la table (COPY FROM STDIN)",
+    },
+    Shortcut {
+        group: HelpGroup::Tree,
         keys: "F5",
         description: "Rafraîchir le nœud déplié et le catalogue d'autocomplétion",
     },
@@ -486,6 +491,11 @@ pub const SHORTCUTS: &[Shortcut] = &[
         group: HelpGroup::Modals,
         keys: "Sauvegarde / Restauration",
         description: "←/→/Espace format et options · Entrée/Ctrl+S lancer · ↑/↓ journaux · Échap annuler",
+    },
+    Shortcut {
+        group: HelpGroup::Modals,
+        keys: "Import CSV / TSV / texte (I)",
+        description: "Tab compléter chemin (// racine) · ↑/↓/Tab champs · ←/→/Espace options et colonnes · Ctrl+T cycles · Ctrl+S importer · Échap annuler",
     },
 ];
 

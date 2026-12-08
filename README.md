@@ -86,6 +86,7 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `c` sur une table ou une vue | Colonnes en détail |
 | `b` sur une base, un schéma ou une table | Sauvegarde (`pg_dump`) : chemin, format (`custom`, `plain`, `directory`, `tar`) et options |
 | `R` sur une base | Restauration (`pg_restore` ou `psql -f`) depuis un fichier/dossier, avec confirmation explicite |
+| `I` sur une table | Importer des données depuis un fichier CSV, TSV ou texte (`COPY … FROM STDIN` en streaming dans une transaction) |
 | `d` | Ouvrir / fermer le tableau de bord (niveau serveur ou filtré sur la base sélectionnée) |
 | `g` dans le tableau de bord | Masquer / afficher la bande de graphiques temporels |
 | `1` à `5` | Onglet du tableau de bord (activité, verrous, tx préparées, configuration, réplication) |
@@ -211,6 +212,25 @@ Depuis la zone **Résultats**, il est possible d'exporter tout le résultat cour
   - `.md` : tableau Markdown (GFM) avec échappement de `|` et des retours à la ligne (`<br>`), `NULL` = cellule vide.
 - **Protection contre l'écrasement** : si le fichier cible existe déjà, une confirmation explicite (`o` / `n`) est demandée avant toute écriture. La barre d'état confirme ensuite le nombre de lignes exportées et le chemin.
 - **Copie presse-papier (`y` / `Y`)** : `y` copie la cellule sous le curseur (`NULL` → chaîne vide) et `Y` copie toute la ligne courante au format TSV. La copie utilise la séquence **OSC 52** (fonctionne directement en SSH sans dépendance externe) et tente en complément `wl-copy` (Wayland) ou `xclip` (X11) s'ils sont disponibles.
+
+## Import de données (CSV / TSV / texte)
+
+Inspiré de l'outil « Import/Export data » de pgAdmin4 (côté import), appuyer sur `I` (majuscule) sur une **table** dans l'arbre ouvre une fenêtre modale dédiée à l'importation en streaming via `COPY … FROM STDIN` :
+
+- **Chemin du fichier** : pré-rempli avec le dossier courant ; accepte les chemins relatifs, absolus et `~`, la complétion par `Tab` (priorisant les dossiers puis `.csv` / `.tsv` / `.txt`), `Ctrl+U` pour vider, et le raccourci `//` (ou `/~/`) pour repartir de la racine à la manière d'Emacs.
+- **Options** :
+  - **Format** : `CSV` (`FORMAT csv`), `TSV` (`FORMAT text`, séparateur `\t`) ou `Texte` (`FORMAT text`, `NULL` `\N` par défaut) ; détection automatique selon l'extension tant que l'utilisateur n'a pas fixé le format.
+  - **En-tête** : oui / non (`HEADER true` / `false`).
+  - **Séparateur** : un caractère ASCII ou `\t` pour tabulation (`Ctrl+T` parcourt `,`, `;`, `\t`, `|`).
+  - **Guillemet** et **Échappement** (en mode CSV) : `"` par défaut (désactivés en mode TSV / texte).
+  - **Chaîne NULL** : vide par défaut en CSV/TSV, `\N` en format texte.
+  - **Encodage** : `UTF8` par défaut (`Ctrl+T` ou `Alt+←`/`Alt+→` parcourt `UTF8`, `LATIN1`, `LATIN9`, `WIN1252`, `WIN1250`, `ISO_8859_15`, `SQL_ASCII`).
+- **Colonnes cibles** : liste cochable dans l'ordre de la table (toutes les colonnes importables cochées par défaut ; `Espace` / `Entrée` pour cocher ou décocher, `a` ou `Ctrl+A` pour tout inverser). Les éventuelles colonnes générées sont décochées par défaut.
+- **Aperçus en direct** :
+  - **5 premières lignes** du fichier découpées selon les options courantes (sans charger le fichier entier : lecture limitée aux 64 premiers Ko), avec mise en évidence des `NULL`, des retours à la ligne dans un champ (`⏎`) et alerte si le nombre de colonnes diffère de la cible.
+  - **Commande `COPY`** générée en direct (identifiants protégés par `quote_ident`, littéraux SQL échappés), défilable avec `PageUp` / `PageDown`.
+- **Exécution transactionnelle en streaming (`Ctrl+S`)** : le fichier est lu et envoyé par blocs de 64 Ko via `tokio-postgres` (`copy_in`) à l'intérieur d'une transaction (`BEGIN` / `COMMIT`). En cas d'erreur PostgreSQL (contrainte, syntaxe, encodage…), un `ROLLBACK` garantit qu'aucune ligne n'est importée et le message complet — y compris la ligne `CONTEXT` (numéro de ligne et colonne) — reste affiché dans la modale pour ajuster les options.
+- **Progression et annulation** : la barre d'état affiche en temps réel les octets lus par rapport à la taille totale (`Import dans schema.table · … / … (N %)`). Appuyer sur `Échap` annule l'import et déclenche un `ROLLBACK`. En fin d'import réussi, la barre d'état confirme `N lignes importées dans schema.table`.
 
 ## Tri et filtre de la grille
 
@@ -428,6 +448,7 @@ Comme les actions « Register > Server », « Properties » et « Delete/Drop se
 | `src/help.rs` | Aide intégrée plein écran (`F1`), table unique des raccourcis et filtrage (`/`) |
 | `src/viewer.rs` | Visionneuse de cellule en grand (`v`), indentation JSON, détection XML, copie OSC 52 |
 | `src/export.rs` | Export des résultats (CSV, TSV, JSON, Markdown) et copie presse-papier (OSC 52) |
+| `src/import.rs` | Import de données CSV / TSV / texte en streaming (`I`, aperçu 5 lignes, `COPY … FROM STDIN` transactionnel) |
 | `src/files.rs` | Ouverture et enregistrement de fichiers SQL (`Ctrl+O`, `Ctrl+S`, `Alt+S`, complétion de chemin, suivi `*`) |
 | `src/insert.rs` | Formulaire et requête paramétrée d'insertion de lignes dans la grille |
 | `src/explain.rs` | Plan d'exécution PostgreSQL (`F7` / `F8`, parsing JSON, temps exclusifs, panneau arborescent) |

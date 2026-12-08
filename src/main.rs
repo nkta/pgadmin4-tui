@@ -17,6 +17,7 @@ mod gridview;
 mod help;
 mod highlight;
 mod history;
+mod import;
 mod insert;
 mod roles;
 mod search;

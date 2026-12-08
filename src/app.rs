@@ -31,6 +31,7 @@ use crate::forms::{self, CreateResolution, DropResolution, FormAction, FormInit,
 use crate::grant::{self, GrantAction, GrantInit, GrantPanel};
 use crate::help::{HelpGroup, HelpPanel};
 use crate::history::{self, Action as HistoryAction, History};
+use crate::import::{self, ImportAction, ImportColumn, ImportInit, ImportPanel, ImportResult};
 use crate::roles;
 use crate::search::{self, RevealAction, Search, SearchAction, SearchResult};
 use crate::servers::{self, ServerAction, ServerPanel};
@@ -270,6 +271,8 @@ enum Outcome {
     FormExecuted(RefreshPlan),
     GrantReady(Box<GrantInit>),
     GrantExecuted { res: QueryResult, status: String },
+    ImportReady(Box<ImportInit>),
+    ImportFinished(ImportResult),
     TxQuery(TxQueryOutcome),
     TxControl(TxControlOutcome),
     TxBatchFinished(BatchFinishOutcome),
@@ -347,6 +350,7 @@ pub struct App {
     pub forms: FormPanel,
     pub servers_panel: ServerPanel,
     pub grant: GrantPanel,
+    pub import: ImportPanel,
     pub complete: CompletionState,
     pub help: HelpPanel,
     pub viewer: CellViewer,
@@ -412,6 +416,7 @@ impl App {
             forms: FormPanel::new(templates),
             servers_panel: ServerPanel::new(),
             grant: GrantPanel::new(),
+            import: ImportPanel::default(),
             complete: CompletionState::new(),
             help: HelpPanel::default(),
             viewer: CellViewer::default(),
@@ -479,6 +484,11 @@ impl App {
         if let Some(msg) = self.backup.tick() {
             self.status = msg;
         }
+        if let Some(label) = self.import.progress_label()
+            && let Some(b) = &mut self.busy
+        {
+            b.label = label;
+        }
         self.servers_panel.tick();
         self.complete.tick();
         if !self.auth.is_open() {
@@ -493,6 +503,7 @@ impl App {
             && !self.forms.is_open()
             && !self.servers_panel.is_open()
             && !self.sessions.is_open()
+            && !self.import.is_open()
             && !self.tabs.active().grid_view.is_modal()
             && !self.files.is_open()
             && !self.help.open
@@ -547,6 +558,7 @@ impl App {
                 let msg = format!("{e:#}");
                 self.forms.on_error(&msg);
                 self.grant.on_error(&msg);
+                self.import.on_error(&msg);
                 let warn = pending.and_then(|p| self.history.record(p.finish_err(msg.clone(), done.elapsed_ms)).err());
                 let routed = done.tab_id.and_then(|id| self.tabs.route_error(id, msg.clone()));
                 let base = match routed {
@@ -725,6 +737,14 @@ impl App {
                     self.export.close();
                     self.status = format_routed_status(&routed, status);
                 }
+            }
+            Ok(Outcome::ImportReady(init)) => {
+                let target = format!("{}.{}", init.schema, init.table);
+                self.import.open(*init);
+                self.status = format!("Import de données dans {target} · Tab : compléter · Ctrl+S : lancer");
+            }
+            Ok(Outcome::ImportFinished(res)) => {
+                self.status = self.import.on_finished(&res);
             }
             Ok(Outcome::TxQuery(tx_out)) => {
                 let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
@@ -989,6 +1009,7 @@ impl App {
     fn cancel(&mut self) {
         self.search.cancel_reveal();
         self.forms.clear_submitting();
+        self.import.request_cancel();
         let Some(busy) = &self.busy else { return };
         match busy.cancel.clone() {
             Some(canceller) => {
@@ -1034,6 +1055,10 @@ impl App {
         }
         if self.grant.is_open() {
             self.on_grant_key(key);
+            return;
+        }
+        if self.import.is_open() {
+            self.on_import_key(key);
             return;
         }
         if self.backup.is_open() {
@@ -1227,6 +1252,7 @@ impl App {
             KeyCode::Delete => self.on_tree_delete(),
             KeyCode::Char('b') => self.open_backup(),
             KeyCode::Char('R') => self.open_restore(),
+            KeyCode::Char('I') => self.open_import(),
             _ => {}
         }
         Ok(())
@@ -1749,6 +1775,71 @@ impl App {
                         res,
                         status: format!("{done_summary} · {grants_status}"),
                     })
+                });
+            }
+        }
+    }
+
+    /// Ouvre la modale d'import CSV / TSV / texte (`I`) sur la table sélectionnée de l'arbre.
+    fn open_import(&mut self) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        let Some(n) = self.nodes.get(self.selected) else {
+            return;
+        };
+        if n.kind != NodeKind::Table {
+            self.status = "Sélectionne une table dans l'arbre pour importer des données (I).".into();
+            return;
+        }
+        let (Some(db), Some(schema)) = (n.db.clone(), n.schema.clone()) else {
+            return;
+        };
+        let srv = n.server;
+        let table = n.label.clone();
+        let label = format!("Chargement des colonnes de {schema}.{table}");
+        let db_for_job = db.clone();
+        self.spawn(srv, &db, label, move |conn, _tpl| async move {
+            let cols = crate::insert::fetch_table_columns(&conn, &schema, &table)
+                .await?
+                .into_iter()
+                .map(ImportColumn::from_column_info)
+                .collect();
+            let base_dir = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+            Ok(Outcome::ImportReady(Box::new(ImportInit {
+                server: srv,
+                db: db_for_job,
+                schema,
+                table,
+                columns: cols,
+                base_dir,
+            })))
+        });
+    }
+
+    fn on_import_key(&mut self, key: KeyEvent) {
+        if key.code == KeyCode::Esc && self.import.is_submitting() {
+            self.import.request_cancel();
+            self.cancel();
+            return;
+        }
+        match self.import.on_key(key) {
+            ImportAction::None => {}
+            ImportAction::Closed(msg) => self.status = msg,
+            ImportAction::Execute { spec, progress } => {
+                let target = format!("{}.{}", spec.schema, spec.table);
+                let label = progress.label();
+                self.spawn(spec.server, &spec.db, label, move |conn, _tpl| async move {
+                    let res = import::execute_copy_import(
+                        &conn,
+                        &spec.copy_sql,
+                        &spec.path,
+                        &target,
+                        &progress,
+                    )
+                    .await?;
+                    Ok(Outcome::ImportFinished(res))
                 });
             }
         }

@@ -92,6 +92,11 @@ impl Db {
         Canceller { token: self.client.cancel_token(), tls: self.tls.clone() }
     }
 
+    /// Accès interne au client `tokio-postgres` (utilisé notamment pour `COPY ... FROM STDIN`).
+    pub(crate) fn client(&self) -> &Client {
+        &self.client
+    }
+
     /// Exécute du SQL brut (protocole simple : toutes les valeurs en texte).
     /// Renvoie le résultat de la dernière instruction.
     pub async fn run(&self, sql: &str) -> Result<QueryResult> {
