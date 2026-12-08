@@ -27,8 +27,11 @@ pub fn draw(f: &mut Frame, app: &mut App) {
 
     draw_tree(f, app, left);
     crate::tabs::draw_tab_bar(f, &app.tabs, tabbar);
-    draw_editor(f, app, top);
+    let editor_cursor = draw_editor(f, app, top);
     draw_results(f, app, bottom);
+    if app.focus == Focus::Editor && app.complete.is_open() {
+        crate::complete::draw_popup(f, &mut app.complete, editor_cursor, main);
+    }
     if app.explain.open {
         crate::explain::draw(f, &mut app.explain, main);
     }
@@ -126,7 +129,7 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
     f.render_stateful_widget(list, area, &mut state);
 }
 
-fn draw_editor(f: &mut Frame, app: &mut App, area: Rect) {
+fn draw_editor(f: &mut Frame, app: &mut App, area: Rect) -> Option<(u16, u16)> {
     let title = match (app.current(), app.current_conn_info()) {
         (Some((srv, db)), Some((v, ssl))) => {
             let tls = if ssl { "TLS" } else { "non chiffré" };
@@ -139,11 +142,7 @@ fn draw_editor(f: &mut Frame, app: &mut App, area: Rect) {
     };
     let focused = app.focus == Focus::Editor;
     let editor = &mut app.tabs.active_mut().editor;
-    editor.set_block(block(title, focused));
-    editor.set_cursor_line_style(Style::default());
-    let cursor = if focused { Style::default().reversed() } else { Style::default() };
-    editor.set_cursor_style(cursor);
-    f.render_widget(&*editor, area);
+    crate::highlight::draw_editor(f, editor, block(title, focused), area, focused)
 }
 
 fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
