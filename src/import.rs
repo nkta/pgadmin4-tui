@@ -2820,7 +2820,7 @@ mod tests {
 
     /// Test d'intégration sur PostgreSQL 17 (`localhost:55432`, base `demo`).
     ///
-    /// Crée le schéma `import_test` et la table `import_test.cible`, teste :
+    /// Crée un schéma `import_test_<pid>` (propre au processus) et sa table `cible`, teste :
     /// 1. Import CSV complet (guillemets, virgules, retours à la ligne dans un champ, NULL, accents).
     /// 2. Import avec erreur de syntaxe à la ligne 4 → ROLLBACK total (aucune ligne ajoutée)
     ///    et message PostgreSQL contenant `CONTEXT` + numéro de ligne.
@@ -2857,20 +2857,23 @@ mod tests {
             .await
             .expect("connexion à localhost:55432/demo impossible");
 
-        // Prépare le schéma isolé `import_test` et la table `import_test.cible`.
+        // Schéma propre à ce processus : deux exécutions en parallèle (worktrees)
+        // ne se marchent pas dessus.
+        let sch = format!("import_test_{}", std::process::id());
+        let tbl = format!("{sch}.cible");
         db.client()
-            .batch_execute(
-                "CREATE SCHEMA IF NOT EXISTS import_test;
-                 DROP TABLE IF EXISTS import_test.cible;
-                 CREATE TABLE import_test.cible (
+            .batch_execute(&format!(
+                "CREATE SCHEMA IF NOT EXISTS {sch};
+                 DROP TABLE IF EXISTS {tbl};
+                 CREATE TABLE {tbl} (
                      id integer PRIMARY KEY,
                      nom text NOT NULL,
                      note text,
                      montant numeric(10, 2)
-                 );",
-            )
+                 );"
+            ))
             .await
-            .expect("création import_test.cible");
+            .expect("création de la table d'import");
 
         let tmp_dir = std::env::temp_dir().join(format!(
             "pgadmin4_tui_import_it_{}",
@@ -2893,23 +2896,23 @@ mod tests {
 
         let opts = ImportOptions::default();
         let copy_sql =
-            build_copy_sql("import_test", "cible", &["id", "nom", "note", "montant"], &opts)
+            build_copy_sql(&sch, "cible", &["id", "nom", "note", "montant"], &opts)
                 .unwrap();
-        let progress = ImportProgress::new("import_test.cible".into(), csv_content.len() as u64);
-        let res = execute_copy_import(&db, &copy_sql, &csv_ok, "import_test.cible", &progress)
+        let progress = ImportProgress::new(tbl.clone(), csv_content.len() as u64);
+        let res = execute_copy_import(&db, &copy_sql, &csv_ok, &tbl, &progress)
             .await
             .expect("import CSV valide");
 
         assert!(!res.cancelled);
         assert_eq!(res.rows, 4);
         assert_eq!(res.bytes_read, csv_content.len() as u64);
-        assert_eq!(res.status_message(), "4 lignes importées dans import_test.cible");
+        assert_eq!(res.status_message(), format!("4 lignes importées dans {tbl}"));
 
         // Vérifie les valeurs exactes en base.
         let rows = db
             .client()
             .query(
-                "SELECT id, nom, note, montant::text FROM import_test.cible ORDER BY id",
+                &format!("SELECT id, nom, note, montant::text FROM {tbl} ORDER BY id"),
                 &[],
             )
             .await
@@ -2939,12 +2942,12 @@ mod tests {
         fs::write(&csv_err, csv_err_content).unwrap();
 
         let progress_err =
-            ImportProgress::new("import_test.cible".into(), csv_err_content.len() as u64);
+            ImportProgress::new(tbl.clone(), csv_err_content.len() as u64);
         let err = execute_copy_import(
             &db,
             &copy_sql,
             &csv_err,
-            "import_test.cible",
+            &tbl,
             &progress_err,
         )
         .await
@@ -2958,7 +2961,7 @@ mod tests {
         // Aucune ligne supplémentaire ne doit avoir été validée.
         let count_after_err: i64 = db
             .client()
-            .query_one("SELECT count(*) FROM import_test.cible", &[])
+            .query_one(&format!("SELECT count(*) FROM {tbl}"), &[])
             .await
             .unwrap()
             .get(0);
@@ -2971,18 +2974,18 @@ mod tests {
         let mut tsv_opts = ImportOptions::default();
         tsv_opts.apply_format(ImportFormat::Tsv);
         let tsv_sql =
-            build_copy_sql("import_test", "cible", &["id", "nom", "note"], &tsv_opts).unwrap();
+            build_copy_sql(&sch, "cible", &["id", "nom", "note"], &tsv_opts).unwrap();
         let progress_tsv =
-            ImportProgress::new("import_test.cible".into(), tsv_content.len() as u64);
+            ImportProgress::new(tbl.clone(), tsv_content.len() as u64);
         let res_tsv =
-            execute_copy_import(&db, &tsv_sql, &tsv_file, "import_test.cible", &progress_tsv)
+            execute_copy_import(&db, &tsv_sql, &tsv_file, &tbl, &progress_tsv)
                 .await
                 .expect("import TSV valide");
         assert_eq!(res_tsv.rows, 2);
 
         let helene_note: Option<String> = db
             .client()
-            .query_one("SELECT note FROM import_test.cible WHERE id = 20", &[])
+            .query_one(&format!("SELECT note FROM {tbl} WHERE id = 20"), &[])
             .await
             .unwrap()
             .get(0);
@@ -2990,13 +2993,13 @@ mod tests {
 
         // 4. Annulation avant la fin → ROLLBACK complet et connexion encore utilisable.
         let cancel_progress =
-            ImportProgress::new("import_test.cible".into(), csv_content.len() as u64);
+            ImportProgress::new(tbl.clone(), csv_content.len() as u64);
         cancel_progress.request_cancel();
         let res_cancel = execute_copy_import(
             &db,
             &copy_sql,
             &csv_ok,
-            "import_test.cible",
+            &tbl,
             &cancel_progress,
         )
         .await
@@ -3006,7 +3009,7 @@ mod tests {
 
         let count_final: i64 = db
             .client()
-            .query_one("SELECT count(*) FROM import_test.cible", &[])
+            .query_one(&format!("SELECT count(*) FROM {tbl}"), &[])
             .await
             .unwrap()
             .get(0);
@@ -3028,12 +3031,12 @@ mod tests {
         fs::write(&big_csv, &big_content).unwrap();
 
         let big_progress =
-            ImportProgress::new("import_test.cible".into(), big_content.len() as u64);
+            ImportProgress::new(tbl.clone(), big_content.len() as u64);
         let res_big = execute_copy_import(
             &db,
             &copy_sql,
             &big_csv,
-            "import_test.cible",
+            &tbl,
             &big_progress,
         )
         .await
@@ -3042,12 +3045,12 @@ mod tests {
         assert_eq!(res_big.bytes_read, big_content.len() as u64);
         assert_eq!(
             res_big.status_message(),
-            "2000 lignes importées dans import_test.cible"
+            format!("2000 lignes importées dans {tbl}")
         );
 
         let count_after_big: i64 = db
             .client()
-            .query_one("SELECT count(*) FROM import_test.cible", &[])
+            .query_one(&format!("SELECT count(*) FROM {tbl}"), &[])
             .await
             .unwrap()
             .get(0);
@@ -3056,7 +3059,7 @@ mod tests {
         // Nettoyage.
         let _ = db
             .client()
-            .batch_execute("DROP SCHEMA IF EXISTS import_test CASCADE")
+            .batch_execute(&format!("DROP SCHEMA IF EXISTS {sch} CASCADE"))
             .await;
         let _ = fs::remove_dir_all(&tmp_dir);
     }
