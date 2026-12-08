@@ -20,6 +20,7 @@ mod highlight;
 mod history;
 mod import;
 mod insert;
+mod maintenance;
 mod roles;
 mod search;
 mod server_meta;
