@@ -1821,6 +1821,9 @@ impl App {
         };
         let srv = n.server;
         let table = n.label.clone();
+        if !self.guard_write(srv, crate::server_meta::WriteAction::Import) {
+            return;
+        }
         let label = format!("Chargement des colonnes de {schema}.{table}");
         let db_for_job = db.clone();
         self.spawn(srv, &db, label, move |conn, _tpl| async move {

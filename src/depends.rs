@@ -1544,6 +1544,8 @@ mod tests {
             sslcert: None,
             sslkey: None,
             pg_bin_dir: None,
+            color: None,
+            read_only: false,
         };
         let mut app = App::new(Config { servers: vec![srv] }).unwrap();
         // Pré-construit un arbre déjà déplié : Serveur > Base demo > Schéma ventes > Vues > v_commandes
@@ -1691,6 +1693,8 @@ mod tests {
             sslcert: None,
             sslkey: None,
             pg_bin_dir: None,
+            color: None,
+            read_only: false,
         }
     }
 
