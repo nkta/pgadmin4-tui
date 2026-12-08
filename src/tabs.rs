@@ -22,6 +22,7 @@ use crate::edit::GridEdit;
 use crate::gridview::GridView;
 use crate::files::TabFile;
 use crate::insert::ColumnInfo;
+use crate::transaction::{OpenTxTab, TxState, TxStatus};
 
 /// Identifiant unique et stable d'un onglet (ne change jamais à la fermeture d'autres onglets).
 pub type TabId = u64;
@@ -61,6 +62,8 @@ pub struct QueryTab {
     pub has_error: bool,
     /// Dernier message d'erreur reçu sur cet onglet.
     pub last_error: Option<String>,
+    /// Mode et état de la transaction manuelle propres à cet onglet.
+    pub tx: TxState,
 }
 
 impl QueryTab {
@@ -80,6 +83,7 @@ impl QueryTab {
             running: false,
             has_error: false,
             last_error: None,
+            tx: TxState::default(),
         }
     }
 
@@ -428,6 +432,24 @@ impl TabManager {
         self.tabs.iter().filter(|t| t.is_modified()).map(QueryTab::title).collect()
     }
 
+    /// Onglets possédant actuellement une transaction ouverte (saine ou en erreur).
+    pub fn open_tx_tabs(&self) -> Vec<OpenTxTab> {
+        self.tabs
+            .iter()
+            .filter(|t| t.tx.has_open_tx())
+            .map(|t| OpenTxTab { tab_id: t.id, title: t.title(), status: t.tx.status })
+            .collect()
+    }
+
+    /// Remet à `Idle` l'état transactionnel des onglets donnés (après invalidation de connexion).
+    pub fn reset_tx_for_tabs(&mut self, ids: &[TabId]) {
+        for &id in ids {
+            if let Some(tab) = self.get_mut_by_id(id) {
+                tab.tx.status = TxStatus::Idle;
+            }
+        }
+    }
+
     /// Demande la fermeture de l'onglet actif (`Ctrl+W`).
     pub fn request_close_active(&mut self) -> CloseOutcome {
         if self.tabs.len() <= 1 {
@@ -636,8 +658,10 @@ fn format_tab_parts(index: usize, tab: &QueryTab) -> (String, Option<&'static st
     }
     let indicator = if tab.running {
         Some("⟳")
-    } else if tab.has_error {
+    } else if tab.has_error || tab.tx.is_aborted() {
         Some("✗")
+    } else if tab.tx.status == TxStatus::Open {
+        Some("TX")
     } else {
         None
     };
@@ -731,10 +755,15 @@ pub fn draw_tab_bar(f: &mut Frame, manager: &TabManager, area: Rect) {
                 .add_modifier(Modifier::BOLD);
             let ind = if tab.running {
                 base
-            } else if tab.has_error {
+            } else if tab.has_error || tab.tx.is_aborted() {
                 Style::default()
                     .fg(Color::Red)
                     .bg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD)
+            } else if tab.tx.status == TxStatus::Open {
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(Color::Yellow)
                     .add_modifier(Modifier::BOLD)
             } else {
                 base
@@ -743,9 +772,16 @@ pub fn draw_tab_bar(f: &mut Frame, manager: &TabManager, area: Rect) {
         } else if tab.running {
             let s = Style::default().fg(Color::Yellow).bg(Color::DarkGray);
             (s, s.add_modifier(Modifier::BOLD))
-        } else if tab.has_error {
+        } else if tab.has_error || tab.tx.is_aborted() {
             let s = Style::default().fg(Color::LightRed).bg(Color::DarkGray);
             (s, s.add_modifier(Modifier::BOLD))
+        } else if tab.tx.status == TxStatus::Open {
+            let s = Style::default().fg(Color::White).bg(Color::DarkGray);
+            let ind = Style::default()
+                .fg(Color::Yellow)
+                .bg(Color::DarkGray)
+                .add_modifier(Modifier::BOLD);
+            (s, ind)
         } else {
             let s = Style::default().fg(Color::White).bg(Color::DarkGray);
             (s, s)

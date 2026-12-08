@@ -65,6 +65,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.files.is_open() {
         app.files.draw(f, main);
     }
+    if app.transactions.is_open() {
+        app.transactions.draw(f, main);
+    }
 
     let text = match &app.busy {
         Some(b) => {
@@ -155,8 +158,14 @@ fn draw_editor(f: &mut Frame, app: &mut App, area: Rect) -> Option<(u16, u16)> {
         _ => format!(" Requête{file_part} "),
     };
     let focused = app.focus == Focus::Editor;
+    let tx = app.tabs.active().tx;
+    let title_line = crate::transaction::editor_title_line(title, &tx);
+    let editor_block = Block::bordered()
+        .border_type(if focused { BorderType::Thick } else { BorderType::Plain })
+        .border_style(Style::default().fg(crate::transaction::editor_border_color(&tx, focused)))
+        .title(title_line);
     let editor = &mut app.tabs.active_mut().editor;
-    crate::highlight::draw_editor(f, editor, block(title, focused), area, focused)
+    crate::highlight::draw_editor(f, editor, editor_block, area, focused)
 }
 
 fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {

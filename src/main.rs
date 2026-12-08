@@ -24,6 +24,7 @@ mod tabs;
 mod stats;
 mod templates;
 mod tls;
+mod transaction;
 mod ui;
 
 use std::time::Duration;
