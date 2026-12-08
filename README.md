@@ -90,13 +90,16 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `F7` | Plan d'exécution estimé (`EXPLAIN (FORMAT JSON)`) |
 | `F8` / `Maj+F7` | Plan d'exécution réel (`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`) |
 | `F3` | Ouvrir / fermer l'historique des requêtes (`/` filtrer, `Entrée` recharger dans l'onglet courant, `Échap` fermer) |
+| `Ctrl+O` | Ouvrir un fichier `.sql` dans l'onglet courant (complétion du chemin par `Tab`, confirmation `o` / `n` si modifications non enregistrées) |
+| `Ctrl+S` dans l'éditeur | Enregistrer le fichier courant (invite de chemin si aucun fichier n'est associé ; confirmation `o` / `n` avant écrasement) |
+| `Alt+S` dans l'éditeur | Enregistrer sous un nouveau chemin (confirmation `o` / `n` avant écrasement) |
 | `Ctrl+T` | Ouvrir un nouvel onglet de requête (sur la base du nœud sélectionné) |
-| `Ctrl+W` | Fermer l'onglet courant (confirmation `o` / `n` si l'éditeur n'est pas vide ; jamais le dernier) |
+| `Ctrl+W` | Fermer l'onglet courant (confirmation `o` / `n` si modifications non enregistrées ou requête en cours ; jamais le dernier) |
 | `Ctrl+PageDown` / `Ctrl+PageUp` (ou `Alt+→` / `Alt+←`) | Onglet de requête suivant / précédent |
 | `Alt+1` à `Alt+9` | Aller directement à l'onglet de requête n° 1 à 9 |
 | Modale mot de passe | `Entrée` valider · `Tab`/`Espace` ou `Ctrl+S` enregistrer dans `~/.pgpass` (0600) · `Ctrl+U` vider · `Échap` annuler |
 | `Échap` | Annuler la requête en cours, sinon quitter l'éditeur |
-| `q` / `Ctrl+C` | Quitter |
+| `q` / `Ctrl+C` | Quitter (confirmation `o` / `n` si au moins un onglet contient des modifications non enregistrées) |
 
 ## Coloration syntaxique et autocomplétion SQL
 
@@ -127,6 +130,17 @@ Comme les onglets « Query Tool » de pgAdmin4, `pgadmin4-tui` permet de travail
   - `Alt+1` à `Alt+9` : accède directement à l'onglet correspondant.
 - **Routage asynchrone** : une requête lancée dans un onglet dépose toujours son résultat (ou son erreur) dans son onglet d'origine, même si l'on change d'onglet pendant l'exécution.
 - **Historique (`F3` → `Entrée`)** : recharge la requête choisie dans l'onglet courant sans modifier les autres onglets.
+
+## Fichiers SQL dans l'éditeur
+
+Comme les actions « Open file » et « Save file » du Query Tool de pgAdmin4, l'éditeur permet d'ouvrir et d'enregistrer directement des scripts `.sql` sur disque :
+
+- **Ouvrir (`Ctrl+O`)** : ouvre une invite de chemin (pré-remplie avec le répertoire courant, expansion de `~` prise en charge) pour charger un fichier SQL dans l'onglet courant. Si l'onglet contient déjà des modifications non enregistrées, une confirmation (`o` / `n`) est demandée avant d'ouvrir l'invite. Les fins de ligne `CRLF` et un éventuel BOM UTF-8 sont normalisés au chargement.
+- **Complétion du chemin (`Tab` / `Maj+Tab`)** : complète automatiquement le préfixe commun le plus long ou la correspondance unique (avec `/` final pour les dossiers). Si plusieurs choix correspondent, ils s'affichent sous le champ de saisie (dossiers d'abord, puis fichiers `.sql`, puis autres fichiers) et `Tab` / `Maj+Tab` (ou `↑` / `↓`) permettent de les parcourir.
+- **Enregistrer (`Ctrl+S` dans l'éditeur)** : enregistre directement le contenu de l'onglet dans le fichier qui lui est associé. Si l'onglet n'est encore lié à aucun fichier, ouvre l'invite de chemin. `Ctrl+S` n'est intercepté que lorsque le focus est dans l'éditeur et qu'aucune modale n'est ouverte (les modales formulaires, insertion, `GRANT`, mot de passe et sauvegarde conservent leur propre `Ctrl+S`).
+- **Enregistrer sous (`Alt+S` dans l'éditeur)** : ouvre toujours l'invite de chemin (pré-remplie avec le chemin actuel de l'onglet ou le répertoire courant). `Alt+S` est utilisé à la place de `Ctrl+Maj+S`, mal transmis par de nombreux terminaux.
+- **Protection contre l'écrasement** : lors d'un enregistrement via l'invite de chemin, si le fichier cible existe déjà, une confirmation explicite (`o` / `n`) est demandée avant toute écriture.
+- **Suivi des modifications (`*`)** : dès qu'un onglet est associé à un fichier, la barre d'onglets (et le titre de l'éditeur) affichent le nom du fichier suivi de `*` tant que le tampon diffère du dernier contenu chargé ou enregistré. Fermer un onglet modifié (`Ctrl+W`) ou quitter l'application (`q` / `Ctrl+C`) alors qu'au moins un onglet est modifié demande une confirmation (`o` / `n`). Un second `Ctrl+C` sur la boîte de confirmation force la sortie.
 
 ## Édition des données
 
@@ -329,6 +343,7 @@ Les requêtes SQL dédiées se trouvent dans `templates/dashboard/default/` (`ca
 | `src/sessions.rs` | Actions sur les sessions du tableau de bord (`K`, `X`, `Entrée`, conservation de sélection par PID) |
 | `src/edit.rs` | Curseur de cellule, édition et suppression dans la grille |
 | `src/export.rs` | Export des résultats (CSV, TSV, JSON, Markdown) et copie presse-papier (OSC 52) |
+| `src/files.rs` | Ouverture et enregistrement de fichiers SQL (`Ctrl+O`, `Ctrl+S`, `Alt+S`, complétion de chemin, suivi `*`) |
 | `src/insert.rs` | Formulaire et requête paramétrée d'insertion de lignes dans la grille |
 | `src/explain.rs` | Plan d'exécution PostgreSQL (`F7` / `F8`, parsing JSON, temps exclusifs, panneau arborescent) |
 | `src/history.rs` | Historique des requêtes (persistance JSONL et panneau `F3`) |

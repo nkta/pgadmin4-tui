@@ -19,6 +19,7 @@ use ratatui_textarea::TextArea;
 
 use crate::db::QueryResult;
 use crate::edit::GridEdit;
+use crate::files::TabFile;
 use crate::insert::ColumnInfo;
 
 /// Identifiant unique et stable d'un onglet (ne change jamais à la fermeture d'autres onglets).
@@ -41,6 +42,8 @@ pub struct QueryTab {
     pub target: Option<ConnKey>,
     /// Éditeur SQL propre à l'onglet.
     pub editor: TextArea<'static>,
+    /// Fichier SQL associé à cet onglet et suivi des modifications non enregistrées.
+    pub file: TabFile,
     /// Résultat affiché dans la grille de cet onglet.
     pub result: QueryResult,
     /// Sélection de ligne et défilement vertical de la grille.
@@ -65,6 +68,7 @@ impl QueryTab {
             custom_title: None,
             target,
             editor: new_editor(),
+            file: TabFile::default(),
             result: QueryResult::default(),
             result_state: TableState::default(),
             col_offset: 0,
@@ -75,15 +79,35 @@ impl QueryTab {
         }
     }
 
-    /// Titre affiché dans la barre d'onglets (« Requête N » ou nom de la base cible).
+    /// Titre affiché dans la barre d'onglets (nom du fichier, nom de la base ou « Requête N »).
     pub fn title(&self) -> String {
         if let Some(title) = &self.custom_title {
             title.clone()
+        } else if let Some(name) = self.file.file_name() {
+            name.to_string()
         } else if let Some((_, db)) = &self.target {
             db.clone()
         } else {
             format!("Requête {}", self.number)
         }
+    }
+
+    /// Vrai si l'éditeur contient des modifications non enregistrées.
+    pub fn is_modified(&self) -> bool {
+        self.file.is_modified(&self.editor_sql())
+    }
+
+    /// Charge un fichier SQL dans l'éditeur et le marque propre (sans modifications non enregistrées).
+    pub fn open_file(&mut self, path: std::path::PathBuf, content: &str) {
+        self.set_editor_text(content);
+        let normalized = self.editor_sql();
+        self.file.mark_saved(path, normalized);
+        self.clear_error();
+    }
+
+    /// Enregistre le chemin et le contenu sauvegardés pour marquer l'onglet propre.
+    pub fn mark_file_saved(&mut self, path: std::path::PathBuf, content: String) {
+        self.file.mark_saved(path, content);
     }
 
     /// Texte complet de l'éditeur SQL.
@@ -367,6 +391,11 @@ impl TabManager {
         true
     }
 
+    /// Titres des onglets contenant des modifications non enregistrées.
+    pub fn modified_tab_titles(&self) -> Vec<String> {
+        self.tabs.iter().filter(|t| t.is_modified()).map(QueryTab::title).collect()
+    }
+
     /// Demande la fermeture de l'onglet actif (`Ctrl+W`).
     pub fn request_close_active(&mut self) -> CloseOutcome {
         if self.tabs.len() <= 1 {
@@ -376,11 +405,11 @@ impl TabManager {
         let tab_id = tab.id;
         let title = tab.title();
         let running = tab.running;
-        if !tab.is_editor_empty() || running {
+        if tab.is_modified() || running {
             let prompt = if running {
                 format!("Requête en cours dans « {title} » : fermer l'onglet ? (o/n)")
             } else {
-                format!("L'onglet « {title} » n'est pas vide : fermer ? (o/n)")
+                format!("L'onglet « {title} » contient des modifications non enregistrées : fermer ? (o/n)")
             };
             self.confirm_close = Some(CloseConfirm { tab_id, title, running });
             return CloseOutcome::NeedsConfirm { prompt };
@@ -553,9 +582,14 @@ impl TabManager {
 
 // ---------- Affichage ----------
 
-/// Formate le libellé court d'un onglet (numéro + titre tronqué + indicateur).
+/// Formate le libellé court d'un onglet (numéro + titre tronqué + `*` si modifié + indicateur).
 fn format_tab_parts(index: usize, tab: &QueryTab) -> (String, Option<&'static str>) {
-    let title = truncate_chars(&tab.title(), MAX_TAB_TITLE_CHARS);
+    let modified = tab.is_modified();
+    let max_chars = if modified { MAX_TAB_TITLE_CHARS - 1 } else { MAX_TAB_TITLE_CHARS };
+    let mut title = truncate_chars(&tab.title(), max_chars);
+    if modified {
+        title.push('*');
+    }
     let indicator = if tab.running {
         Some("⟳")
     } else if tab.has_error {
@@ -717,7 +751,10 @@ pub fn draw_close_confirm(f: &mut Frame, manager: &TabManager, area: Rect) {
     let question = if confirm.running {
         format!("Une requête est en cours dans « {} ». Fermer quand même ?", confirm.title)
     } else {
-        format!("L'onglet « {} » contient du SQL. Fermer quand même ?", confirm.title)
+        format!(
+            "L'onglet « {} » contient des modifications non enregistrées. Fermer quand même ?",
+            confirm.title
+        )
     };
     let lines = vec![
         Line::from(question),

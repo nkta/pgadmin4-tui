@@ -59,6 +59,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.auth.is_open() {
         crate::auth::draw(f, &app.auth, main);
     }
+    if app.files.is_open() {
+        app.files.draw(f, main);
+    }
 
     let text = match &app.busy {
         Some(b) => {
@@ -130,15 +133,23 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
 }
 
 fn draw_editor(f: &mut Frame, app: &mut App, area: Rect) -> Option<(u16, u16)> {
+    let tab = app.tabs.active();
+    let file_part = crate::files::editor_file_label(&tab.file, tab.is_modified());
     let title = match (app.current(), app.current_conn_info()) {
         (Some((srv, db)), Some((v, ssl))) => {
             let tls = if ssl { "TLS" } else { "non chiffré" };
-            format!(" Requête · {}/{} · PG {}.{} · {tls} ", app.server_name(*srv), db, v / 10000, v % 10000)
+            format!(
+                " Requête{file_part} · {}/{} · PG {}.{} · {tls} ",
+                app.server_name(*srv),
+                db,
+                v / 10000,
+                v % 10000
+            )
         }
         (Some((srv, db)), None) => {
-            format!(" Requête · {}/{} ", app.server_name(*srv), db)
+            format!(" Requête{file_part} · {}/{} ", app.server_name(*srv), db)
         }
-        _ => " Requête ".into(),
+        _ => format!(" Requête{file_part} "),
     };
     let focused = app.focus == Focus::Editor;
     let editor = &mut app.tabs.active_mut().editor;

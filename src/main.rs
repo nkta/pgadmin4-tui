@@ -9,6 +9,7 @@ mod ddl;
 mod edit;
 mod explain;
 mod export;
+mod files;
 mod forms;
 mod grant;
 mod highlight;
