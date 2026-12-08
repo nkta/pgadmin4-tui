@@ -928,8 +928,10 @@ pub async fn execute_copy_import(
 
     loop {
         if progress.is_cancelled() {
+            // Abandonner le `CopyInSink` envoie `CopyFail` : le COPY s'arrête aussitôt côté
+            // serveur. Pas de demande d'annulation (`pg_cancel`) : asynchrone, elle peut arriver
+            // après le ROLLBACK et interrompre la requête suivante sur cette connexion.
             drop(sink);
-            let _ = db.canceller().cancel().await;
             let _ = client.batch_execute("ROLLBACK").await;
             return Ok(ImportResult {
                 target: target.to_string(),
@@ -973,8 +975,7 @@ pub async fn execute_copy_import(
         match outcome {
             SendOutcome::Cancelled => {
                 drop(sink);
-                let _ = db.canceller().cancel().await;
-                let _ = client.batch_execute("ROLLBACK").await;
+                    let _ = client.batch_execute("ROLLBACK").await;
                 return Ok(ImportResult {
                     target: target.to_string(),
                     rows: 0,
@@ -1006,7 +1007,6 @@ pub async fn execute_copy_import(
     let rows = match finish_outcome {
         FinishOutcome::Cancelled => {
             drop(sink);
-            let _ = db.canceller().cancel().await;
             let _ = client.batch_execute("ROLLBACK").await;
             return Ok(ImportResult {
                 target: target.to_string(),

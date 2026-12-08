@@ -103,6 +103,7 @@ ssh_key = "~/.ssh/id_ed25519"
 | Touche | Action |
 |---|---|
 | `F1` | Ouvrir / fermer l'aide intégrée plein écran (positionnée sur le contexte courant, `/` pour filtrer) |
+| `F12` | Changer de thème de couleurs (sombre → clair → contraste) |
 | `Tab` | Changer de zone (arbre → requête → résultats) |
 | `→` / `←` | Déplier / replier un nœud (arbre) · déplacer le curseur de cellule (résultats) |
 | `/` dans l'arbre | Rechercher des objets dans la base courante (`↑`/`↓` choisir, `Entrée` aller à l'objet, `Échap` fermer) |
@@ -139,6 +140,7 @@ ssh_key = "~/.ssh/id_ed25519"
 | `b` sur une base, un schéma ou une table | Sauvegarde (`pg_dump`) : chemin, format (`custom`, `plain`, `directory`, `tar`) et options |
 | `R` sur une base | Restauration (`pg_restore` ou `psql -f`) depuis un fichier/dossier, avec confirmation explicite |
 | `I` sur une table | Importer des données depuis un fichier CSV, TSV ou texte (`COPY … FROM STDIN` en streaming dans une transaction) |
+| `P` dans l'arbre | Console `psql` sur la base sélectionnée (interface suspendue, `\q` ou `Ctrl+D` pour revenir) |
 | `M` sur une base, un schéma, une table, une vue matérialisée ou un index | Outil « Maintenance » (`VACUUM`, `ANALYZE`, `REINDEX`, `CLUSTER`, `REFRESH MATERIALIZED VIEW`) avec options versionnées PG et aperçu SQL en direct |
 | `d` | Ouvrir / fermer le tableau de bord (niveau serveur ou filtré sur la base sélectionnée) |
 | `g` dans le tableau de bord | Masquer / afficher la bande de graphiques temporels |
@@ -577,6 +579,55 @@ Inspiré de l'outil **ERD** de pgAdmin4 (en lecture seule, version terminal), il
   - `t` : exporter le diagramme au format **DOT Graphviz** (`digraph erd`) dans un nouvel onglet de l'éditeur.
   - `Échap` : fermer le diagramme.
 
+## Thèmes de couleurs
+
+**Changer de thème :** `F12` passe de « sombre » à « clair » puis « contraste ».
+
+**Garder un thème :** créer `~/.config/pgadmin4-tui/theme.toml` :
+
+```toml
+theme = "clair"          # sombre (défaut) | clair | contraste
+
+[couleurs]               # facultatif : remplacements, appliqués après le thème
+cyan = "#00afaf"
+dark_gray = "gray"
+```
+
+- Clés de `[couleurs]` : les 16 couleurs ANSI (`black`, `red`, `dark_gray`, `light_cyan`…).
+- Valeurs : nom ANSI, `#rrggbb` ou indice `0`..`255`.
+- Fichier invalide : thème par défaut, erreur dans la barre d'état.
+
+## Raccourcis personnalisés
+
+**Fichier :** `~/.config/pgadmin4-tui/keys.toml`.
+
+Chaque ligne : **touche tapée** = **touche d'origine** qu'elle imite.
+
+```toml
+[raccourcis]
+"ctrl+e" = "f5"     # Ctrl+E exécute la requête
+"alt+h" = "f3"      # Alt+H ouvre l'historique
+"f6" = "ctrl+t"     # F6 ouvre un onglet
+```
+
+- Vaut partout (arbre, éditeur, modales). La touche d'origine reste active.
+- Modificateurs : `ctrl`, `alt`, `shift`. Touches : `f1`..`f24`, `enter`, `esc`, `tab`, `delete`, `pageup`…
+- Interdit : un simple caractère (`x`, `shift+x`), qui gênerait la saisie.
+- Liste visible dans l'aide `F1`, groupe « Raccourcis personnels ».
+
+## Console psql
+
+**Ouvrir :** `P` dans l'arbre, sur un serveur, une base ou un objet.
+
+1. L'interface est suspendue.
+2. `psql` s'ouvre sur la base du nœud (celle du serveur sinon).
+3. `\q` ou `Ctrl+D` : retour à l'interface.
+
+- Connexion par variables `PG*` : le mot de passe n'est jamais en argument.
+- Tunnel SSH : passe par le tunnel ouvert (se connecter au serveur d'abord).
+- Serveur en lecture seule : `default_transaction_read_only=on`.
+- `psql` est cherché dans `pg_bin_dir`, puis dans le `PATH`.
+
 ## Structure
 
 | Fichier | Rôle |
@@ -609,6 +660,9 @@ Inspiré de l'outil **ERD** de pgAdmin4 (en lecture seule, version terminal), il
 | `src/insert.rs` | Formulaire et requête paramétrée d'insertion de lignes dans la grille |
 | `src/explain.rs` | Plan d'exécution PostgreSQL (`F7` / `F8`, parsing JSON, temps exclusifs, panneau arborescent) |
 | `src/history.rs` | Historique des requêtes (persistance JSONL et panneau `F3`) |
+| `src/theme.rs` | Thèmes de couleurs (`theme.toml`, `F12`, table de correspondance appliquée au tampon avant affichage) |
+| `src/keymap.rs` | Raccourcis personnalisés (`keys.toml`, traduction touche tapée → touche d'origine) |
+| `src/psql.rs` | Console `psql` (`P`, interface suspendue, connexion par variables `PG*`) |
 | `src/macros.rs` | Macros SQL (`macros.toml`, substitution `$SELECTION$`, `Alt+M`+`1..9` / `Ctrl+Alt+1..9`, modale `Alt+0`) |
 | `src/roles.rs` | Rôles serveur (arbre, propriétés, DDL) et décodage des droits (ACL) |
 | `src/objects.rs` | Objets complémentaires de l'arbre (tablespaces, extensions, triggers d'événement, FDW, types, domaines, tables étrangères, partitions) : requêtes, méta-données de partitionnement et génération DDL |

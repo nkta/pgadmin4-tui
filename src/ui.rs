@@ -105,6 +105,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Paragraph::new(text).style(Style::default().bg(Color::DarkGray).fg(Color::White)),
         status,
     );
+    // Thème : remplace les couleurs du tampon juste avant l'affichage.
+    app.theme.apply(f.buffer_mut());
 }
 
 fn block(title: String, focused: bool) -> Block<'static> {

@@ -241,6 +241,12 @@ pub struct App {
     pub transactions: TxManager,
     pub macros: MacroManager,
     pub tree_meta: TreeMeta,
+    /// Thème de couleurs (`theme.toml`, F12 pour changer).
+    pub theme: crate::theme::Theme,
+    /// Raccourcis personnalisés (`keys.toml`).
+    pub keymap: crate::keymap::Keymap,
+    /// Commande à lancer l'interface suspendue (console psql), prise en charge par la boucle principale.
+    pub external: Option<crate::psql::ExternalCommand>,
     pub status: String,
     pub quit: bool,
 }
@@ -264,7 +270,7 @@ impl App {
             })
             .collect();
 
-        let status = if config.servers.is_empty() {
+        let mut status = if config.servers.is_empty() {
             format!(
                 "Aucun serveur. Appuie sur A pour en ajouter un (ou édite {}).",
                 crate::config::path().display()
@@ -272,6 +278,12 @@ impl App {
         } else {
             "→ : déplier · F1 : aide · Ctrl+T : onglet · Tab : zone · F5 : exécuter · F3 : historique · d : tableau de bord · q : quitter".into()
         };
+        let (theme, theme_err) = crate::theme::Theme::load(&crate::theme::default_path());
+        let (keymap, keymap_err) = crate::keymap::Keymap::load(&crate::keymap::default_path());
+        crate::help::set_custom_shortcuts(keymap.entries());
+        if let Some(err) = theme_err.or(keymap_err) {
+            status = err;
+        }
 
         let (tx, rx) = channel();
         let templates = Arc::new(Templates::new());
@@ -314,6 +326,9 @@ impl App {
             transactions: TxManager::new(),
             macros: MacroManager::load_or_default(),
             tree_meta: TreeMeta::default(),
+            theme,
+            keymap,
+            external: None,
             status,
             quit: false,
         })
@@ -411,7 +426,7 @@ impl App {
         if server.has_ssh() {
             let Some(local_port) = self.tunnels.local_port(idx) else {
                 return Err(
-                    "Tunnel SSH non ouvert : connecte-toi d'abord au serveur (Entrée) avant pg_dump/pg_restore."
+                    "Tunnel SSH non ouvert : connecte-toi d'abord au serveur (Entrée) avant pg_dump, pg_restore ou psql."
                         .into(),
                 );
             };

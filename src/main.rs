@@ -22,9 +22,11 @@ mod highlight;
 mod history;
 mod import;
 mod insert;
+mod keymap;
 mod macros;
 mod maintenance;
 mod objects;
+mod psql;
 mod roles;
 mod schema_diff;
 mod search;
@@ -32,9 +34,10 @@ mod server_meta;
 mod servers;
 mod sessions;
 mod ssh;
-mod tabs;
 mod stats;
+mod tabs;
 mod templates;
+mod theme;
 mod tls;
 mod transaction;
 mod ui;
@@ -65,6 +68,18 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut app::App) -> Result<()
             && key.kind == KeyEventKind::Press
         {
             app.on_key(key);
+        }
+        if let Some(cmd) = app.external.take() {
+            // Suspend l'interface le temps de la commande (console psql), puis la rétablit.
+            ratatui::restore();
+            app.status = psql::run(&cmd);
+            *terminal = ratatui::init();
+            // Efface l'écran sans `terminal.clear()`, qui interroge la position du curseur
+            // (échoue sur les terminaux qui ne répondent pas à cette requête).
+            ratatui::crossterm::execute!(
+                std::io::stdout(),
+                ratatui::crossterm::terminal::Clear(ratatui::crossterm::terminal::ClearType::All)
+            )?;
         }
     }
     Ok(())

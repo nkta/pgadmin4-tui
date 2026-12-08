@@ -293,6 +293,25 @@ impl App {
         self.status = self.backup.open_backup(server, ver, target, &self.rt);
     }
 
+    /// `P` : console psql sur la base du nœud sélectionné (base du serveur par défaut).
+    pub(super) fn open_psql(&mut self) {
+        let Some(node) = self.nodes.get(self.selected) else {
+            return;
+        };
+        let srv = node.server;
+        let db = node.db.clone().unwrap_or_else(|| self.servers[srv].dbname.clone());
+        let server = match self.server_with_session_password(srv) {
+            Ok(s) => s,
+            Err(msg) => {
+                self.status = msg;
+                return;
+            }
+        };
+        let name = self.servers[srv].name.clone();
+        self.external = Some(crate::psql::build_psql_command(&server, &db, &name));
+        self.status = format!("Console psql sur {name}/{db}…");
+    }
+
     pub(super) fn open_restore(&mut self) {
         if self.busy.is_some() {
             self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();

@@ -24,6 +24,8 @@ pub enum HelpGroup {
     Tabs,
     Files,
     Modals,
+    /// Raccourcis personnels lus dans `keys.toml` (groupe absent s'il n'y en a pas).
+    Custom,
 }
 
 impl HelpGroup {
@@ -37,6 +39,7 @@ impl HelpGroup {
         HelpGroup::Tabs,
         HelpGroup::Files,
         HelpGroup::Modals,
+        HelpGroup::Custom,
     ];
 
     /// Titre affiché pour l'en-tête du groupe.
@@ -50,6 +53,7 @@ impl HelpGroup {
             HelpGroup::Tabs => "Onglets",
             HelpGroup::Files => "Fichiers SQL",
             HelpGroup::Modals => "Modales et panneaux",
+            HelpGroup::Custom => "Raccourcis personnels (keys.toml)",
         }
     }
 
@@ -72,6 +76,28 @@ pub struct Shortcut {
     pub description: &'static str,
 }
 
+/// Raccourcis personnels (`keys.toml`), enregistrés une fois au démarrage.
+static CUSTOM: std::sync::OnceLock<Vec<Shortcut>> = std::sync::OnceLock::new();
+
+/// Enregistre les raccourcis personnels « touche tapée → touche d'origine » pour l'aide F1.
+/// Appelé une seule fois au démarrage (les chaînes vivent jusqu'à la fin du programme).
+pub fn set_custom_shortcuts(entries: Vec<(String, String)>) {
+    let list = entries
+        .into_iter()
+        .map(|(from, to)| Shortcut {
+            group: HelpGroup::Custom,
+            keys: Box::leak(from.into_boxed_str()),
+            description: Box::leak(format!("Agit comme {to}").into_boxed_str()),
+        })
+        .collect();
+    let _ = CUSTOM.set(list);
+}
+
+/// Tous les raccourcis : table statique puis raccourcis personnels.
+fn all_shortcuts() -> impl Iterator<Item = &'static Shortcut> {
+    SHORTCUTS.iter().chain(CUSTOM.get().into_iter().flatten())
+}
+
 /// Table unique de tous les raccourcis clavier de l'application.
 pub const SHORTCUTS: &[Shortcut] = &[
     // ---------- Global ----------
@@ -79,6 +105,11 @@ pub const SHORTCUTS: &[Shortcut] = &[
         group: HelpGroup::Global,
         keys: "F1",
         description: "Ouvrir / fermer l'aide intégrée (positionnée sur le contexte courant)",
+    },
+    Shortcut {
+        group: HelpGroup::Global,
+        keys: "F12",
+        description: "Changer de thème de couleurs (sombre → clair → contraste)",
     },
     Shortcut {
         group: HelpGroup::Global,
@@ -240,6 +271,11 @@ pub const SHORTCUTS: &[Shortcut] = &[
         group: HelpGroup::Tree,
         keys: "M",
         description: "Maintenance (VACUUM, ANALYZE, REINDEX, CLUSTER, REFRESH MATVIEW) sur base, schéma, table, vue matérialisée ou index",
+    },
+    Shortcut {
+        group: HelpGroup::Tree,
+        keys: "P",
+        description: "Console psql sur la base sélectionnée (interface suspendue, \\q ou Ctrl+D pour revenir)",
     },
     Shortcut {
         group: HelpGroup::Tree,
@@ -742,8 +778,7 @@ pub fn shortcut_matches(shortcut: &Shortcut, filter: &str) -> bool {
 pub fn build_rows(filter: &str) -> Vec<HelpRow> {
     let mut rows = Vec::new();
     for &group in HelpGroup::ALL {
-        let matched: Vec<&'static Shortcut> = SHORTCUTS
-            .iter()
+        let matched: Vec<&'static Shortcut> = all_shortcuts()
             .filter(|s| s.group == group && shortcut_matches(s, filter))
             .collect();
         if matched.is_empty() {
@@ -783,7 +818,7 @@ pub fn draw(f: &mut Frame, help: &mut HelpPanel, area: Rect) {
 
     let rows = build_rows(&help.filter);
     let matched_entries = entry_count(&rows);
-    let total_entries = SHORTCUTS.len();
+    let total_entries = all_shortcuts().count();
 
     let title = if help.filter.trim().is_empty() {
         format!(" Aide · Raccourcis clavier ({total_entries}) ")
@@ -1036,7 +1071,7 @@ mod tests {
 
     #[test]
     fn all_groups_have_at_least_one_shortcut() {
-        for &group in HelpGroup::ALL {
+        for &group in HelpGroup::ALL.iter().filter(|g| **g != HelpGroup::Custom) {
             assert!(
                 SHORTCUTS.iter().any(|s| s.group == group),
                 "le groupe {:?} ne contient aucun raccourci",

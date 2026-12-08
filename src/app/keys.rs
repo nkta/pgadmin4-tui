@@ -6,6 +6,7 @@ impl App {
     // ---------- Touches ----------
 
     pub fn on_key(&mut self, key: KeyEvent) {
+        let key = self.keymap.translate(key);
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             self.request_quit(true);
             return;
@@ -148,6 +149,15 @@ impl App {
             }
             return;
         }
+        if key.code == KeyCode::F(12) {
+            self.theme.cycle();
+            self.status = format!(
+                "Thème : {} (F12 pour changer ; à garder dans {}).",
+                self.theme.name.label(),
+                crate::theme::default_path().display()
+            );
+            return;
+        }
         if key.code == KeyCode::F(1) {
             self.complete.close();
             self.help.open_for(HelpGroup::from_context(self.focus, self.view));
@@ -285,6 +295,7 @@ impl App {
             }
             KeyCode::Char('I') => self.open_import(),
             KeyCode::Char('M') => self.open_maintenance(),
+            KeyCode::Char('P') => self.open_psql(),
             _ => {}
         }
         Ok(())
