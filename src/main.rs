@@ -24,6 +24,7 @@ mod insert;
 mod macros;
 mod maintenance;
 mod roles;
+mod schema_diff;
 mod search;
 mod server_meta;
 mod servers;

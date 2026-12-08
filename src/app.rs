@@ -39,6 +39,9 @@ use crate::maintenance::{
     self, MaintenanceAction, MaintenanceInit, MaintenanceState, MaintenanceTarget,
 };
 use crate::roles;
+use crate::schema_diff::{
+    self, SchemaDiffAction, SchemaDiffModal, SchemaDiffReport, SchemaEndpoint,
+};
 use crate::search::{self, RevealAction, Search, SearchAction, SearchResult};
 use crate::servers::{self, ServerAction, ServerPanel};
 use crate::sessions::{
@@ -285,6 +288,9 @@ enum Outcome {
     TxQuery(TxQueryOutcome),
     TxControl(TxControlOutcome),
     TxBatchFinished(BatchFinishOutcome),
+    SchemaDiffDatabases { server_idx: usize, databases: Vec<String> },
+    SchemaDiffSchemas { server_idx: usize, db: String, schemas: Vec<String> },
+    SchemaDiffResult { report: Box<SchemaDiffReport>, extra_conn: Option<(ConnKey, Arc<Db>)> },
 }
 
 /// Portée de connexion d'une tâche de fond : partagée (utilitaire) ou dédiée à un onglet.
@@ -361,6 +367,7 @@ pub struct App {
     pub grant: GrantPanel,
     pub import: ImportPanel,
     pub maintenance: MaintenanceState,
+    pub schema_diff: SchemaDiffModal,
     pub complete: CompletionState,
     pub help: HelpPanel,
     pub viewer: CellViewer,
@@ -429,6 +436,7 @@ impl App {
             grant: GrantPanel::new(),
             import: ImportPanel::default(),
             maintenance: MaintenanceState::new(templates),
+            schema_diff: SchemaDiffModal::default(),
             complete: CompletionState::new(),
             help: HelpPanel::default(),
             viewer: CellViewer::default(),
@@ -518,6 +526,7 @@ impl App {
             && !self.sessions.is_open()
             && !self.import.is_open()
             && !self.maintenance.is_open()
+            && !self.schema_diff.is_open()
             && !self.tabs.active().grid_view.is_modal()
             && !self.files.is_open()
             && !self.help.open
@@ -575,6 +584,9 @@ impl App {
                 self.grant.on_error(&msg);
                 self.import.on_error(&msg);
                 self.maintenance.on_error(&msg);
+                if self.schema_diff.is_open() {
+                    self.schema_diff.set_error(msg.clone());
+                }
                 let warn = pending.and_then(|p| self.history.record(p.finish_err(msg.clone(), done.elapsed_ms)).err());
                 let routed = done.tab_id.and_then(|id| self.tabs.route_error(id, msg.clone()));
                 let base = match routed {
@@ -913,6 +925,30 @@ impl App {
                     }
                 }
             }
+            Ok(Outcome::SchemaDiffDatabases { server_idx, databases }) => {
+                if let Some(next) = self.schema_diff.set_databases(server_idx, databases) {
+                    self.handle_schema_diff_action(next);
+                }
+            }
+            Ok(Outcome::SchemaDiffSchemas { server_idx, db, schemas }) => {
+                self.schema_diff.set_schemas(server_idx, &db, schemas);
+            }
+            Ok(Outcome::SchemaDiffResult { report, extra_conn }) => {
+                if let Some((k, db)) = extra_conn {
+                    self.conns.insert(k, db);
+                }
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                let summary = format!("{} · {} ms", report.to_query_result().message, done.elapsed_ms);
+                if let Some(routed) = self.tabs.route_schema_diff(target_id, *report) {
+                    if routed.is_active {
+                        self.export.close();
+                        self.focus = Focus::Results;
+                    }
+                    self.status = format_routed_status(&routed, summary);
+                } else {
+                    self.status = summary;
+                }
+            }
         }
         if let Some(note) = auth_note {
             if self.status.is_empty() {
@@ -1117,6 +1153,11 @@ impl App {
             self.on_maintenance_key(key);
             return;
         }
+        if self.schema_diff.is_open() {
+            let action = self.schema_diff.on_key(key);
+            self.handle_schema_diff_action(action);
+            return;
+        }
         if self.backup.is_open() {
             if let Some(msg) = self.backup.on_key(key, &self.rt) {
                 self.status = msg;
@@ -1309,6 +1350,9 @@ impl App {
             KeyCode::Char('s') => self.show_definition(),
             KeyCode::Char('S') => self.object_stats(),
             KeyCode::Char('D') => self.object_depends(),
+            KeyCode::Char('d') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.open_schema_diff();
+            }
             KeyCode::Char('d') => self.toggle_dashboard(),
             KeyCode::Char('/') => self.open_search(),
             KeyCode::Char('n') => self.on_tree_n(),
@@ -1409,7 +1453,8 @@ impl App {
                 self.status = tab.grid_view.clear_filter(&tab.result, &mut tab.result_state);
             }
             KeyCode::Char('e') => self.start_cell_edit(),
-            KeyCode::Enter if self.view == View::Query => self.jump_to_depends_row(),
+            KeyCode::Enter if self.view == View::Query => self.on_results_enter(),
+            KeyCode::Char('s') if self.view == View::Query => self.open_schema_diff_migration(),
             KeyCode::Char('D') => self.start_row_delete(),
             KeyCode::Char('a') | KeyCode::Char('i') => self.start_row_insert(),
             KeyCode::Char('x') => {
@@ -3322,6 +3367,159 @@ impl App {
                 self.quit = true;
             }
         }
+    }
+
+    // ---------- Schema Diff (Ctrl+D) ----------
+
+    /// Ouvre la modale Schema Diff sur le schéma sélectionné dans l'arbre (`Ctrl+D`).
+    fn open_schema_diff(&mut self) {
+        let Some(node) = self.nodes.get(self.selected).cloned() else {
+            return;
+        };
+        if node.kind != NodeKind::Schema {
+            self.status = schema_diff::not_a_schema_error().to_string();
+            return;
+        }
+        let Some(db) = node.db.clone() else {
+            self.status = schema_diff::not_a_schema_error().to_string();
+            return;
+        };
+        let source = SchemaEndpoint {
+            server_idx: node.server,
+            server_name: self.server_name(node.server).to_string(),
+            db: db.clone(),
+            schema: node.label.clone(),
+        };
+        let servers: Vec<String> = self.servers.iter().map(|s| s.name.clone()).collect();
+        // Pré-remplit avec les bases et schémas déjà connus dans l'arbre pour un affichage instantané.
+        let initial_dbs: Vec<String> = self
+            .nodes
+            .iter()
+            .filter(|n| n.server == node.server && n.kind == NodeKind::Database)
+            .map(|n| n.label.clone())
+            .collect();
+        let initial_schemas: Vec<String> = self
+            .nodes
+            .iter()
+            .filter(|n| {
+                n.server == node.server
+                    && n.kind == NodeKind::Schema
+                    && n.db.as_deref() == Some(db.as_str())
+            })
+            .map(|n| n.label.clone())
+            .collect();
+        let action = self.schema_diff.open(source, servers, initial_dbs, initial_schemas);
+        self.handle_schema_diff_action(action);
+    }
+
+    fn handle_schema_diff_action(&mut self, action: SchemaDiffAction) {
+        match action {
+            SchemaDiffAction::Consumed | SchemaDiffAction::Closed => {}
+            SchemaDiffAction::LoadDatabases { server_idx } => {
+                let Some(server) = self.servers.get(server_idx) else {
+                    return;
+                };
+                let db = server.dbname.clone();
+                let label = format!("Bases de {}", server.name);
+                self.spawn(server_idx, &db, label, move |conn, tpl| async move {
+                    let databases = schema_diff::fetch_databases(&conn, &tpl).await?;
+                    Ok(Outcome::SchemaDiffDatabases { server_idx, databases })
+                });
+            }
+            SchemaDiffAction::LoadSchemas { server_idx, db } => {
+                let label = format!("Schémas de {db}");
+                let db_name = db.clone();
+                self.spawn(server_idx, &db, label, move |conn, tpl| async move {
+                    let schemas = schema_diff::fetch_schemas(&conn, &tpl).await?;
+                    Ok(Outcome::SchemaDiffSchemas { server_idx, db: db_name, schemas })
+                });
+            }
+            SchemaDiffAction::RunDiff { source, target } => {
+                let src_srv = source.server_idx;
+                let src_db = source.db.clone();
+                let tgt_key: ConnKey = (target.server_idx, target.db.clone());
+                let same_conn = (src_srv, src_db.as_str()) == (target.server_idx, target.db.as_str());
+                let existing_tgt = (!same_conn).then(|| self.conns.get(&tgt_key).cloned()).flatten();
+                let tgt_server = self.servers[target.server_idx].clone();
+                let tgt_pw = self.auth.session_password(target.server_idx).map(str::to_string);
+                let label = format!("Schema Diff {} → {}", source.schema, target.schema);
+                self.view = View::Query;
+                self.spawn_for_tab(src_srv, &src_db, label, move |src_conn, tpl| async move {
+                    let (tgt_conn, extra_conn) = if same_conn {
+                        (src_conn.clone(), None)
+                    } else if let Some(c) = existing_tgt {
+                        (c, None)
+                    } else {
+                        let c = Arc::new(
+                            Db::connect_with_password(&tgt_server, &target.db, tgt_pw.as_deref())
+                                .await?,
+                        );
+                        (c.clone(), Some((tgt_key, c)))
+                    };
+                    let snap_src =
+                        schema_diff::fetch_schema_snapshot(&src_conn, &tpl, &source.schema).await?;
+                    let snap_tgt =
+                        schema_diff::fetch_schema_snapshot(&tgt_conn, &tpl, &target.schema).await?;
+                    let report = schema_diff::compare_schemas(&snap_src, &snap_tgt, source, target);
+                    Ok(Outcome::SchemaDiffResult { report: Box::new(report), extra_conn })
+                });
+            }
+        }
+    }
+
+    /// Touche `Entrée` dans la grille : ouvre le diff unifié Schema Diff si actif, sinon dépendances.
+    fn on_results_enter(&mut self) {
+        if self.tabs.active().schema_diff.is_some() {
+            self.open_schema_diff_item();
+        } else {
+            self.jump_to_depends_row();
+        }
+    }
+
+    /// Ouvre dans l'éditeur le diff unifié texte de l'objet sélectionné dans la grille Schema Diff.
+    fn open_schema_diff_item(&mut self) {
+        let tab = self.tabs.active_mut();
+        let Some(orig_row) = tab.selected_original_row() else {
+            return;
+        };
+        let Some(report) = &tab.schema_diff else {
+            return;
+        };
+        let Some(diff_text) = report.format_item_diff(orig_row) else {
+            return;
+        };
+        let label = report
+            .items
+            .get(orig_row)
+            .map(|it| format!("{} « {} » ({})", it.kind.label(), it.name, it.status.label()))
+            .unwrap_or_default();
+        tab.set_editor_text(&diff_text);
+        self.status = format!("Diff DDL affiché dans l'éditeur : {label} · s : script de migration");
+    }
+
+    /// Ouvre un nouvel onglet de requête contenant le script SQL de migration (cible → source),
+    /// sans jamais l'exécuter automatiquement (`s` dans la grille Schema Diff).
+    fn open_schema_diff_migration(&mut self) {
+        let Some(report) = self.tabs.active().schema_diff.clone() else {
+            return;
+        };
+        let target_key: ConnKey = (report.target.server_idx, report.target.db.clone());
+        let id = self.tabs.open(Some(target_key));
+        if let Some(tab) = self.tabs.get_mut_by_id(id) {
+            tab.custom_title =
+                Some(format!("Migration {}→{}", report.target.schema, report.source.schema));
+            tab.set_editor_text(&report.migration_sql);
+        }
+        self.view = View::Query;
+        self.focus = Focus::Editor;
+        self.status = if report.has_differences() {
+            format!(
+                "Script de migration ({} → {}) ouvert dans un nouvel onglet (non exécuté · F5 pour lancer).",
+                report.target.schema, report.source.schema
+            )
+        } else {
+            "Les deux schémas sont identiques : aucune migration nécessaire.".into()
+        };
     }
 }
 

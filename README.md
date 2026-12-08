@@ -70,7 +70,8 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `Suppr` dans l'arbre (table, vue, colonne, index, schéma, fonction, séquence) | Supprimer l'objet (`DROP … [CASCADE]`) après confirmation du nom |
 | `n` / `N` dans l'arbre (autres nœuds) | Résultat suivant / précédent de la dernière recherche |
 | `v` dans les résultats | Ouvrir la visionneuse de cellule en grand (multi-ligne, JSON indenté, XML, `y` copier, `Échap` fermer) |
-| `Entrée` dans les résultats (dépendances `D`) | Sélectionner l'objet dans l'arbre du navigateur s'il y est atteignable |
+| `Entrée` dans les résultats (dépendances `D` / Schema Diff) | Sélectionner l'objet dans l'arbre (dépendances) · ouvrir le diff unifié DDL dans l'éditeur (Schema Diff) |
+| `s` dans les résultats (Schema Diff) | Générer le script SQL de migration (`cible → source`) dans un nouvel onglet de requête (sans exécution automatique) |
 | `o` dans les résultats | Trier par la colonne courante (croissant `▲` → décroissant `▼` → ordre d'origine ; numérique si possible, `NULL` en dernier) |
 | `f` dans les résultats | Filtrer les résultats (`texte`, `col:texte`, `col=valeur`, `col:null` ; `Entrée` valide, `Échap` annule) |
 | `F` dans les résultats | Effacer le filtre actif |
@@ -85,6 +86,7 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `p` sur n'importe quel objet (y compris un rôle) | Propriétés (liste « Propriété / Valeur ») |
 | `S` sur un serveur, une base, un schéma, un dossier ou un objet | Statistiques détaillées (« Statistique / Valeur » ou vue par objet triée par taille) |
 | `D` dans l'arbre (table, vue, vue matérialisée, fonction, séquence, index, contrainte, trigger, schéma, colonne, base, rôle) | Dépendances (« Dépend de » et « Dépendants ») de l'objet sélectionné |
+| `Ctrl+D` dans l'arbre (sur un schéma) | Ouvrir **Schema Diff** pour comparer le schéma sélectionné (source) avec un autre schéma cible (même base, autre base ou autre serveur) |
 | `g` sur une table, vue, séquence, fonction, schéma ou base | Droits (ACL décodés : bénéficiaire, privilèges, `GRANT OPTION`, accordé par) |
 | `G` sur une table, vue, vue matérialisée, séquence, fonction, schéma ou base | Assistant `GRANT` / `REVOKE` (bénéficiaire filtrable ou `PUBLIC`, cases privilèges, `WITH GRANT OPTION`, `CASCADE`, aperçu SQL en direct) |
 | `c` sur une table ou une vue | Colonnes en détail |
@@ -492,6 +494,22 @@ Inspirés des outils de mise en forme et des macros de l'outil de requête pgAdm
   - **Substitution `$SELECTION$`** : comme dans pgAdmin4, chaque occurrence de `$SELECTION$` dans la macro est remplacée par le texte sélectionné dans l'éditeur avant exécution dans l'onglet courant (sans écraser le contenu de l'éditeur). Si la macro utilise `$SELECTION$` sans sélection active, un message explicite prévient l'utilisateur.
   - **Modale de gestion (`Alt+0`)** : liste des 9 emplacements avec aperçu SQL coloré, édition du nom et du SQL multi-ligne (`Entrée` / `e`, `Tab` pour changer de champ, `Alt+F` pour formater la macro), exécution immédiate (`F5` / `x`), suppression (`d` / `Suppr`) et enregistrement dans `macros.toml` (`Ctrl+S`).
 
+## Schema Diff
+
+Inspiré de l'outil **Schema Diff** de pgAdmin4, il permet de comparer la structure de deux schémas et de préparer un script SQL de migration sans quitter le terminal :
+
+- **Ouverture (`Ctrl+D` sur un schéma dans l'arbre)** : le schéma sélectionné devient la **source** (référence). Une modale à trois colonnes (**Serveur**, **Base**, **Schéma**) permet de choisir le schéma **cible** dans la même base, dans une autre base du serveur ou sur un autre serveur configuré (`←`/`→`/`Tab` change de colonne, `↑`/`↓` choisit, `r` recharge la liste, `Entrée` lance la comparaison, `Échap` ferme). Les connexions existantes sont réutilisées automatiquement.
+- **Catégories comparées** (en réutilisant les templates SQL et `src/ddl.rs`) :
+  - **Tables** : colonnes (type, `NOT NULL`, `DEFAULT`, collation, `IDENTITY`, colonnes générées), contraintes (`PRIMARY KEY`, `UNIQUE`, `CHECK`, `FOREIGN KEY`, `EXCLUDE`) et index indépendants.
+  - **Vues** et **vues matérialisées** (définition et index).
+  - **Séquences** autonomes (type, début, incrément, min/max, cache, cyclique ; les séquences internes `SERIAL`/`IDENTITY` sont comparées avec leurs colonnes).
+  - **Fonctions et procédures** (rapprochées par signature `nom(args)` et comparées sur leur corps complet).
+  - **Triggers** (sur tables et vues, y compris leur état d'activation).
+  - Les références au nom du schéma sont normalisées afin que deux schémas de noms différents à structure égale apparaissent bien **Identique**.
+- **Grille de résultats** : une ligne par objet avec les colonnes **Type**, **Nom**, **Statut** (`Identique` en gris, `Différent` en jaune, `Seulement source` en vert, `Seulement cible` en rouge) et **Détails** (résumé des écarts) ; tri (`o`) et filtre (`f`) fonctionnent normalement.
+- **Inspection du diff (`Entrée` sur une ligne)** : ouvre dans l'éditeur SQL un diff unifié texte (`--- cible` / `+++ source`, blocs `@@ … @@`) pour les objets différents, ou le DDL complet pour les objets présents d'un seul côté ou identiques.
+- **Script de migration (`s` dans la grille)** : génère le script SQL de migration (`cible → source`) ordonné selon les dépendances PostgreSQL (suppressions de triggers/vues/contraintes/tables, séquences, fonctions, `CREATE TABLE` / `ALTER TABLE`, contraintes FK et index, vues, triggers) dans un **nouvel onglet de requête** ciblant la base cible. Le script n'est **jamais exécuté automatiquement** : relisez-le puis lancez-le manuellement avec `F5` (idéalement avec `Ctrl+K` pour exécuter en transaction).
+
 ## Structure
 
 | Fichier | Rôle |
@@ -518,6 +536,7 @@ Inspirés des outils de mise en forme et des macros de l'outil de requête pgAdm
 | `src/history.rs` | Historique des requêtes (persistance JSONL et panneau `F3`) |
 | `src/macros.rs` | Macros SQL (`macros.toml`, substitution `$SELECTION$`, `Alt+M`+`1..9` / `Ctrl+Alt+1..9`, modale `Alt+0`) |
 | `src/roles.rs` | Rôles serveur (arbre, propriétés, DDL) et décodage des droits (ACL) |
+| `src/schema_diff.rs` | Outil Schema Diff (`Ctrl+D`, modale de sélection cible, comparaison multi-catégories, diff unifié et génération du script de migration `s`) |
 | `src/search.rs` | Recherche d'objets dans l'arbre (`/` et `n` / `N`) |
 | `src/tabs.rs` | Onglets de requête (`QueryTab`, `TabManager`, raccourcis, barre d'onglets, routage) |
 | `src/transaction.rs` | Mode transaction manuelle par onglet (`Ctrl+K`, `F9` COMMIT, `F10` ROLLBACK, connexions dédiées, machine d'états et modale de confirmation) |
