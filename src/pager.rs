@@ -1658,8 +1658,10 @@ mod tests {
         app.on_key(key(KeyCode::F(5)));
         wait_idle(&mut app);
         assert_eq!(app.tabs.active().pager.phase, PagerPhase::Inactive);
+        // Script : un résultat par instruction, le premier est affiché d'abord.
+        assert_eq!(app.tabs.active().script_results.sets_len(), 2);
         assert_eq!(app.tabs.active().result.rows.len(), 1);
-        assert_eq!(app.tabs.active().result.rows[0][0].as_deref(), Some("2"));
+        assert_eq!(app.tabs.active().result.rows[0][0].as_deref(), Some("1"));
 
         // 8. Requête compatible en mode transaction manuelle : garde le comportement standard (pas de curseur).
         app.on_key(KeyEvent::new(KeyCode::Char('k'), KeyModifiers::CONTROL));
