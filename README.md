@@ -74,6 +74,7 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `p` sur n'importe quel objet (y compris un rôle) | Propriétés (liste « Propriété / Valeur ») |
 | `S` sur un serveur, une base, un schéma, un dossier ou un objet | Statistiques détaillées (« Statistique / Valeur » ou vue par objet triée par taille) |
 | `g` sur une table, vue, séquence, fonction, schéma ou base | Droits (ACL décodés : bénéficiaire, privilèges, `GRANT OPTION`, accordé par) |
+| `G` sur une table, vue, vue matérialisée, séquence, fonction, schéma ou base | Assistant `GRANT` / `REVOKE` (bénéficiaire filtrable ou `PUBLIC`, cases privilèges, `WITH GRANT OPTION`, `CASCADE`, aperçu SQL en direct) |
 | `c` sur une table ou une vue | Colonnes en détail |
 | `b` sur une base, un schéma ou une table | Sauvegarde (`pg_dump`) : chemin, format (`custom`, `plain`, `directory`, `tar`) et options |
 | `R` sur une base | Restauration (`pg_restore` ou `psql -f`) depuis un fichier/dossier, avec confirmation explicite |
@@ -203,6 +204,31 @@ Comme les nœuds « Login/Group Roles » et l'onglet « Sécurité » de pgAdmin
 - **DDL complet d'un rôle (`s`)** : génère dans l'éditeur le script SQL rejouable du rôle (`CREATE ROLE … WITH …`, `GRANT` des rôles d'appartenance avec options PG 16+, `ALTER ROLE … [IN DATABASE …] SET …`, `COMMENT ON ROLE`), à partir des templates versionnés de `templates/roles/` (`default`, `9.5_plus`, `16_plus`).
 - **Droits sur les objets (`g`)** : sur une table, vue, vue matérialisée, séquence, fonction, schéma ou base, décode les ACL via `aclexplode` (et `acldefault` si l'ACL catalogue est `NULL`, avec mention « droits par défaut ») et affiche un tableau clair : **Bénéficiaire** (`PUBLIC` ou nom de rôle), **Privilèges** en clair (`SELECT`, `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `REFERENCES`, `TRIGGER`, `MAINTAIN`, `USAGE`, `CREATE`, `CONNECT`, `TEMPORARY`, `EXECUTE`…), **GRANT OPTION** (`oui` / `non`) et **Accordé par** (plus la colonne **Colonne** lorsque des droits au niveau colonne existent sur une table ou une vue).
 
+## Assistant GRANT / REVOKE
+
+Inspiré de l'onglet « Security » et du « Grant Wizard » de pgAdmin4, appuyer sur `G` (majuscule) dans l'arbre sur une **table**, **vue**, **vue matérialisée**, **séquence**, **fonction/procédure**, **schéma** ou **base** ouvre un formulaire modal de gestion des droits :
+
+- **Mode `GRANT` ou `REVOKE`** : bascule entre l'attribution et la révocation de privilèges. En mode `REVOKE`, les privilèges actuellement détenus au niveau de l'objet par le bénéficiaire choisi (lus via `aclexplode`) sont **automatiquement pré-cochés**.
+- **Bénéficiaire filtrable** : liste défilable contenant `PUBLIC` ainsi que tous les rôles existants du serveur (avec icône `👤` / `👥` et aperçu des droits actuels sur l'objet), filtrable à la saisie.
+- **Privilèges applicables au type d'objet** :
+  - table, vue, vue matérialisée : `SELECT`, `INSERT`, `UPDATE`, `DELETE`, `TRUNCATE`, `REFERENCES`, `TRIGGER` (plus `MAINTAIN` à partir de PostgreSQL 17) ;
+  - séquence : `USAGE`, `SELECT`, `UPDATE` ;
+  - fonction / procédure : `EXECUTE` (avec résolution de la signature complète dans `pg_proc`) ;
+  - schéma : `USAGE`, `CREATE` ;
+  - base de données : `CONNECT`, `CREATE`, `TEMPORARY`.
+- **Options** :
+  - `WITH GRANT OPTION` en mode `GRANT` (ou `GRANT OPTION FOR` en mode `REVOKE`, désactivé pour `PUBLIC`) ;
+  - `CASCADE` en mode `REVOKE` pour révoquer également les droits dépendants transmis.
+- **Portée étendue sur un schéma** : permet de cibler le schéma lui-même (`ON SCHEMA`), tous les objets existants du schéma (`ON ALL TABLES / SEQUENCES / FUNCTIONS IN SCHEMA`), ou les droits par défaut des futurs objets (`ALTER DEFAULT PRIVILEGES [FOR ROLE …] IN SCHEMA …`).
+- **Aperçu SQL et exécution transactionnelle** : le SQL généré (identifiants protégés par `quote_ident`, `PUBLIC` non quoté, signature complète pour les fonctions/procédures) s'actualise en direct. `Ctrl+S` exécute l'instruction dans une transaction (`BEGIN` / `COMMIT`, avec `ROLLBACK` en cas d'erreur), puis rafraîchit et affiche immédiatement les droits de l'objet dans la zone **Résultats** (comme `g`).
+- **Raccourcis dans la modale** :
+  - `Tab` / `Maj+Tab` : changer de section (Mode, Portée / Créateur sur schéma, Bénéficiaire, Privilèges, Grant Option, CASCADE)
+  - `↑` / `↓` / `←` / `→` : choisir dans les listes, la portée ou la grille de privilèges
+  - `Espace` / `Entrée` : cocher / décocher une case ou basculer une option
+  - `Ctrl+A` (ou `a` dans les privilèges) : tout cocher / tout décocher
+  - `PageUp` / `PageDown` : faire défiler l'aperçu SQL
+  - `Ctrl+S` : exécuter dans une transaction · `Échap` : fermer (ou annuler l'exécution en cours)
+
 ## Statistiques d'objets
 
 Comme l'onglet « Statistics » de pgAdmin4, appuyer sur `S` (majuscule) dans l'arbre affiche dans la grille **Résultats** les statistiques collectées par PostgreSQL :
@@ -292,6 +318,7 @@ Les requêtes SQL dédiées se trouvent dans `templates/dashboard/default/` (`ca
 | `src/stats.rs` | Statistiques d'objets et de dossiers (`S`, transposition « Statistique / Valeur ») |
 | `src/backup.rs` | Sauvegarde et restauration (`b` / `R`, `pg_dump`, `pg_restore`, `psql`) |
 | `src/forms.rs` | Formulaires de création, renommage et suppression d'objets (`n`, `F2`, `Suppr`) avec aperçu SQL |
+| `src/grant.rs` | Assistant `GRANT` / `REVOKE` (`G`, bénéficiaire filtrable, privilèges, `WITH GRANT OPTION`, `CASCADE`, `ALTER DEFAULT PRIVILEGES`) |
 | `src/db.rs` | Connexion et requêtes (`tokio-postgres`) |
 | `src/ddl.rs` | Génération du DDL complet d'une table |
 | `src/config.rs` | Liste des serveurs |

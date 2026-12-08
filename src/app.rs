@@ -26,6 +26,7 @@ use crate::edit::{self, GridEdit, ModalAction};
 use crate::explain::{self, ExplainPanel, ExplainPlan};
 use crate::export::GridExport;
 use crate::forms::{self, CreateResolution, DropResolution, FormAction, FormInit, FormPanel, RefreshPlan};
+use crate::grant::{self, GrantAction, GrantInit, GrantPanel};
 use crate::history::{self, Action as HistoryAction, History};
 use crate::roles;
 use crate::search::{self, RevealAction, Search, SearchAction, SearchResult};
@@ -258,6 +259,8 @@ enum Outcome {
     SessionSignaled(SignalResult),
     FormReady(FormInit),
     FormExecuted(RefreshPlan),
+    GrantReady(Box<GrantInit>),
+    GrantExecuted { res: QueryResult, status: String },
 }
 
 type BoxJob = Box<
@@ -320,6 +323,7 @@ pub struct App {
     pending_auth_job: Option<PendingJob>,
     pub backup: BackupPanel,
     pub forms: FormPanel,
+    pub grant: GrantPanel,
     pub status: String,
     pub quit: bool,
 }
@@ -375,6 +379,7 @@ impl App {
             pending_auth_job: None,
             backup: BackupPanel::default(),
             forms: FormPanel::new(templates),
+            grant: GrantPanel::new(),
             status,
             quit: false,
         })
@@ -484,6 +489,7 @@ impl App {
                 self.search.on_error();
                 let msg = format!("{e:#}");
                 self.forms.on_error(&msg);
+                self.grant.on_error(&msg);
                 let warn = pending.and_then(|p| self.history.record(p.finish_err(msg.clone(), done.elapsed_ms)).err());
                 let routed = done.tab_id.and_then(|id| self.tabs.route_error(id, msg.clone()));
                 let base = match routed {
@@ -643,6 +649,18 @@ impl App {
                 self.forms.on_executed(refresh.clone());
                 self.start_form_refresh(refresh);
             }
+            Ok(Outcome::GrantReady(init)) => {
+                self.status = self.grant.open(*init);
+            }
+            Ok(Outcome::GrantExecuted { res, status }) => {
+                self.grant.close();
+                self.view = View::Query;
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                if let Some(routed) = self.tabs.route_rows(target_id, res) {
+                    self.export.close();
+                    self.status = format_routed_status(&routed, status);
+                }
+            }
         }
         if let Some(note) = auth_note {
             if self.status.is_empty() {
@@ -783,6 +801,10 @@ impl App {
             self.on_form_key(key);
             return;
         }
+        if self.grant.is_open() {
+            self.on_grant_key(key);
+            return;
+        }
         if self.backup.is_open() {
             if let Some(msg) = self.backup.on_key(key, &self.rt) {
                 self.status = msg;
@@ -919,6 +941,7 @@ impl App {
             },
             KeyCode::Char('p') => self.properties(),
             KeyCode::Char('g') => self.object_grants(),
+            KeyCode::Char('G') => self.open_grant_wizard(),
             KeyCode::Char('c') => self.table_columns()?,
             KeyCode::Char('s') => self.show_definition(),
             KeyCode::Char('S') => self.object_stats(),
@@ -1325,6 +1348,61 @@ impl App {
             let (res, status) = roles::fetch_object_grants(&conn, &tpl, kind, oid, &name).await?;
             Ok(Outcome::Rows { res, status })
         });
+    }
+
+    /// Assistant GRANT / REVOKE (`G`) sur une table, vue, séquence, fonction, schéma ou base.
+    fn open_grant_wizard(&mut self) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        let Some(n) = self.nodes.get(self.selected) else {
+            return;
+        };
+        let req = match grant::resolve_grant_node(n) {
+            Ok(r) => r,
+            Err(msg) => {
+                self.status = msg;
+                return;
+            }
+        };
+        let srv = req.server;
+        let db = req.db.clone();
+        let label = format!("Chargement des droits de {}", req.label);
+        self.spawn(srv, &db, label, move |conn, tpl| async move {
+            let init = grant::fetch_grant_init(&conn, &tpl, req).await?;
+            Ok(Outcome::GrantReady(Box::new(init)))
+        });
+    }
+
+    fn on_grant_key(&mut self, key: KeyEvent) {
+        if key.code == KeyCode::Esc && self.busy.is_some() {
+            self.cancel();
+            self.grant.on_error("Exécution annulée.");
+            return;
+        }
+        match self.grant.on_key(key) {
+            GrantAction::Consumed => {}
+            GrantAction::Closed(msg) => self.status = msg,
+            GrantAction::Execute(req) => {
+                let srv = req.server;
+                let db = req.db.clone();
+                let sql = req.sql;
+                let kind = req.kind;
+                let oid = req.oid;
+                let obj_label = req.object_label;
+                let done_summary = req.done_summary;
+                self.spawn_for_tab(srv, &db, req.task_label, move |conn, tpl| async move {
+                    grant::execute_grant_sql(&conn, &sql).await?;
+                    let (res, grants_status) =
+                        roles::fetch_object_grants(&conn, &tpl, kind, oid, &obj_label).await?;
+                    Ok(Outcome::GrantExecuted {
+                        res,
+                        status: format!("{done_summary} · {grants_status}"),
+                    })
+                });
+            }
+        }
     }
 
     /// Statistiques de l'objet ou du dossier sélectionné (`S`), inspiré de pgAdmin4.
