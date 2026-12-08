@@ -718,10 +718,12 @@ impl Search {
         item: &SearchResult,
         status_on_success: String,
     ) {
-        self.pending_reveal = Some(PendingReveal {
-            steps: item.tree_steps(server, db),
-            status_on_success,
-        });
+        self.start_reveal_steps(item.tree_steps(server, db), status_on_success);
+    }
+
+    /// Démarre la révélation progressive dans l'arbre à partir d'un chemin explicite [`PathStep`].
+    pub fn start_reveal_steps(&mut self, steps: Vec<PathStep>, status_on_success: String) {
+        self.pending_reveal = Some(PendingReveal { steps, status_on_success });
     }
 
     pub fn has_pending_reveal(&self) -> bool {

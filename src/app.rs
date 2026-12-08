@@ -23,6 +23,7 @@ use crate::complete::{CompletionState, EditorKeyResult};
 use crate::config::{Config, Server};
 use crate::dashboard::{self, Dashboard, Snapshot, Tab};
 use crate::db::{Canceller, Db, QueryResult};
+use crate::depends::{self, DependsTarget, DependsView, RowTarget};
 use crate::edit::{self, GridEdit, ModalAction};
 use crate::explain::{self, ExplainPanel, ExplainPlan};
 use crate::export::GridExport;
@@ -237,6 +238,7 @@ enum Outcome {
     /// Texte à placer dans l'éditeur (définition d'un objet).
     Editor { text: String, status: String },
     Rows { res: QueryResult, status: String },
+    Depends { res: QueryResult, view: DependsView, status: String },
     TablePreview {
         res: QueryResult,
         status: String,
@@ -592,6 +594,9 @@ impl App {
                         })
                         .collect()
                 });
+                if self.search.has_pending_reveal() {
+                    self.advance_search_reveal();
+                }
             }
             Ok(Outcome::Editor { text, status }) => {
                 let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
@@ -615,6 +620,15 @@ impl App {
                     Some(w) => format!("{base} (historique non sauvegardé : {w:#})"),
                     None => base,
                 };
+            }
+            Ok(Outcome::Depends { res, view, status }) => {
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                if let Some(routed) = self.tabs.route_depends(target_id, res, view) {
+                    if routed.is_active {
+                        self.export.close();
+                    }
+                    self.status = format_routed_status(&routed, status);
+                }
             }
             Ok(Outcome::TablePreview { res, status, server, db, schema, table, pk_cols }) => {
                 let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
@@ -1242,6 +1256,7 @@ impl App {
             KeyCode::Char('c') => self.table_columns()?,
             KeyCode::Char('s') => self.show_definition(),
             KeyCode::Char('S') => self.object_stats(),
+            KeyCode::Char('D') => self.object_depends(),
             KeyCode::Char('d') => self.toggle_dashboard(),
             KeyCode::Char('/') => self.open_search(),
             KeyCode::Char('n') => self.on_tree_n(),
@@ -1341,6 +1356,7 @@ impl App {
                 self.status = tab.grid_view.clear_filter(&tab.result, &mut tab.result_state);
             }
             KeyCode::Char('e') => self.start_cell_edit(),
+            KeyCode::Enter if self.view == View::Query => self.jump_to_depends_row(),
             KeyCode::Char('D') => self.start_row_delete(),
             KeyCode::Char('a') | KeyCode::Char('i') => self.start_row_insert(),
             KeyCode::Char('x') => {
@@ -1865,6 +1881,59 @@ impl App {
             let (res, status) = stats::fetch(&conn, &tpl, &target).await?;
             Ok(Outcome::Rows { res, status })
         });
+    }
+
+    /// Dépendances (« Dépend de ») et dépendants (« Dépendants ») de l'objet sélectionné (`D`).
+    fn object_depends(&mut self) {
+        let Some(n) = self.nodes.get(self.selected).cloned() else {
+            return;
+        };
+        let default_db = &self.servers[n.server].dbname;
+        let active_db = self
+            .current()
+            .and_then(|(srv, db)| (*srv == n.server).then_some(db.as_str()));
+        let target = match DependsTarget::from_node(&n, default_db, active_db) {
+            Ok(t) => t,
+            Err(msg) => {
+                self.status = msg.into();
+                return;
+            }
+        };
+        let srv = target.server();
+        let db = target.db().to_string();
+        let label = target.busy_label();
+        self.view = View::Query;
+        self.spawn_for_tab(srv, &db, label, move |conn, tpl| async move {
+            let (res, view, status) = depends::fetch(&conn, &tpl, &target).await?;
+            Ok(Outcome::Depends { res, view, status })
+        });
+    }
+
+    /// Saute dans l'arbre vers l'objet de la ligne sélectionnée dans la grille des dépendances (`Entrée`).
+    fn jump_to_depends_row(&mut self) {
+        let tab = self.tabs.active();
+        let Some(view) = &tab.depends else {
+            return;
+        };
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        let Some(orig_row) = tab.selected_original_row() else {
+            return;
+        };
+        match view.row_target(orig_row).cloned() {
+            Some(RowTarget::Navigable { steps, status }) => {
+                self.search.start_reveal_steps(steps, status);
+                self.advance_search_reveal();
+            }
+            Some(RowTarget::Unreachable { reason }) => {
+                self.status = reason;
+            }
+            Some(RowTarget::SectionHeader | RowTarget::EmptyPlaceholder) | None => {
+                self.status = "Sélectionne une ligne d'objet puis appuie sur Entrée pour l'atteindre dans l'arbre.".into();
+            }
+        }
     }
 
     /// Colonnes d'une table ou d'une vue, en détail (une ligne par colonne).

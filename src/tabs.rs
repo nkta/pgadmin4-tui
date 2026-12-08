@@ -18,6 +18,7 @@ use ratatui::widgets::{Block, BorderType, Clear, Paragraph, TableState};
 use ratatui_textarea::TextArea;
 
 use crate::db::QueryResult;
+use crate::depends::DependsView;
 use crate::edit::GridEdit;
 use crate::gridview::GridView;
 use crate::files::TabFile;
@@ -56,6 +57,8 @@ pub struct QueryTab {
     pub edit: GridEdit,
     /// Tri et filtre côté client sur la grille de résultats.
     pub grid_view: GridView,
+    /// Métadonnées de navigation (touche `Entrée`) lorsque la grille affiche des dépendances (`D`).
+    pub depends: Option<DependsView>,
     /// Vrai tant qu'une requête lancée depuis cet onglet est en cours.
     pub running: bool,
     /// Vrai si la dernière requête lancée depuis cet onglet a échoué.
@@ -80,6 +83,7 @@ impl QueryTab {
             col_offset: 0,
             edit: GridEdit::default(),
             grid_view: GridView::default(),
+            depends: None,
             running: false,
             has_error: false,
             last_error: None,
@@ -154,6 +158,7 @@ impl QueryTab {
         self.col_offset = 0;
         self.edit.reset_cursor();
         self.grid_view.reset();
+        self.depends = None;
         self.result_state = TableState::default();
         if !self.result.rows.is_empty() {
             self.result_state.select(Some(0));
@@ -539,6 +544,17 @@ impl TabManager {
         Some(Routed { tab_title: tab.title(), is_active })
     }
 
+    /// Dépose un résultat de dépendances (`Outcome::Depends`) et sa table de navigation dans l'onglet.
+    pub fn route_depends(&mut self, id: TabId, res: QueryResult, view: DependsView) -> Option<Routed> {
+        let is_active = self.active_id() == id;
+        let tab = self.get_mut_by_id(id)?;
+        tab.running = false;
+        tab.edit.clear_source();
+        tab.set_result(res);
+        tab.depends = Some(view);
+        Some(Routed { tab_title: tab.title(), is_active })
+    }
+
     /// Dépose un aperçu de table (`Outcome::TablePreview`) dans l'onglet d'origine.
     #[allow(clippy::too_many_arguments)]
     pub fn route_table_preview(
@@ -642,6 +658,11 @@ impl TabManager {
                 _ => {}
             }
             tab.edit.remap_server_removed(removed_idx);
+            if let Some(view) = &mut tab.depends
+                && !view.remap_server_removed(removed_idx)
+            {
+                tab.depends = None;
+            }
         }
     }
 }
