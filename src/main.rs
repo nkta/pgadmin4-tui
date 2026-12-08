@@ -1,6 +1,7 @@
 mod app;
 mod auth;
 mod backup;
+mod charts;
 mod complete;
 mod config;
 mod dashboard;

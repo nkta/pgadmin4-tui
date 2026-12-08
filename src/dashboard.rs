@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::Result;
 
+use crate::charts::{self, ChartScope, DashboardCharts, RawMetrics};
 use crate::db::{Db, QueryResult};
 use crate::templates::Templates;
 
@@ -44,123 +45,64 @@ impl Tab {
     }
 }
 
-/// Compteurs bruts lus dans `dashboard_stats.sql`.
-#[derive(Debug, Clone, Default)]
-pub struct Stats {
-    pub total: f64,
-    pub active: f64,
-    pub idle: f64,
-    pub xacts: f64,
-    pub commits: f64,
-    pub rollbacks: f64,
-    pub reads: f64,
-    pub hits: f64,
-}
-
 /// Résultat d'un rafraîchissement.
 pub struct Snapshot {
-    pub stats: Stats,
+    pub metrics: RawMetrics,
     pub table: QueryResult,
     pub at: Instant,
 }
 
 pub struct Dashboard {
     pub tab: Tab,
-    pub stats: Option<Stats>,
-    /// Transactions par seconde, calculées entre deux rafraîchissements.
-    pub tps: Option<f64>,
+    pub charts: DashboardCharts,
     pub last_refresh: Option<Instant>,
-    prev: Option<(f64, Instant)>,
 }
 
 impl Dashboard {
     pub fn new() -> Self {
-        Self { tab: Tab::Activity, stats: None, tps: None, last_refresh: None, prev: None }
+        Self {
+            tab: Tab::Activity,
+            charts: DashboardCharts::new(),
+            last_refresh: None,
+        }
     }
 
     pub fn due(&self) -> bool {
         self.last_refresh.is_none_or(|t| t.elapsed() >= REFRESH)
     }
 
-    /// Réinitialise le calcul des TPS (changement de serveur).
+    /// Définit le périmètre (serveur ou base) du tableau de bord.
+    pub fn set_scope(&mut self, scope: Option<ChartScope>) {
+        self.charts.set_scope(scope);
+    }
+
+    /// OID de la base filtrée, ou `None` au niveau serveur.
+    pub fn did(&self) -> Option<u32> {
+        self.charts.scope.as_ref().and_then(ChartScope::did)
+    }
+
+    /// Réinitialise l'historique et les taux (changement de serveur ou de base).
     pub fn reset(&mut self) {
-        self.stats = None;
-        self.tps = None;
-        self.prev = None;
+        self.charts.reset();
         self.last_refresh = None;
     }
 
     pub fn apply(&mut self, snap: &Snapshot) {
-        if let Some((prev_x, prev_t)) = self.prev {
-            let dt = snap.at.duration_since(prev_t).as_secs_f64();
-            if dt > 0.0 {
-                self.tps = Some(((snap.stats.xacts - prev_x) / dt).max(0.0));
-            }
-        }
-        self.prev = Some((snap.stats.xacts, snap.at));
-        self.stats = Some(snap.stats.clone());
+        self.charts.record(snap.metrics, snap.at);
         self.last_refresh = Some(snap.at);
     }
-
-    /// Ligne de résumé affichée au-dessus du tableau.
-    pub fn summary(&self) -> String {
-        let Some(s) = &self.stats else {
-            return "Chargement…".into();
-        };
-        let hit = if s.hits + s.reads > 0.0 { 100.0 * s.hits / (s.hits + s.reads) } else { 100.0 };
-        let tps = self.tps.map_or("…".into(), |t| format!("{t:.1}"));
-        format!(
-            "Sessions {} (actives {}, inactives {})   TPS {}   Commits {}   Rollbacks {}   Cache {:.1} %",
-            s.total, s.active, s.idle, tps, s.commits, s.rollbacks, hit
-        )
-    }
 }
 
-/// Exécute les requêtes du tableau de bord (statistiques + onglet courant).
-pub async fn fetch(db: &Db, tpl: &Templates, tab: Tab) -> Result<Snapshot> {
+/// Exécute les requêtes du tableau de bord (statistiques des 5 graphiques + onglet courant).
+pub async fn fetch(db: &Db, tpl: &Templates, tab: Tab, did: Option<u32>) -> Result<Snapshot> {
     let ctx = minijinja::context! {
-        chart_names => ["session_stats", "tps_stats", "bio_stats"],
+        chart_names => charts::CHART_NAMES,
+        did => did,
     };
     let sql = tpl.render("dashboard", "dashboard_stats.sql", db.version_num, ctx)?;
-    let stats = parse_stats(&db.run(&sql).await?);
+    let metrics = charts::parse_raw_metrics(&db.run(&sql).await?);
 
-    let sql = tpl.render("dashboard", tab.template(), db.version_num, minijinja::context! {})?;
+    let sql = tpl.render("dashboard", tab.template(), db.version_num, minijinja::context! { did => did })?;
     let table = db.run(&sql).await?;
-    Ok(Snapshot { stats, table, at: Instant::now() })
-}
-
-/// Lignes `(chart_name, chart_data JSON)` → `Stats`.
-fn parse_stats(res: &QueryResult) -> Stats {
-    let mut s = Stats::default();
-    for row in &res.rows {
-        let (Some(Some(name)), Some(Some(data))) = (row.first(), row.get(1)) else {
-            continue;
-        };
-        let Ok(json) = serde_json::from_str::<serde_json::Value>(data) else {
-            continue;
-        };
-        let get = |k: &str| match &json[k] {
-            serde_json::Value::Number(n) => n.as_f64().unwrap_or(0.0),
-            serde_json::Value::String(t) => t.parse().unwrap_or(0.0),
-            _ => 0.0,
-        };
-        match name.as_str() {
-            "session_stats" => {
-                s.total = get("Total");
-                s.active = get("Active");
-                s.idle = get("Idle");
-            }
-            "tps_stats" => {
-                s.xacts = get("Transactions");
-                s.commits = get("Commits");
-                s.rollbacks = get("Rollbacks");
-            }
-            "bio_stats" => {
-                s.reads = get("Reads");
-                s.hits = get("Hits");
-            }
-            _ => {}
-        }
-    }
-    s
+    Ok(Snapshot { metrics, table, at: Instant::now() })
 }

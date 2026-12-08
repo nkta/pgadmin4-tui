@@ -1099,6 +1099,9 @@ impl App {
                 let tab = self.tabs.active();
                 self.status = self.export.copy_row(&tab.result, tab.selected_original_row());
             }
+            KeyCode::Char('g') if self.view == View::Dashboard => {
+                self.status = self.dashboard.charts.toggle_visible();
+            }
             KeyCode::Char('d') => self.toggle_dashboard(),
             KeyCode::Char('q') => self.request_quit(false),
             _ => {}
@@ -1538,18 +1541,20 @@ impl App {
             self.status = "Tableau de bord fermé.".into();
             return;
         }
-        // Serveur visé : la connexion courante, sinon celui du nœud sélectionné.
-        let target = self.current().cloned().or_else(|| {
-            let n = self.nodes.get(self.selected)?;
-            Some((n.server, n.db.clone().unwrap_or_else(|| self.servers[n.server].dbname.clone())))
-        });
-        if target.is_none() {
+        // Cible et périmètre : nœud sélectionné dans l'arbre (serveur ou base), sinon connexion courante.
+        let Some((target, scope)) = crate::charts::resolve_dashboard_target(
+            &self.nodes,
+            self.selected,
+            &self.servers,
+            self.current(),
+        ) else {
             self.status = "Aucun serveur configuré.".into();
             return;
-        }
-        self.tabs.active_mut().target = target;
+        };
+        self.tabs.active_mut().target = Some(target);
         self.view = View::Dashboard;
         self.tabs.active_mut().edit.clear_source();
+        self.dashboard.set_scope(Some(scope));
         self.dashboard.reset();
         self.tabs.active_mut().result = QueryResult::default();
         self.reset_result_view();
@@ -1561,8 +1566,9 @@ impl App {
             return;
         };
         let tab = self.dashboard.tab;
+        let did = self.dashboard.did();
         self.spawn(srv, &db, tab.title(), move |conn, tpl| async move {
-            Ok(Outcome::Dashboard(dashboard::fetch(&conn, &tpl, tab).await?))
+            Ok(Outcome::Dashboard(dashboard::fetch(&conn, &tpl, tab, did).await?))
         });
     }
 

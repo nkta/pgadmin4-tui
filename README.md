@@ -84,7 +84,8 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `c` sur une table ou une vue | Colonnes en détail |
 | `b` sur une base, un schéma ou une table | Sauvegarde (`pg_dump`) : chemin, format (`custom`, `plain`, `directory`, `tar`) et options |
 | `R` sur une base | Restauration (`pg_restore` ou `psql -f`) depuis un fichier/dossier, avec confirmation explicite |
-| `d` | Ouvrir / fermer le tableau de bord |
+| `d` | Ouvrir / fermer le tableau de bord (niveau serveur ou filtré sur la base sélectionnée) |
+| `g` dans le tableau de bord | Masquer / afficher la bande de graphiques temporels |
 | `1` à `5` | Onglet du tableau de bord (activité, verrous, tx préparées, configuration, réplication) |
 | `Entrée` dans le tableau de bord (Activité / Verrous) | Afficher le détail complet de la session sélectionnée (requête complète, attente, `blocked_by`, horaires…) ; `Échap` ferme |
 | `K` dans le tableau de bord (Activité / Verrous) | Annuler la requête de la session sélectionnée (`pg_cancel_backend`) après confirmation (`o` / `n`) |
@@ -340,6 +341,23 @@ Inspirés des boîtes de dialogue « Create / Properties / Drop » de pgAdmin4, 
 
 Les templates SQL correspondants se trouvent dans `templates/forms/<objet>/<version>/` (`create.sql`, `update.sql`, `delete.sql`, `signature.sql`).
 
+## Graphiques du tableau de bord
+
+Inspiré du Dashboard de pgAdmin4, le tableau de bord (`d`) affiche en haut de l'écran une bande de cinq graphiques temporels (courbes Braille multi-séries `ratatui::widgets::Chart`) mis à jour automatiquement toutes les 2 secondes :
+
+- **Sessions** (`session_stats`) : sessions totales, actives et inactives (jauges instantanées).
+- **TPS** (`tps_stats`) : transactions par seconde (total, commits et rollbacks), calculées par différence entre deux mesures successives.
+- **Tuples in** (`ti_stats`) : insertions, mises à jour et suppressions par seconde.
+- **Tuples out** (`to_stats`) : tuples extraits (`fetched`) et renvoyés (`returned`) par seconde.
+- **Block I/O** (`bio_stats`) : blocs lus depuis le cache partagé (`hits`) et depuis le disque (`reads`) par seconde, avec taux de cache.
+
+Fonctionnement :
+- **Historique glissant** : conserve jusqu'à 60 points en mémoire (~2 minutes à 2 s d'intervalle) pour chaque série ; la valeur courante s'affiche dans le titre de chaque graphique et le détail coloré dans sa légende inférieure. Les compteurs remis à zéro (par exemple après `pg_stat_reset()` ou un redémarrage) sont bornés à `0/s` sans valeur négative aberrante.
+- **Périmètre serveur ou base** : ouvrir le tableau de bord sur un nœud **Serveur** (ou un rôle) agrège toutes les bases ; l'ouvrir sur un nœud **Base** (ou un objet à l'intérieur d'une base) filtre automatiquement les graphiques et les onglets `Activité`, `Verrous` et `Tx préparées` sur l'OID (`did`) de cette base, comme pgAdmin4.
+- **Affichage / masquage (`g`)** : depuis le tableau de bord, la touche `g` masque ou réaffiche instantanément la bande de graphiques pour dégager plus de lignes à la grille. Sur un terminal très court, la mise en page s'adapte automatiquement (2 rangées, 1 rangée compacte, ou masquage automatique si l'espace est insuffisant).
+
+Les requêtes correspondantes utilisent le template officiel pgAdmin4 `templates/dashboard/default/dashboard_stats.sql` (paramétré par `chart_names` et `did`).
+
 ## Actions sur les sessions du tableau de bord
 
 Comme les boutons « Cancel query » et « Terminate session » de l'onglet Sessions de pgAdmin4, les onglets **Activité** (`1`) et **Verrous** (`2`) du tableau de bord (`d`) permettent d'inspecter et de contrôler les sessions PostgreSQL :
@@ -373,6 +391,7 @@ Comme les actions « Register > Server », « Properties » et « Delete/Drop se
 | `src/highlight.rs` | Coloration syntaxique SQL PostgreSQL et rendu personnalisé de l'éditeur |
 | `src/complete.rs` | Autocomplétion SQL contextuelle, cache catalogue et fenêtre sous le curseur |
 | `src/dashboard.rs` | Tableau de bord (templates pgAdmin) |
+| `src/charts.rs` | Graphiques temporels du tableau de bord (historique glissant, taux/s, filtrage serveur/base, touche `g`) |
 | `src/sessions.rs` | Actions sur les sessions du tableau de bord (`K`, `X`, `Entrée`, conservation de sélection par PID) |
 | `src/edit.rs` | Curseur de cellule, édition et suppression dans la grille |
 | `src/gridview.rs` | Tri et filtre côté client de la grille de résultats (`o`, `f`, `F`) |

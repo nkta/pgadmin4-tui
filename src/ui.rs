@@ -164,7 +164,9 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
     let view = app.view;
     let focus = app.focus;
     let dashboard_tab = app.dashboard.tab;
-    let dashboard_summary = (view == View::Dashboard).then(|| app.dashboard.summary());
+    let dashboard_scope = (view == View::Dashboard)
+        .then(|| app.dashboard.charts.scope.as_ref().map(|s| s.badge()))
+        .flatten();
     let tab = app.tabs.active_mut();
     let mut vis = crate::edit::compute_visible_columns(
         &tab.result,
@@ -180,7 +182,11 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
         view == View::Query && tab.edit.is_editable(),
     );
     let outer = if view == View::Dashboard {
-        let mut spans = vec![Span::raw(" Tableau de bord ")];
+        let title_prefix = match &dashboard_scope {
+            Some(badge) => format!(" Tableau de bord ({badge}) "),
+            None => " Tableau de bord ".into(),
+        };
+        let mut spans = vec![Span::raw(title_prefix)];
         for (i, dtab) in Tab::ALL.iter().enumerate() {
             let label = format!(" {} {} ", i + 1, dtab.title());
             spans.push(if *dtab == dashboard_tab {
@@ -196,14 +202,8 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
     };
     let mut area_table = outer.inner(area);
     f.render_widget(outer, area);
-    if let Some(summary_text) = dashboard_summary {
-        let [summary, rest] = Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).areas(area_table);
-        let mut lines = vec![Line::from(Span::styled(summary_text, Style::default().fg(Color::Green)))];
-        if let Some(hint) = crate::sessions::dashboard_hint(dashboard_tab) {
-            lines.push(Line::from(Span::styled(hint, Style::default().fg(Color::DarkGray))));
-        }
-        f.render_widget(Paragraph::new(lines), summary);
-        area_table = rest;
+    if view == View::Dashboard {
+        area_table = crate::charts::draw_dashboard_header(f, &app.dashboard.charts, dashboard_tab, area_table);
     }
     let area = area_table;
 
