@@ -300,14 +300,237 @@ impl App {
                 db.clone(),
             ));
         }
+        self.view = View::Query;
+        self.spawn_editor_or_macro_query(srv, &db, "Exécution", sql);
+    }
+
+    fn spawn_editor_or_macro_query(&mut self, srv: usize, db: &str, label: &str, sql: String) {
         let tab_id = self.tabs.active_id();
         let state = self.tabs.active().tx;
-        let util_conn = self.conns.get(&(srv, db.clone())).cloned();
-        self.view = View::Query;
-        self.spawn_tab_query(tab_id, srv, &db, "Exécution", move |conn, _| async move {
-            let outcome = transaction::execute_query(&conn, util_conn.as_deref(), &sql, state).await;
-            Ok(Outcome::TxQuery(outcome))
-        });
+        let util_conn = self.conns.get(&(srv, db.to_string())).cloned();
+        let had_cursor = self.tabs.active().pager.has_open_cursor();
+        let same_conn_key = (srv, db.to_string());
+        if had_cursor
+            && let Some((_, old_conn)) = self
+                .transactions
+                .get_any_conn(tab_id)
+                .filter(|(k, _)| *k != same_conn_key)
+        {
+            self.rt.spawn(async move {
+                pager::close_cursor(&old_conn).await;
+            });
+        }
+        let close_prev = had_cursor && self.transactions.get_conn(tab_id, &same_conn_key).is_some();
+
+        if let Some(cursor_sql) = pager::cursor_query_for(&sql, &state) {
+            let max_rows = self.max_rows;
+            self.spawn_tab_query(tab_id, srv, db, label, move |conn, _| async move {
+                let outcome =
+                    pager::open_and_fetch_first(&conn, &sql, &cursor_sql, close_prev, max_rows)
+                        .await;
+                Ok(Outcome::PagerFirst(outcome))
+            });
+        } else {
+            self.tabs.active_mut().pager.reset();
+            self.spawn_tab_query(tab_id, srv, db, label, move |conn, _| async move {
+                if close_prev {
+                    pager::close_cursor(&conn).await;
+                }
+                let outcome =
+                    transaction::execute_query(&conn, util_conn.as_deref(), &sql, state).await;
+                Ok(Outcome::TxQuery(outcome))
+            });
+        }
+    }
+
+    // ---------- Chargement progressif par curseur serveur ----------
+
+    pub(super) fn maybe_prefetch_next_page(&mut self) {
+        if self.busy.is_some() {
+            return;
+        }
+        let tab = self.tabs.active();
+        let Some(selected) = tab.result_state.selected() else {
+            return;
+        };
+        let visible_len = tab.visible_row_count();
+        if tab.pager.should_prefetch(selected, visible_len) {
+            self.fetch_next_page();
+        }
+    }
+
+    pub(super) fn fetch_next_page(&mut self) {
+        if self.busy.is_some() || !self.tabs.active().pager.has_more() {
+            return;
+        }
+        let tab_id = self.tabs.active_id();
+        let Some(((srv, db), _)) = self.transactions.get_any_conn(tab_id) else {
+            self.tabs
+                .active_mut()
+                .pager
+                .apply_status(pager::PagerFetchStatus::Cancelled, self.max_rows);
+            return;
+        };
+        let loaded = self.tabs.active().result.rows.len();
+        let max_rows = self.max_rows;
+        self.tabs.active_mut().pager.mark_loading();
+        self.spawn_tab_query(
+            tab_id,
+            srv,
+            &db,
+            "Chargement du lot suivant",
+            move |conn, _| async move {
+                let out = pager::fetch_next(&conn, loaded, max_rows).await;
+                Ok(Outcome::PagerMore(out))
+            },
+        );
+    }
+
+    pub(super) fn fetch_all_pages(
+        &mut self,
+        jump_to_end: bool,
+        pending_action: Option<PendingGridAction>,
+    ) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        if !self.tabs.active().pager.has_more() {
+            if jump_to_end {
+                let n = self.tabs.active().visible_row_count();
+                if n > 0 {
+                    self.tabs.active_mut().result_state.select(Some(n - 1));
+                }
+            }
+            if let Some(action) = pending_action {
+                self.execute_grid_action(action);
+            }
+            return;
+        }
+        let tab_id = self.tabs.active_id();
+        let Some(((srv, db), _)) = self.transactions.get_any_conn(tab_id) else {
+            self.tabs
+                .active_mut()
+                .pager
+                .apply_status(pager::PagerFetchStatus::Cancelled, self.max_rows);
+            return;
+        };
+        let loaded = self.tabs.active().result.rows.len();
+        let max_rows = self.max_rows;
+        let cancel_flag = Arc::new(AtomicBool::new(false));
+        self.pager_cancel = Some(cancel_flag.clone());
+        self.tabs.active_mut().pager.mark_loading();
+        self.spawn_tab_query(
+            tab_id,
+            srv,
+            &db,
+            "Chargement complet",
+            move |conn, _| async move {
+                let out = pager::fetch_all(
+                    &conn,
+                    loaded,
+                    max_rows,
+                    cancel_flag,
+                    jump_to_end,
+                    pending_action,
+                )
+                .await;
+                Ok(Outcome::PagerMore(out))
+            },
+        );
+    }
+
+    pub(super) fn close_active_cursor_on_esc(&mut self) {
+        if self.busy.is_some() || !self.tabs.active().pager.has_open_cursor() {
+            return;
+        }
+        let tab_id = self.tabs.active_id();
+        let Some(((srv, db), _)) = self.transactions.get_any_conn(tab_id) else {
+            self.tabs
+                .active_mut()
+                .pager
+                .apply_status(pager::PagerFetchStatus::Cancelled, self.max_rows);
+            return;
+        };
+        self.spawn_tab_query(
+            tab_id,
+            srv,
+            &db,
+            "Fermeture du curseur",
+            move |conn, _| async move {
+                pager::close_cursor(&conn).await;
+                Ok(Outcome::PagerClosed)
+            },
+        );
+    }
+
+    pub(super) fn close_tab_cursor_if(&self, tab_id: TabId, had_cursor: bool) {
+        if had_cursor
+            && let Some((_, conn)) = self.transactions.get_any_conn(tab_id)
+        {
+            self.rt.spawn(async move {
+                pager::close_cursor(&conn).await;
+            });
+        }
+    }
+
+    pub(super) fn trigger_grid_action(&mut self, action: PendingGridAction) {
+        let tab = self.tabs.active();
+        let has_data = match action {
+            PendingGridAction::Filter => !tab.result.columns.is_empty(),
+            PendingGridAction::Sort | PendingGridAction::Export => {
+                !tab.result.columns.is_empty() && !tab.result.rows.is_empty()
+            }
+        };
+        let clearing_sort = action == PendingGridAction::Sort
+            && tab.grid_view.sort().is_some_and(|s| {
+                s.col == tab.edit.selected_col && s.dir == crate::gridview::SortDirection::Desc
+            });
+        if has_data && !clearing_sort && tab.pager.has_more() {
+            self.status =
+                self.pager_prompt.open(action, tab.result.rows.len(), self.max_rows);
+            return;
+        }
+        self.execute_grid_action(action);
+    }
+
+    pub(super) fn execute_grid_action(&mut self, action: PendingGridAction) {
+        match action {
+            PendingGridAction::Sort => {
+                let tab = self.tabs.active_mut();
+                let msg = tab.grid_view.toggle_sort(
+                    tab.edit.selected_col,
+                    &tab.result,
+                    &mut tab.result_state,
+                );
+                self.status = pager::annotate_partial_status(msg, tab.result.rows.len(), &tab.pager);
+            }
+            PendingGridAction::Filter => {
+                let tab = self.tabs.active_mut();
+                let msg = tab.grid_view.start_filter_prompt(&tab.result);
+                self.status = pager::annotate_partial_status(msg, tab.result.rows.len(), &tab.pager);
+            }
+            PendingGridAction::Export => {
+                let tab = self.tabs.active();
+                let visible = tab.grid_view.visible_result(&tab.result);
+                let msg = self.export.start_prompt(&visible);
+                let msg = tab.grid_view.export_prompt_status(&tab.result, msg);
+                self.status = pager::annotate_partial_status(msg, tab.result.rows.len(), &tab.pager);
+            }
+        }
+    }
+
+    pub(super) fn handle_pager_prompt_action(&mut self, action: PagerPromptAction) {
+        match action {
+            PagerPromptAction::Consumed => {}
+            PagerPromptAction::Cancelled(msg) => self.status = msg,
+            PagerPromptAction::LoadAllThen(grid_action) => {
+                self.fetch_all_pages(false, Some(grid_action));
+            }
+            PagerPromptAction::ContinueLoaded(grid_action) => {
+                self.execute_grid_action(grid_action);
+            }
+        }
     }
 
     // ---------- Formatage SQL (Alt+F) et macros (Alt+0 / Alt+M / Ctrl+Alt+1..9) ----------
@@ -369,15 +592,9 @@ impl App {
             self.server_name(srv).to_string(),
             db.clone(),
         ));
-        let tab_id = self.tabs.active_id();
-        let state = self.tabs.active().tx;
-        let util_conn = self.conns.get(&(srv, db.clone())).cloned();
         let label = format!("Macro {slot} : {name}");
         self.view = View::Query;
-        self.spawn_tab_query(tab_id, srv, &db, &label, move |conn, _| async move {
-            let outcome = transaction::execute_query(&conn, util_conn.as_deref(), &sql, state).await;
-            Ok(Outcome::TxQuery(outcome))
-        });
+        self.spawn_editor_or_macro_query(srv, &db, &label, sql);
     }
 
     pub(super) fn start_cell_edit(&mut self) {

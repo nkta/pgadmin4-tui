@@ -69,6 +69,8 @@ pub struct QueryTab {
     pub last_error: Option<String>,
     /// Mode et état de la transaction manuelle propres à cet onglet.
     pub tx: TxState,
+    /// État du chargement progressif via curseur serveur (`src/pager.rs`).
+    pub pager: crate::pager::PagerState,
 }
 
 impl QueryTab {
@@ -91,6 +93,7 @@ impl QueryTab {
             has_error: false,
             last_error: None,
             tx: TxState::default(),
+            pager: crate::pager::PagerState::default(),
         }
     }
 
@@ -163,9 +166,33 @@ impl QueryTab {
         self.grid_view.reset();
         self.depends = None;
         self.schema_diff = None;
+        self.pager.reset();
         self.result_state = TableState::default();
         if !self.result.rows.is_empty() {
             self.result_state.select(Some(0));
+        }
+    }
+
+    /// Ajoute un lot de lignes issues du curseur serveur en préservant le tri, le filtre
+    /// et la sélection courante (ou en sautant à la dernière ligne si `jump_to_end` est vrai).
+    pub fn append_pager_rows(&mut self, rows: Vec<Vec<Option<String>>>, jump_to_end: bool) {
+        self.clear_error();
+        let orig_row = self.selected_original_row();
+        if !rows.is_empty() {
+            self.result.rows.extend(rows);
+            self.result.message = format!("{} ligne(s)", self.result.rows.len());
+            if self.grid_view.is_active() {
+                self.grid_view
+                    .rebuild_keeping_row(&self.result, orig_row, &mut self.result_state);
+            } else if self.result_state.selected().is_none() {
+                self.result_state.select(Some(0));
+            }
+        }
+        if jump_to_end {
+            let n = self.visible_row_count();
+            if n > 0 {
+                self.result_state.select(Some(n - 1));
+            }
         }
     }
 
@@ -455,6 +482,7 @@ impl TabManager {
         for &id in ids {
             if let Some(tab) = self.get_mut_by_id(id) {
                 tab.tx.status = TxStatus::Idle;
+                tab.pager.reset();
             }
         }
     }

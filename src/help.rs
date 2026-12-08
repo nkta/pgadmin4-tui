@@ -362,7 +362,17 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Results,
         keys: "Home / End",
-        description: "Aller à la première / dernière ligne",
+        description: "Aller à la première / dernière ligne chargée (charge le lot suivant près de la fin)",
+    },
+    Shortcut {
+        group: HelpGroup::Results,
+        keys: "Ctrl+End",
+        description: "Charger toutes les lignes restantes du curseur (limite max_rows) et aller à la fin",
+    },
+    Shortcut {
+        group: HelpGroup::Results,
+        keys: "Échap",
+        description: "Fermer le curseur serveur ouvert ou interrompre le chargement (lignes chargées conservées)",
     },
     Shortcut {
         group: HelpGroup::Results,

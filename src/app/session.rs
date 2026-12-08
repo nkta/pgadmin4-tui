@@ -132,7 +132,11 @@ impl App {
             TxShortcut::ToggleAutoCommit => {
                 let tab = self.tabs.active();
                 if !tab.tx.is_manual() {
+                    let had_cursor = tab.pager.has_open_cursor();
                     self.tabs.active_mut().tx.mode = TxMode::Manual;
+                    if had_cursor {
+                        self.close_active_cursor_on_esc();
+                    }
                     self.status = "Mode transaction manuelle activé (F9 : COMMIT · F10 : ROLLBACK).".into();
                 } else if tab.tx.has_open_tx() {
                     let id = tab.id;
