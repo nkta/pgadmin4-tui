@@ -2248,6 +2248,8 @@ mod tests {
                 sslcert: None,
                 sslkey: None,
                 pg_bin_dir: None,
+                color: None,
+                read_only: false,
             };
             let db = Db::connect(&srv, "demo").await.expect("connexion PG demo");
 

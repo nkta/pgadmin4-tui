@@ -495,7 +495,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Modals,
         keys: "Serveurs (A / E)",
-        description: "Tab/↑/↓ champs · Ctrl+T tester la connexion · Ctrl+S enregistrer · Échap annuler",
+        description: "Tab/↑/↓ champs · Ctrl+U vider · Alt+←/→ couleur · Espace TLS / lecture seule · Ctrl+T tester · Ctrl+S enregistrer · Échap annuler",
     },
     Shortcut {
         group: HelpGroup::Modals,

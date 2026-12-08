@@ -1461,6 +1461,8 @@ mod tests {
                 sslcert: None,
                 sslkey: None,
                 pg_bin_dir: None,
+                color: None,
+                read_only: false,
             }],
         };
         let mut app = App::new(cfg).unwrap();
@@ -1534,6 +1536,8 @@ mod tests {
             sslcert: None,
             sslkey: None,
             pg_bin_dir: None,
+            color: None,
+            read_only: false,
         };
 
         // Prépare un schéma isolé `tx_test` (sans jamais toucher au schéma `ventes`).

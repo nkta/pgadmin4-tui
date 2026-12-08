@@ -24,6 +24,7 @@ use crate::auth::{AuthFailure, classify_connect_error};
 use crate::config::{Config, Server};
 use crate::db::Db;
 use crate::forms::TextInput;
+use crate::server_meta::{cycle_color_preset, parse_color, validate_color};
 use crate::tls::SslMode;
 
 /// Modes TLS disponibles dans le sélecteur du formulaire.
@@ -59,10 +60,12 @@ pub enum ServerField {
     SslCert,
     SslKey,
     PgBinDir,
+    Color,
+    ReadOnly,
 }
 
 impl ServerField {
-    const ALL: [ServerField; 10] = [
+    const ALL: [ServerField; 12] = [
         ServerField::Name,
         ServerField::Host,
         ServerField::Port,
@@ -73,6 +76,8 @@ impl ServerField {
         ServerField::SslCert,
         ServerField::SslKey,
         ServerField::PgBinDir,
+        ServerField::Color,
+        ServerField::ReadOnly,
     ];
 
     fn index(self) -> usize {
@@ -101,6 +106,8 @@ impl ServerField {
             ServerField::SslCert => "Certificat client",
             ServerField::SslKey => "Clé client",
             ServerField::PgBinDir => "Binaires PG",
+            ServerField::Color => "Couleur",
+            ServerField::ReadOnly => "Lecture seule",
         }
     }
 
@@ -116,15 +123,10 @@ impl ServerField {
             ServerField::SslCert => "sslcert (optionnel, avec sslkey)",
             ServerField::SslKey => "sslkey (optionnel, avec sslcert)",
             ServerField::PgBinDir => "pg_bin_dir (optionnel, ex. /usr/lib/postgresql/17/bin)",
+            ServerField::Color => "nom (red, orange, green…) ou #RRGGBB · Alt+←/→",
+            ServerField::ReadOnly => "",
         }
     }
-}
-
-/// Mode d'ouverture du formulaire serveur.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FormMode {
-    Add,
-    Edit { index: usize },
 }
 
 /// Brouillon brut des champs du formulaire, utilisé pour la validation pure.
@@ -140,6 +142,8 @@ pub struct ServerDraft {
     pub sslcert: String,
     pub sslkey: String,
     pub pg_bin_dir: String,
+    pub color: String,
+    pub read_only: bool,
 }
 
 /// Valide les champs du formulaire et construit un `Server` prêt à être enregistré.
@@ -195,6 +199,7 @@ pub fn validate_server_draft(
     let sslcert = opt_path(&draft.sslcert);
     let sslkey = opt_path(&draft.sslkey);
     let pg_bin_dir = opt_path(&draft.pg_bin_dir);
+    let color = validate_color(&draft.color)?;
 
     if sslcert.is_some() != sslkey.is_some() {
         return Err(
@@ -214,7 +219,16 @@ pub fn validate_server_draft(
         sslcert,
         sslkey,
         pg_bin_dir,
+        color,
+        read_only: draft.read_only,
     })
+}
+
+/// Mode d'ouverture du formulaire serveur.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FormMode {
+    Add,
+    Edit { index: usize },
 }
 
 fn opt_path(raw: &str) -> Option<PathBuf> {
@@ -236,6 +250,7 @@ pub fn connection_changed(old: &Server, new: &Server) -> bool {
         || old.sslrootcert != new.sslrootcert
         || old.sslcert != new.sslcert
         || old.sslkey != new.sslkey
+        || old.read_only != new.read_only
 }
 
 /// Indique si l'identité réseau (hôte/port/utilisateur) a changé.
@@ -275,6 +290,17 @@ fn set_optional_path(table: &mut Table, key: &str, path: Option<&Path>) {
     }
 }
 
+fn set_optional_str(table: &mut Table, key: &str, val: Option<&str>) {
+    match val {
+        Some(s) if !s.trim().is_empty() => {
+            set_value_preserving_decor(table, key, Value::from(s));
+        }
+        _ => {
+            table.remove(key);
+        }
+    }
+}
+
 fn build_server_table(server: &Server, with_leading_blank: bool) -> Table {
     let mut table = Table::new();
     if with_leading_blank {
@@ -292,6 +318,10 @@ fn build_server_table(server: &Server, with_leading_blank: bool) -> Table {
     set_optional_path(&mut table, "sslcert", server.sslcert.as_deref());
     set_optional_path(&mut table, "sslkey", server.sslkey.as_deref());
     set_optional_path(&mut table, "pg_bin_dir", server.pg_bin_dir.as_deref());
+    set_optional_str(&mut table, "color", server.color.as_deref());
+    if server.read_only {
+        table.insert("read_only", toml_edit::value(true));
+    }
     table
 }
 
@@ -308,6 +338,10 @@ fn apply_server_to_table(table: &mut Table, server: &Server) {
     set_optional_path(table, "sslcert", server.sslcert.as_deref());
     set_optional_path(table, "sslkey", server.sslkey.as_deref());
     set_optional_path(table, "pg_bin_dir", server.pg_bin_dir.as_deref());
+    set_optional_str(table, "color", server.color.as_deref());
+    if table.contains_key("read_only") || server.read_only {
+        set_value_preserving_decor(table, "read_only", Value::from(server.read_only));
+    }
     // Remarque : on ne touche jamais à une éventuelle clé `password` historique
     // ni aux clés personnalisées inconnues.
 }
@@ -598,19 +632,172 @@ fn format_test_error(err: &anyhow::Error) -> String {
 
 // ---------- Modales & panneau ServerPanel ----------
 
+/// Champ texte de la modale serveur gérant :
+/// - les valeurs pré-remplies par défaut (sélectionnées au focus pour être remplacées à la 1re frappe),
+/// - `Ctrl+U` (vider le champ),
+/// - `Ctrl+A` (sélectionner tout le contenu).
+struct FieldInput {
+    inner: TextInput,
+    is_default: bool,
+    selected_all: bool,
+}
+
+impl FieldInput {
+    fn new(val: &str) -> Self {
+        Self {
+            inner: TextInput::new(val),
+            is_default: false,
+            selected_all: false,
+        }
+    }
+
+    fn with_default(val: &str) -> Self {
+        Self {
+            inner: TextInput::new(val),
+            is_default: !val.is_empty(),
+            selected_all: false,
+        }
+    }
+
+    fn value(&self) -> String {
+        self.inner.value()
+    }
+
+    fn set(&mut self, val: &str) {
+        self.inner.set(val);
+        self.is_default = false;
+        self.selected_all = false;
+    }
+
+    fn on_focus(&mut self) {
+        if self.is_default && !self.inner.value().is_empty() {
+            self.selected_all = true;
+        }
+    }
+
+    fn on_blur(&mut self) {
+        self.selected_all = false;
+    }
+
+    fn handle_key(&mut self, key: KeyEvent) -> bool {
+        if key.modifiers.contains(KeyModifiers::CONTROL) {
+            match key.code {
+                KeyCode::Char('u') | KeyCode::Char('U') => {
+                    self.inner.set("");
+                    self.is_default = false;
+                    self.selected_all = false;
+                    return true;
+                }
+                KeyCode::Char('a') | KeyCode::Char('A') => {
+                    if !self.inner.value().is_empty() {
+                        self.selected_all = true;
+                    }
+                    return false;
+                }
+                _ => {}
+            }
+        }
+
+        if self.selected_all {
+            match key.code {
+                KeyCode::Char(c)
+                    if !key
+                        .modifiers
+                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                {
+                    let mut s = String::with_capacity(c.len_utf8());
+                    s.push(c);
+                    self.inner.set(&s);
+                    self.is_default = false;
+                    self.selected_all = false;
+                    return true;
+                }
+                KeyCode::Backspace | KeyCode::Delete => {
+                    self.inner.set("");
+                    self.is_default = false;
+                    self.selected_all = false;
+                    return true;
+                }
+                KeyCode::Left | KeyCode::Home => {
+                    self.selected_all = false;
+                    self.inner
+                        .handle_key(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE));
+                    return false;
+                }
+                KeyCode::Right | KeyCode::End => {
+                    self.selected_all = false;
+                    self.inner
+                        .handle_key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE));
+                    return false;
+                }
+                _ => {
+                    self.selected_all = false;
+                }
+            }
+        }
+
+        let before = self.inner.value();
+        let handled = self.inner.handle_key(key);
+        if self.inner.value() != before {
+            self.is_default = false;
+        }
+        handled
+    }
+
+    fn render_line(&self, width: usize, focused: bool, placeholder: &str) -> Line<'static> {
+        let val = self.inner.value();
+        if focused && self.selected_all && !val.is_empty() {
+            let shown: String = val.chars().take(width.max(1)).collect();
+            let mut spans = vec![Span::styled(
+                shown.clone(),
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+            )];
+            let tag = " (défaut)";
+            if self.is_default && shown.chars().count() + tag.chars().count() <= width {
+                spans.push(Span::styled(
+                    tag,
+                    Style::default().fg(Color::DarkGray).italic(),
+                ));
+            }
+            return Line::from(spans);
+        }
+        if !focused && self.is_default && !val.is_empty() {
+            let shown: String = val.chars().take(width.max(1)).collect();
+            let mut spans = vec![Span::styled(
+                shown.clone(),
+                Style::default().fg(Color::Gray),
+            )];
+            let tag = " (défaut)";
+            if shown.chars().count() + tag.chars().count() <= width {
+                spans.push(Span::styled(
+                    tag,
+                    Style::default().fg(Color::DarkGray).italic(),
+                ));
+            }
+            return Line::from(spans);
+        }
+        self.inner.render_line(width, focused, placeholder)
+    }
+}
+
 struct ServerForm {
     mode: FormMode,
     focus: ServerField,
-    name: TextInput,
-    host: TextInput,
-    port: TextInput,
-    user: TextInput,
-    dbname: TextInput,
+    name: FieldInput,
+    host: FieldInput,
+    port: FieldInput,
+    user: FieldInput,
+    dbname: FieldInput,
     sslmode: SslMode,
-    sslrootcert: TextInput,
-    sslcert: TextInput,
-    sslkey: TextInput,
-    pg_bin_dir: TextInput,
+    sslrootcert: FieldInput,
+    sslcert: FieldInput,
+    sslkey: FieldInput,
+    pg_bin_dir: FieldInput,
+    color: FieldInput,
+    read_only: bool,
     existing_names: Vec<String>,
     existing_password: Option<String>,
     session_password: Option<String>,
@@ -624,16 +811,18 @@ impl ServerForm {
         Self {
             mode: FormMode::Add,
             focus: ServerField::Name,
-            name: TextInput::new(""),
-            host: TextInput::new("localhost"),
-            port: TextInput::new("5432"),
-            user: TextInput::new("postgres"),
-            dbname: TextInput::new("postgres"),
+            name: FieldInput::new(""),
+            host: FieldInput::with_default("localhost"),
+            port: FieldInput::with_default("5432"),
+            user: FieldInput::with_default("postgres"),
+            dbname: FieldInput::with_default("postgres"),
             sslmode: SslMode::Prefer,
-            sslrootcert: TextInput::new(""),
-            sslcert: TextInput::new(""),
-            sslkey: TextInput::new(""),
-            pg_bin_dir: TextInput::new(""),
+            sslrootcert: FieldInput::new(""),
+            sslcert: FieldInput::new(""),
+            sslkey: FieldInput::new(""),
+            pg_bin_dir: FieldInput::new(""),
+            color: FieldInput::new(""),
+            read_only: false,
             existing_names,
             existing_password: None,
             session_password: None,
@@ -650,29 +839,45 @@ impl ServerForm {
         session_password: Option<String>,
     ) -> Self {
         let path_input = |p: &Option<PathBuf>| match p {
-            Some(path) => TextInput::new(path.to_string_lossy().as_ref()),
-            None => TextInput::new(""),
+            Some(path) => FieldInput::new(path.to_string_lossy().as_ref()),
+            None => FieldInput::new(""),
         };
         let port_str = server.port.to_string();
         Self {
             mode: FormMode::Edit { index },
             focus: ServerField::Name,
-            name: TextInput::new(server.name.as_str()),
-            host: TextInput::new(server.host.as_str()),
-            port: TextInput::new(port_str.as_str()),
-            user: TextInput::new(server.user.as_str()),
-            dbname: TextInput::new(server.dbname.as_str()),
+            name: FieldInput::new(server.name.as_str()),
+            host: FieldInput::new(server.host.as_str()),
+            port: FieldInput::new(port_str.as_str()),
+            user: FieldInput::new(server.user.as_str()),
+            dbname: FieldInput::new(server.dbname.as_str()),
             sslmode: server.sslmode,
             sslrootcert: path_input(&server.sslrootcert),
             sslcert: path_input(&server.sslcert),
             sslkey: path_input(&server.sslkey),
             pg_bin_dir: path_input(&server.pg_bin_dir),
+            color: FieldInput::new(server.color.as_deref().unwrap_or("")),
+            read_only: server.read_only,
             existing_names,
             existing_password: server.password.clone(),
             session_password,
             original_endpoint: Some((server.host.clone(), server.port, server.user.clone())),
             error: None,
             test_state: TestState::Idle,
+        }
+    }
+
+    fn set_focus(&mut self, next: ServerField) {
+        if self.focus == next {
+            return;
+        }
+        let prev = self.focus;
+        if let Some(input) = self.input_mut(prev) {
+            input.on_blur();
+        }
+        self.focus = next;
+        if let Some(input) = self.input_mut(next) {
+            input.on_focus();
         }
     }
 
@@ -709,6 +914,8 @@ impl ServerForm {
             sslcert: self.sslcert.value(),
             sslkey: self.sslkey.value(),
             pg_bin_dir: self.pg_bin_dir.value(),
+            color: self.color.value(),
+            read_only: self.read_only,
         }
     }
 
@@ -721,33 +928,35 @@ impl ServerForm {
         )
     }
 
-    fn input(&self, field: ServerField) -> Option<&TextInput> {
+    fn input(&self, field: ServerField) -> Option<&FieldInput> {
         match field {
             ServerField::Name => Some(&self.name),
             ServerField::Host => Some(&self.host),
             ServerField::Port => Some(&self.port),
             ServerField::User => Some(&self.user),
             ServerField::Dbname => Some(&self.dbname),
-            ServerField::SslMode => None,
+            ServerField::SslMode | ServerField::ReadOnly => None,
             ServerField::SslRootCert => Some(&self.sslrootcert),
             ServerField::SslCert => Some(&self.sslcert),
             ServerField::SslKey => Some(&self.sslkey),
             ServerField::PgBinDir => Some(&self.pg_bin_dir),
+            ServerField::Color => Some(&self.color),
         }
     }
 
-    fn input_mut(&mut self, field: ServerField) -> Option<&mut TextInput> {
+    fn input_mut(&mut self, field: ServerField) -> Option<&mut FieldInput> {
         match field {
             ServerField::Name => Some(&mut self.name),
             ServerField::Host => Some(&mut self.host),
             ServerField::Port => Some(&mut self.port),
             ServerField::User => Some(&mut self.user),
             ServerField::Dbname => Some(&mut self.dbname),
-            ServerField::SslMode => None,
+            ServerField::SslMode | ServerField::ReadOnly => None,
             ServerField::SslRootCert => Some(&mut self.sslrootcert),
             ServerField::SslCert => Some(&mut self.sslcert),
             ServerField::SslKey => Some(&mut self.sslkey),
             ServerField::PgBinDir => Some(&mut self.pg_bin_dir),
+            ServerField::Color => Some(&mut self.color),
         }
     }
 
@@ -945,15 +1154,15 @@ impl ServerPanel {
         // Navigation entre champs.
         match key.code {
             KeyCode::Tab | KeyCode::Down => {
-                form.focus = form.focus.next();
+                form.set_focus(form.focus.next());
                 return ServerAction::None;
             }
             KeyCode::BackTab | KeyCode::Up => {
-                form.focus = form.focus.prev();
+                form.set_focus(form.focus.prev());
                 return ServerAction::None;
             }
             KeyCode::Enter => {
-                form.focus = form.focus.next();
+                form.set_focus(form.focus.next());
                 return ServerAction::None;
             }
             _ => {}
@@ -973,6 +1182,41 @@ impl ServerPanel {
                 _ => {}
             }
             return ServerAction::None;
+        }
+
+        // Case à cocher Lecture seule.
+        if form.focus == ServerField::ReadOnly {
+            match key.code {
+                KeyCode::Char(' ')
+                | KeyCode::Left
+                | KeyCode::Right
+                | KeyCode::Char('h')
+                | KeyCode::Char('l') => {
+                    form.read_only = !form.read_only;
+                    form.invalidate_feedback();
+                }
+                _ => {}
+            }
+            return ServerAction::None;
+        }
+
+        // Préréglages de couleur avec Alt+← / Alt+→.
+        if form.focus == ServerField::Color && key.modifiers.contains(KeyModifiers::ALT) {
+            match key.code {
+                KeyCode::Right => {
+                    let next = cycle_color_preset(&form.color.value(), true);
+                    form.color.set(next);
+                    form.invalidate_feedback();
+                    return ServerAction::None;
+                }
+                KeyCode::Left => {
+                    let prev = cycle_color_preset(&form.color.value(), false);
+                    form.color.set(prev);
+                    form.invalidate_feedback();
+                    return ServerAction::None;
+                }
+                _ => {}
+            }
         }
 
         // Champ texte courant.
@@ -1134,9 +1378,9 @@ fn centered_rect(area: Rect, width_pct: u16, min_width: u16, max_width: u16, hei
 }
 
 fn draw_server_form(f: &mut Frame, area: Rect, form: &ServerForm) {
-    // 10 champs + 1 ligne description sslmode + 1 ligne séparation + 1 info mdp
-    // + 2 lignes statut/test + 1 barre actions + 1 aide + 2 bordures = 21 lignes min.
-    let popup = centered_rect(area, 76, 66, 94, 23);
+    // 12 champs + 1 ligne description sslmode + 1 info mdp
+    // + 2 lignes statut/test + 2 lignes actions/aide + 2 bordures = 25 lignes max.
+    let popup = centered_rect(area, 76, 66, 94, 25);
     f.render_widget(Clear, popup);
 
     let block = Block::bordered()
@@ -1220,6 +1464,61 @@ fn draw_server_form(f: &mut Frame, area: Rect, form: &ServerForm) {
                     Style::default().fg(Color::DarkGray).italic(),
                 ),
             ]));
+        } else if field == ServerField::ReadOnly {
+            let box_str = if form.read_only { "[x]" } else { "[ ]" };
+            let box_style = if focused {
+                Style::default()
+                    .fg(Color::Black)
+                    .bg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD)
+            } else if form.read_only {
+                Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(Color::DarkGray)
+            };
+            let desc_span = if form.read_only {
+                Span::styled(
+                    " Protégé en lecture seule (default_transaction_read_only = on)",
+                    Style::default()
+                        .fg(Color::Yellow)
+                        .add_modifier(Modifier::BOLD),
+                )
+            } else {
+                Span::styled(
+                    " Lecture / écriture (défaut)",
+                    Style::default().fg(Color::DarkGray).italic(),
+                )
+            };
+            lines.push(Line::from(vec![
+                Span::styled(label_padded, label_style),
+                Span::styled(box_str, box_style),
+                desc_span,
+            ]));
+        } else if field == ServerField::Color {
+            let mut spans = vec![Span::styled(label_padded, label_style)];
+            let raw_color = form.color.value();
+            let trimmed = raw_color.trim();
+            let mut input_w = value_w;
+            if !trimmed.is_empty() {
+                if let Some(c) = parse_color(trimmed) {
+                    spans.push(Span::styled("  ", Style::default().bg(c)));
+                    spans.push(Span::raw(" "));
+                    input_w = value_w.saturating_sub(3).max(6);
+                } else {
+                    spans.push(Span::styled(
+                        "✗ ",
+                        Style::default()
+                            .fg(Color::LightRed)
+                            .add_modifier(Modifier::BOLD),
+                    ));
+                    input_w = value_w.saturating_sub(2).max(6);
+                }
+            }
+            let rendered = form.color.render_line(input_w, focused, field.placeholder());
+            spans.extend(rendered.spans);
+            lines.push(Line::from(spans));
         } else if let Some(input) = form.input(field) {
             let mut spans = vec![Span::styled(label_padded, label_style)];
             let rendered = input.render_line(value_w, focused, field.placeholder());
@@ -1305,7 +1604,7 @@ fn draw_server_form(f: &mut Frame, area: Rect, form: &ServerForm) {
             Span::styled(format!(" {esc_label}"), Style::default().fg(Color::White)),
         ]),
         Line::from(Span::styled(
-            "  Tab/↑↓/Entrée : champ suivant · ←/→/Espace : mode TLS · * champs obligatoires",
+            "  Tab/↑↓ : champs · Ctrl+U : vider · Alt+←/→ : couleur · Espace : TLS / lecture seule",
             Style::default().fg(Color::DarkGray),
         )),
     ];
@@ -1399,6 +1698,8 @@ mod tests {
             sslcert: "/etc/ssl/client.crt".into(),
             sslkey: "/etc/ssl/client.key".into(),
             pg_bin_dir: "/usr/lib/postgresql/17/bin".into(),
+            color: String::new(),
+            read_only: false,
         }
     }
 
@@ -1529,6 +1830,8 @@ dbname = "demo"
             sslcert: None,
             sslkey: None,
             pg_bin_dir: Some(PathBuf::from("/usr/lib/postgresql/17/bin")),
+            color: Some("orange".into()),
+            read_only: true,
         };
 
         let out = add_server_in_toml(src, &added).unwrap();
@@ -1596,6 +1899,8 @@ user = "postgres"
             sslcert: Some(PathBuf::from("/ssl/c.crt")),
             sslkey: Some(PathBuf::from("/ssl/c.key")),
             pg_bin_dir: None,
+            color: None,
+            read_only: false,
         };
 
         let out = update_server_in_toml(src, 1, &updated).unwrap();
@@ -1677,6 +1982,8 @@ user = "u2"
             sslcert: None,
             sslkey: None,
             pg_bin_dir: None,
+            color: None,
+            read_only: false,
         };
         let out = add_server_in_toml(src, &srv).unwrap();
         assert!(out.contains("# Fichier vide commenté"));
@@ -1715,6 +2022,8 @@ user = "u2"
             sslcert: None,
             sslkey: None,
             pg_bin_dir: None,
+            color: None,
+            read_only: false,
         };
 
         save_add_server(&cfg, &srv).unwrap();
@@ -2021,6 +2330,166 @@ user = "uc"
     }
 
     #[test]
+    fn default_fields_replace_on_first_keystroke_and_ctrl_u_clears() {
+        let rt = Runtime::new().unwrap();
+        let mut panel = ServerPanel::new();
+        panel.open_add(&[]);
+
+        // Champ Nom vide -> tape "prod"
+        for ch in "prod".chars() {
+            panel.on_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE), &rt);
+        }
+
+        // Tab -> Hôte pré-rempli "localhost" doit être entièrement sélectionné
+        panel.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &rt);
+        if let Some(ServerModal::Form(form)) = &panel.modal {
+            assert_eq!(form.focus, ServerField::Host);
+            assert!(form.host.selected_all);
+            assert!(form.host.is_default);
+        } else {
+            panic!("formulaire attendu");
+        }
+
+        // Taper "db.example.com" remplace "localhost" (et ne donne pas "localhostdb.example.com")
+        for ch in "db.example.com".chars() {
+            panel.on_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE), &rt);
+        }
+        if let Some(ServerModal::Form(form)) = &panel.modal {
+            assert_eq!(form.host.value(), "db.example.com");
+            assert!(!form.host.is_default);
+            assert!(!form.host.selected_all);
+        }
+
+        // Tab -> Port "5432" sélectionné -> taper "55432" remplace tout
+        panel.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &rt);
+        for ch in "55432".chars() {
+            panel.on_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE), &rt);
+        }
+        if let Some(ServerModal::Form(form)) = &panel.modal {
+            assert_eq!(form.port.value(), "55432");
+        }
+
+        // Tab -> Utilisateur "postgres" sélectionné -> Flèche droite désélectionne pour suffixer
+        panel.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &rt);
+        panel.on_key(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE), &rt);
+        for ch in "_ro".chars() {
+            panel.on_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE), &rt);
+        }
+        if let Some(ServerModal::Form(form)) = &panel.modal {
+            assert_eq!(form.user.value(), "postgres_ro");
+        }
+
+        // Ctrl+U vide le champ courant
+        panel.on_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL), &rt);
+        if let Some(ServerModal::Form(form)) = &panel.modal {
+            assert_eq!(form.user.value(), "");
+        }
+
+        // Tab -> Base "postgres" sélectionnée -> passer sans taper conserve la valeur par défaut
+        panel.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &rt);
+        panel.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &rt);
+        if let Some(ServerModal::Form(form)) = &panel.modal {
+            assert_eq!(form.dbname.value(), "postgres");
+            assert!(form.dbname.is_default);
+            assert!(!form.dbname.selected_all);
+        }
+
+        // Revenir sur Base -> re-sélectionne le défaut, Backspace le vide d'un coup
+        panel.on_key(KeyEvent::new(KeyCode::BackTab, KeyModifiers::SHIFT), &rt);
+        if let Some(ServerModal::Form(form)) = &panel.modal {
+            assert_eq!(form.focus, ServerField::Dbname);
+            assert!(form.dbname.selected_all);
+        }
+        panel.on_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE), &rt);
+        if let Some(ServerModal::Form(form)) = &panel.modal {
+            assert_eq!(form.dbname.value(), "");
+        }
+    }
+
+    #[test]
+    fn edit_mode_ctrl_u_clears_and_color_and_read_only_persist_in_toml() {
+        let rt = Runtime::new().unwrap();
+        let unique = format!(
+            "pgadmin4-tui-color-ro-test-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        );
+        let dir = std::env::temp_dir().join(unique);
+        let cfg_path = dir.join("config.toml");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(&cfg_path, "# Config test\n").unwrap();
+
+        let mut panel = ServerPanel::with_config_path(cfg_path.clone());
+        panel.open_add(&[]);
+
+        // Nom "prod"
+        for ch in "prod".chars() {
+            panel.on_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE), &rt);
+        }
+        // Aller au champ Couleur (indice 10 : 10x Tab)
+        for _ in 0..10 {
+            panel.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &rt);
+        }
+        if let Some(ServerModal::Form(form)) = &panel.modal {
+            assert_eq!(form.focus, ServerField::Color);
+        }
+        // Alt+→ sélectionne "red"
+        panel.on_key(KeyEvent::new(KeyCode::Right, KeyModifiers::ALT), &rt);
+        if let Some(ServerModal::Form(form)) = &panel.modal {
+            assert_eq!(form.color.value(), "red");
+        }
+        // Tab -> Lecture seule (indice 11) -> Espace active read_only
+        panel.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &rt);
+        if let Some(ServerModal::Form(form)) = &panel.modal {
+            assert_eq!(form.focus, ServerField::ReadOnly);
+            assert!(!form.read_only);
+        }
+        panel.on_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE), &rt);
+
+        // Ctrl+S enregistre
+        let added = match panel.on_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL), &rt) {
+            ServerAction::Added(s) => s,
+            _ => panic!("ServerAction::Added attendu"),
+        };
+        assert_eq!(added.color.as_deref(), Some("red"));
+        assert!(added.read_only);
+
+        let saved_toml = fs::read_to_string(&cfg_path).unwrap();
+        assert!(saved_toml.contains("color = \"red\""));
+        assert!(saved_toml.contains("read_only = true"));
+
+        // Vérifie connection_changed : read_only change -> true ; seule couleur change -> false
+        let mut only_color = added.clone();
+        only_color.color = Some("#e11d48".into());
+        assert!(!connection_changed(&added, &only_color));
+
+        let mut flipped_ro = added.clone();
+        flipped_ro.read_only = false;
+        assert!(connection_changed(&added, &flipped_ro));
+
+        // Édition + Ctrl+U sur le champ Couleur + rendu sans panique
+        panel.open_edit(0, std::slice::from_ref(&added), None);
+        for _ in 0..10 {
+            panel.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &rt);
+        }
+        panel.on_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL), &rt);
+        for ch in "#e11d48".chars() {
+            panel.on_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE), &rt);
+        }
+        let updated = match panel.on_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL), &rt) {
+            ServerAction::Updated { server, .. } => server,
+            _ => panic!("ServerAction::Updated attendu"),
+        };
+        assert_eq!(updated.color.as_deref(), Some("#e11d48"));
+        assert!(updated.read_only);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     #[ignore = "nécessite PostgreSQL sur localhost:55432 (base demo)"]
     fn ctrl_t_connection_test_live_postgres_and_error() {
         use std::time::Duration;
@@ -2038,6 +2507,8 @@ user = "uc"
             sslcert: None,
             sslkey: None,
             pg_bin_dir: None,
+            color: None,
+            read_only: false,
         };
 
         let mut panel = ServerPanel::new();
