@@ -116,6 +116,8 @@ ssh_key = "~/.ssh/id_ed25519"
 | `Suppr` dans l'arbre (table, vue, colonne, index, schéma, fonction, séquence) | Supprimer l'objet (`DROP … [CASCADE]`) après confirmation du nom |
 | `n` / `N` dans l'arbre (autres nœuds) | Résultat suivant / précédent de la dernière recherche |
 | `v` dans les résultats | Ouvrir la visionneuse de cellule en grand (multi-ligne, JSON indenté, XML, `y` copier, `Échap` fermer) |
+| `[` / `]` dans les résultats (ou `Alt+PageUp` / `Alt+PageDown`) | Passer au résultat précédent / suivant (et au panneau Messages) d'un script multi-instructions |
+| `m` dans les résultats | Basculer entre la grille de résultats et le panneau **Messages** (`INSERT 0 3`, `CREATE TABLE`, `NOTICE`, erreurs) |
 | `Entrée` dans les résultats (dépendances `D` / Schema Diff) | Sélectionner l'objet dans l'arbre (dépendances) · ouvrir le diff unifié DDL dans l'éditeur (Schema Diff) |
 | `s` dans les résultats (Schema Diff) | Générer le script SQL de migration (`cible → source`) dans un nouvel onglet de requête (sans exécution automatique) |
 | `o` dans les résultats | Trier par la colonne courante (croissant `▲` → décroissant `▼` → ordre d'origine ; numérique si possible, `NULL` en dernier) |
@@ -149,14 +151,15 @@ ssh_key = "~/.ssh/id_ed25519"
 | `Entrée` dans le tableau de bord (Activité / Verrous) | Afficher le détail complet de la session sélectionnée (requête complète, attente, `blocked_by`, horaires…) ; `Échap` ferme |
 | `K` dans le tableau de bord (Activité / Verrous) | Annuler la requête de la session sélectionnée (`pg_cancel_backend`) après confirmation (`o` / `n`) |
 | `X` dans le tableau de bord (Activité / Verrous) | Terminer la session sélectionnée (`pg_terminate_backend`) après confirmation (`o` / `n`) |
-| `F5` | Exécuter la requête (éditeur / résultats) · rafraîchir le nœud déplié et le catalogue d'autocomplétion (arbre) |
+| `F5` | Exécuter tout le script ou la sélection active (éditeur / résultats, avec résultats multiples) · rafraîchir le nœud déplié et le catalogue d'autocomplétion (arbre) |
+| `Ctrl+Entrée` / `Alt+Entrée` | Exécuter uniquement l'instruction sous le curseur (ou la sélection active) |
 | `Ctrl+Espace` / `Ctrl+N` dans l'éditeur | Ouvrir l'autocomplétion SQL (`↑`/`↓` choisir, `Entrée`/`Tab` insérer, `Échap` fermer) |
 | `Tab` dans l'éditeur | Compléter après un mot partiel ou un point (`alias.`), sinon passer à la zone Résultats |
 | `Alt+F` | Formater le SQL de l'éditeur (ou uniquement la sélection active) : mots-clés en majuscules, indentation des clauses et sous-requêtes |
 | `Alt+M` puis `1` à `9` (ou `Ctrl+Alt+1` à `Ctrl+Alt+9`) | Exécuter la macro SQL n° 1 à 9 dans l'onglet courant (`$SELECTION$` remplacé par la sélection) |
 | `Alt+0` | Ouvrir le gestionnaire de macros SQL (liste, éditer nom/SQL, exécuter, supprimer, enregistrer dans `macros.toml`) |
-| `F7` | Plan d'exécution estimé (`EXPLAIN (FORMAT JSON)`) |
-| `F8` / `Maj+F7` | Plan d'exécution réel (`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`) |
+| `F7` | Plan d'exécution estimé (`EXPLAIN (FORMAT JSON)`) sur la sélection active ou l'instruction sous le curseur |
+| `F8` / `Maj+F7` | Plan d'exécution réel (`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`) sur la sélection active ou l'instruction sous le curseur |
 | `Ctrl+K` | Basculer le mode auto-commit / transaction manuelle (`TRANSACTION`) sur l'onglet courant |
 | `F9` | Valider la transaction ouverte de l'onglet courant (`COMMIT`) |
 | `F10` | Annuler la transaction ouverte ou en erreur de l'onglet courant (`ROLLBACK`) |
@@ -212,6 +215,20 @@ Comme les onglets « Query Tool » de pgAdmin4, `pgadmin4-tui` permet de travail
   - `Alt+1` à `Alt+9` : accède directement à l'onglet correspondant.
 - **Routage asynchrone** : une requête lancée dans un onglet dépose toujours son résultat (ou son erreur) dans son onglet d'origine, même si l'on change d'onglet pendant l'exécution.
 - **Historique (`F3` → `Entrée`)** : recharge la requête choisie dans l'onglet courant sans modifier les autres onglets.
+
+## Exécution partielle et résultats multiples
+
+Comme le Query Tool de pgAdmin4, l'éditeur SQL prend en charge l'exécution ciblée d'une seule instruction, l'exécution de la sélection active et les scripts multi-instructions avec plusieurs jeux de résultats :
+
+- **Découpage SQL PostgreSQL** (`src/script.rs`) : le script est découpé sur les `;` de premier niveau en respectant les chaînes `'…'` et `E'…'` (échappements `''` et `\`), les identifiants `"…"`, le dollar-quoting `$$…$$` / `$tag$…$tag$`, les commentaires ligne `--` et les commentaires bloc `/* … */` imbriqués. Les instructions vides ou purement commentées sont ignorées.
+- **Exécution ciblée (`Ctrl+Entrée` / `Alt+Entrée`)** : sans sélection active, exécute uniquement l'instruction sous le curseur (`Alt+Entrée` sert de repli sur les terminaux qui ne distinguent pas `Ctrl+Entrée` d'`Entrée`).
+- **Sélection active** : lorsqu'une portion de texte est sélectionnée dans l'éditeur, `F5`, `Ctrl+Entrée` et `EXPLAIN` (`F7` / `F8`) portent uniquement sur cette sélection. Sans sélection, `F7` / `F8` analysent l'instruction sous le curseur.
+- **Résultats multiples et panneau Messages** : lorsqu'un script lancé par `F5` contient plusieurs instructions :
+  - Chaque instruction renvoyant des lignes (y compris `SELECT` à 0 ligne ou `INSERT … RETURNING`) produit son propre jeu de résultats accessible via la barre **`Résultat 1/3`** au-dessus de la grille.
+  - Les touches **`[` / `]`** (dans la zone Résultats) et **`Alt+PageUp` / `Alt+PageDown`** (ou **`Alt+[` / `Alt+]`**, depuis l'éditeur ou les résultats ; `Alt+←`/`Alt+→` restant réservé aux onglets) permettent de passer d'un résultat à l'autre et d'atteindre le panneau Messages.
+  - La touche **`m`** (dans les résultats) bascule directement entre la grille active et le panneau **Messages**, qui regroupe dans l'ordre chronologique les comptes rendus de chaque instruction (`CREATE TABLE`, `INSERT 0 3`, `UPDATE 2`, `SELECT 5`…), les messages asynchrones `NOTICE` / `INFO` / `WARNING` et les éventuelles erreurs. Chaque jeu de résultats et le panneau Messages profitent du tri (`o`), du filtre (`f`), de la visionneuse (`v`), de la copie (`y`/`Y`) et de l'export (`x`).
+- **Arrêt sur erreur et positionnement du curseur** : une erreur arrête immédiatement le script, conserve les résultats déjà produits avant l'échec, indique dans la barre d'état et dans Messages le numéro de l'instruction fautive et sa ligne exacte dans l'éditeur (en exploitant la position de caractère renvoyée par PostgreSQL), et place automatiquement le curseur de l'éditeur dessus.
+- **Transactions et historique** : l'exécution d'un script respecte intégralement le mode transaction manuelle (`Ctrl+K`, `BEGIN` implicite unique en tête de script, `F9` / `F10`) et n'enregistre qu'**une seule entrée** dans l'historique (`F3`) par exécution.
 
 ## Mode transaction manuelle
 
@@ -686,6 +703,7 @@ Chaque ligne : **touche tapée** = **touche d'origine** qu'elle imite.
 | `src/objects2.rs` | Objets avancés de l'arbre (collations, configurations/dictionnaires/analyseurs/modèles FTS, publications, abonnements, serveurs étrangers, mappages utilisateurs) : requêtes et génération DDL avec masquage des mots de passe |
 | `src/pager.rs` | Chargement progressif des résultats par curseur serveur (`DECLARE … NO SCROLL CURSOR`, `FETCH 1000`, `Ctrl+End`, limite `max_rows`, détection de requêtes et modale d'avertissement tri/filtre/export) |
 | `src/schema_diff.rs` | Outil Schema Diff (`Ctrl+D`, modale de sélection cible, comparaison multi-catégories, diff unifié et génération du script de migration `s`) |
+| `src/script.rs` | Découpage SQL PostgreSQL (`;` hors chaînes/commentaires/dollar-quoting), exécution partielle (`Ctrl+Entrée` / sélection), résultats multiples (`[`/`]`, `Alt+PageUp`/`Alt+PageDown`) et panneau Messages (`m`) |
 | `src/search.rs` | Recherche d'objets dans l'arbre (`/` et `n` / `N`) |
 | `src/tabs.rs` | Onglets de requête (`QueryTab`, `TabManager`, raccourcis, barre d'onglets, routage) |
 | `src/transaction.rs` | Mode transaction manuelle par onglet (`Ctrl+K`, `F9` COMMIT, `F10` ROLLBACK, connexions dédiées, machine d'états et modale de confirmation) |
@@ -788,6 +806,6 @@ La recherche d'objets (`/`) indexe l'ensemble de ces objets (y compris collation
 
 ## Limites actuelles
 
-- Une seule requête à la fois par onglet.
-- Chargement progressif plafonné par sécurité à `max_rows` (200 000 lignes par défaut dans `config.toml`) pour les requêtes `SELECT`/`WITH`/`VALUES`/`TABLE` en auto-commit ; les scripts multi-instructions, requêtes non `SELECT` et le mode transaction manuelle restent limités à 10 000 lignes.
+- Une seule requête (ou un seul script) en cours à la fois par onglet (pas d'exécution concurrente dans le même onglet ; les scripts multi-instructions s'exécutent séquentiellement).
+- Chargement progressif plafonné par sécurité à `max_rows` (200 000 lignes par défaut dans `config.toml`) pour une instruction unique `SELECT`/`WITH`/`VALUES`/`TABLE` en auto-commit ; les scripts multi-instructions, requêtes non `SELECT` et le mode transaction manuelle restent limités à 10 000 lignes par jeu de résultats.
 - La lecture des **Abonnements** (`pg_catalog.pg_subscription`) dépend des privilèges PostgreSQL (réservée au superutilisateur par défaut).

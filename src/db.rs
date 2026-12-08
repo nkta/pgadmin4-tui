@@ -26,6 +26,34 @@ pub struct PgNotice {
     pub hint: Option<String>,
 }
 
+/// Résultat structuré d'une instruction SQL unique (avec capture des `NOTICE`
+/// et distinction entre instruction renvoyant un jeu de lignes et commande DDL/DML).
+#[derive(Debug, Clone)]
+pub struct StatementExec {
+    pub result: QueryResult,
+    /// Vrai si PostgreSQL a émis une description de colonnes (`RowDescription`) ou des lignes.
+    pub has_rows: bool,
+    /// Nombre de lignes renvoyé dans `CommandComplete(n)` (le cas échéant).
+    pub command_rows: Option<u64>,
+    /// Messages `NOTICE` / `INFO` / `WARNING` capturés pendant l'instruction.
+    pub notices: Vec<PgNotice>,
+}
+
+/// Erreur structurée renvoyée par PostgreSQL lors d'une instruction SQL,
+/// en conservant le `SQLSTATE`, la position éventuelle et les `NOTICE` déjà émis.
+#[derive(Debug, Clone)]
+pub struct StatementExecError {
+    /// Message principal (enrichi de `DETAIL` / `HINT` s'ils existent).
+    pub formatted: String,
+    pub sqlstate: Option<String>,
+    /// Position 1-indexée (en caractères) dans le texte de l'instruction (`ErrorPosition::Original`).
+    pub position: Option<u32>,
+    /// Vrai si la connexion PostgreSQL a été coupée.
+    pub connection_closed: bool,
+    /// Messages `NOTICE` / `INFO` / `WARNING` émis avant l'erreur.
+    pub notices: Vec<PgNotice>,
+}
+
 pub struct Db {
     client: Client,
     /// Ex. 170004 pour PostgreSQL 17.4 (même format que pgAdmin).
@@ -225,6 +253,91 @@ impl Db {
         }
         let notices = self.notices.lock().map(|mut b| std::mem::take(&mut *b)).unwrap_or_default();
         Ok((last, notices))
+    }
+
+    /// Exécute une instruction SQL unique (protocole simple) en capturant les `NOTICE`
+    /// et en préservant les métadonnées d'erreur PostgreSQL (`SQLSTATE`, position, détail, indice).
+    pub async fn run_statement(
+        &self,
+        sql: &str,
+    ) -> std::result::Result<StatementExec, StatementExecError> {
+        let _guard = NoticeCaptureGuard::begin(&self.notices, &self.capturing_notices);
+        let outcome = self.client.simple_query(sql).await;
+        // Laisse la tâche réseau livrer tout `AsyncMessage::Notice` en attente avant drainage.
+        tokio::task::yield_now().await;
+        let notices = self.notices.lock().map(|mut b| std::mem::take(&mut *b)).unwrap_or_default();
+
+        match outcome {
+            Ok(messages) => {
+                let mut current = QueryResult::default();
+                let mut cur_has_rows = false;
+                let mut last = QueryResult::default();
+                let mut last_has_rows = false;
+                let mut command_rows = None;
+
+                for msg in messages {
+                    match msg {
+                        SimpleQueryMessage::RowDescription(cols) => {
+                            cur_has_rows = true;
+                            current.columns = cols.iter().map(|c| c.name().to_string()).collect();
+                        }
+                        SimpleQueryMessage::Row(row) => {
+                            cur_has_rows = true;
+                            if current.columns.is_empty() {
+                                current.columns =
+                                    row.columns().iter().map(|c| c.name().to_string()).collect();
+                            }
+                            if current.rows.len() >= MAX_ROWS {
+                                current.truncated = true;
+                                continue;
+                            }
+                            let values =
+                                (0..row.len()).map(|i| row.get(i).map(str::to_string)).collect();
+                            current.rows.push(values);
+                        }
+                        SimpleQueryMessage::CommandComplete(n) => {
+                            command_rows = Some(n);
+                            current.message = format!("{n} ligne(s)");
+                            last = std::mem::take(&mut current);
+                            last_has_rows = std::mem::take(&mut cur_has_rows);
+                        }
+                        _ => {}
+                    }
+                }
+                Ok(StatementExec {
+                    result: last,
+                    has_rows: last_has_rows,
+                    command_rows,
+                    notices,
+                })
+            }
+            Err(err) => {
+                let connection_closed = err.is_closed();
+                if let Some(d) = err.as_db_error() {
+                    let sqlstate = Some(d.code().code().to_string());
+                    let position = match d.position() {
+                        Some(tokio_postgres::error::ErrorPosition::Original(p)) => Some(*p),
+                        _ => None,
+                    };
+                    let formatted = format_pg_error(err).to_string();
+                    Err(StatementExecError {
+                        formatted,
+                        sqlstate,
+                        position,
+                        connection_closed,
+                        notices,
+                    })
+                } else {
+                    Err(StatementExecError {
+                        formatted: err.to_string(),
+                        sqlstate: None,
+                        position: None,
+                        connection_closed,
+                        notices,
+                    })
+                }
+            }
+        }
     }
 
     /// Exécute une requête et renvoie la première colonne de chaque ligne.

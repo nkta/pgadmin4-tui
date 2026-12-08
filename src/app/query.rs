@@ -271,15 +271,53 @@ impl App {
     }
 
     pub(super) fn execute_editor(&mut self) {
-        self.run_editor(true);
+        self.run_editor(crate::script::ExecutionMode::AllOrSelection, true);
+    }
+
+    pub(super) fn execute_current_statement(&mut self) {
+        self.run_editor(crate::script::ExecutionMode::CurrentOrSelection, true);
+    }
+
+    pub(super) fn switch_script_result(&mut self, action: crate::script::ScriptShortcut) {
+        let switched = {
+            let tab = self.tabs.active_mut();
+            let next = match action {
+                crate::script::ScriptShortcut::PrevResult => tab.script_results.prev_pane(),
+                crate::script::ScriptShortcut::NextResult => tab.script_results.next_pane(),
+                crate::script::ScriptShortcut::ToggleMessages => tab.script_results.toggle_messages(),
+                crate::script::ScriptShortcut::ExecCurrentOrSelection => None,
+            };
+            if let Some(res) = next {
+                tab.show_script_pane(res);
+                tab.script_results.active_status_label()
+            } else {
+                None
+            }
+        };
+        if let Some(status) = switched {
+            self.export.close();
+            self.viewer.close();
+            self.status = status;
+        }
     }
 
     pub(super) fn explain_editor(&mut self, analyze: bool) {
-        let sql = self.tabs.active().editor_sql();
-        if sql.trim().is_empty() {
-            self.status = "Aucune requête dans l'éditeur.".into();
-            return;
-        }
+        let sql = {
+            let ed = &self.tabs.active().editor;
+            let cursor = ed.cursor();
+            match crate::script::resolve_explain_target(
+                ed.lines(),
+                (cursor.0, cursor.1),
+                ed.selection_range(),
+            )
+            {
+                Ok(s) => s,
+                Err(msg) => {
+                    self.status = msg.into();
+                    return;
+                }
+            }
+        };
         let Some((srv, db)) = self.current().cloned() else {
             self.status = "Aucune connexion : déplie d'abord une base dans l'arbre.".into();
             return;
@@ -295,11 +333,27 @@ impl App {
         });
     }
 
-    pub(super) fn run_editor(&mut self, record_history: bool) {
-        let sql = self.tabs.active().editor_sql();
-        if sql.trim().is_empty() {
-            return;
-        }
+    pub(super) fn run_editor(
+        &mut self,
+        mode: crate::script::ExecutionMode,
+        record_history: bool,
+    ) {
+        let target = {
+            let ed = &self.tabs.active().editor;
+            let cursor = ed.cursor();
+            match crate::script::resolve_execution_target(
+                ed.lines(),
+                (cursor.0, cursor.1),
+                ed.selection_range(),
+                mode,
+            ) {
+                Ok(t) => t,
+                Err(msg) => {
+                    self.status = msg.into();
+                    return;
+                }
+            }
+        };
         let Some((srv, db)) = self.current().cloned() else {
             self.status = "Aucune connexion : déplie d'abord une base dans l'arbre.".into();
             return;
@@ -310,16 +364,33 @@ impl App {
         }
         if record_history {
             self.pending_history = Some(history::Pending::start(
-                sql.clone(),
+                target.executed_sql.clone(),
                 self.server_name(srv).to_string(),
                 db.clone(),
             ));
         }
+        let label = if target.from_selection {
+            "Exécution (sélection)"
+        } else if mode == crate::script::ExecutionMode::CurrentOrSelection {
+            "Exécution (instruction)"
+        } else {
+            "Exécution"
+        };
         self.view = View::Query;
-        self.spawn_editor_or_macro_query(srv, &db, "Exécution", sql);
+        let sql = target.executed_sql.clone();
+        self.spawn_editor_or_macro_query(srv, &db, label, sql, target.statements);
     }
 
-    fn spawn_editor_or_macro_query(&mut self, srv: usize, db: &str, label: &str, sql: String) {
+    /// Lance le SQL de l'éditeur ou d'une macro : curseur serveur pour une seule requête
+    /// compatible, sinon script (un résultat par instruction), sinon requête brute.
+    fn spawn_editor_or_macro_query(
+        &mut self,
+        srv: usize,
+        db: &str,
+        label: &str,
+        sql: String,
+        stmts: Vec<crate::script::Statement>,
+    ) {
         let tab_id = self.tabs.active_id();
         let state = self.tabs.active().tx;
         let util_conn = self.conns.get(&(srv, db.to_string())).cloned();
@@ -337,13 +408,34 @@ impl App {
         }
         let close_prev = had_cursor && self.transactions.get_conn(tab_id, &same_conn_key).is_some();
 
-        if let Some(cursor_sql) = pager::cursor_query_for(&sql, &state) {
+        // Une seule instruction compatible : curseur serveur (chargement progressif).
+        let cursor_sql = match stmts.as_slice() {
+            [] => pager::cursor_query_for(&sql, &state),
+            [one] => pager::cursor_query_for(&one.sql, &state),
+            _ => None,
+        };
+        if let Some(cursor_sql) = cursor_sql {
+            let sql = match stmts.as_slice() {
+                [one] => one.sql.clone(),
+                _ => sql,
+            };
             let max_rows = self.max_rows;
             self.spawn_tab_query(tab_id, srv, db, label, move |conn, _| async move {
                 let outcome =
                     pager::open_and_fetch_first(&conn, &sql, &cursor_sql, close_prev, max_rows)
                         .await;
                 Ok(Outcome::PagerFirst(outcome))
+            });
+        } else if !stmts.is_empty() {
+            // Script ou instruction non compatible : un résultat par instruction.
+            self.tabs.active_mut().pager.reset();
+            self.spawn_tab_query(tab_id, srv, db, label, move |conn, _| async move {
+                if close_prev {
+                    pager::close_cursor(&conn).await;
+                }
+                let outcome =
+                    crate::script::execute_script(&conn, util_conn.as_deref(), state, &stmts).await;
+                Ok(Outcome::ScriptQuery(outcome))
             });
         } else {
             self.tabs.active_mut().pager.reset();
@@ -608,8 +700,9 @@ impl App {
             db.clone(),
         ));
         let label = format!("Macro {slot} : {name}");
+        let stmts = crate::script::split_statements(&sql);
         self.view = View::Query;
-        self.spawn_editor_or_macro_query(srv, &db, &label, sql);
+        self.spawn_editor_or_macro_query(srv, &db, &label, sql, stmts);
     }
 
     pub(super) fn start_cell_edit(&mut self) {

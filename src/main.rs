@@ -31,6 +31,7 @@ mod pager;
 mod psql;
 mod roles;
 mod schema_diff;
+mod script;
 mod search;
 mod server_meta;
 mod servers;
