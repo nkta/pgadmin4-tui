@@ -454,6 +454,7 @@ impl App {
             && !self.tabs.is_confirming_close()
             && !self.forms.is_open()
             && !self.sessions.is_open()
+            && !self.tabs.active().grid_view.is_modal()
             && !self.search.has_pending_reveal()
             && self.dashboard.due()
         {
@@ -604,13 +605,18 @@ impl App {
                     self.dashboard.apply(&snap);
                     let tab = self.tabs.active_mut();
                     tab.edit.clear_source();
-                    let keep = tab.result_state.selected();
+                    let keep_orig = tab.selected_original_row();
                     let same_shape = tab.result.columns == snap.table.columns;
-                    let next_sel = sessions::preserve_selection_by_pid(&tab.result, keep, &snap.table);
+                    let next_orig = sessions::preserve_selection_by_pid(&tab.result, keep_orig, &snap.table);
                     tab.result = snap.table;
                     if same_shape {
                         // Garde la sélection sur le même PID entre deux rafraîchissements.
-                        tab.result_state.select(next_sel);
+                        if tab.grid_view.is_active() {
+                            tab.grid_view
+                                .rebuild_keeping_row(&tab.result, next_orig, &mut tab.result_state);
+                        } else {
+                            tab.result_state.select(next_orig);
+                        }
                         tab.edit.clamp_col(tab.result.columns.len());
                     } else {
                         tab.reset_result_view();
@@ -866,7 +872,16 @@ impl App {
             return;
         }
         if self.export.is_modal() {
-            if let Some(msg) = self.export.handle_modal_key(key, &self.tabs.active().result) {
+            let tab = self.tabs.active();
+            let exported = tab.grid_view.visible_result(&tab.result);
+            if let Some(msg) = self.export.handle_modal_key(key, &exported) {
+                self.status = tab.grid_view.annotate_export_status(msg, &tab.result);
+            }
+            return;
+        }
+        if self.tabs.active().grid_view.is_modal() {
+            let tab = self.tabs.active_mut();
+            if let Some(msg) = tab.grid_view.handle_modal_key(key, &tab.result, &mut tab.result_state) {
                 self.status = msg;
             }
             return;
@@ -978,12 +993,14 @@ impl App {
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => {
                 let tab = self.tabs.active_mut();
-                let sel = tab.result_state.selected().unwrap_or(0);
-                tab.result_state.select(Some(sel.saturating_sub(1)));
+                if tab.visible_row_count() > 0 {
+                    let sel = tab.result_state.selected().unwrap_or(0);
+                    tab.result_state.select(Some(sel.saturating_sub(1)));
+                }
             }
             KeyCode::Down | KeyCode::Char('j') => {
                 let tab = self.tabs.active_mut();
-                let n = tab.result.rows.len();
+                let n = tab.visible_row_count();
                 if n > 0 {
                     let sel = tab.result_state.selected().unwrap_or(0);
                     tab.result_state.select(Some((sel + 1).min(n - 1)));
@@ -991,21 +1008,28 @@ impl App {
             }
             KeyCode::PageUp => {
                 let tab = self.tabs.active_mut();
-                let sel = tab.result_state.selected().unwrap_or(0);
-                tab.result_state.select(Some(sel.saturating_sub(20)));
+                if tab.visible_row_count() > 0 {
+                    let sel = tab.result_state.selected().unwrap_or(0);
+                    tab.result_state.select(Some(sel.saturating_sub(20)));
+                }
             }
             KeyCode::PageDown => {
                 let tab = self.tabs.active_mut();
-                let n = tab.result.rows.len();
+                let n = tab.visible_row_count();
                 if n > 0 {
                     let sel = tab.result_state.selected().unwrap_or(0);
                     tab.result_state.select(Some((sel + 20).min(n - 1)));
                 }
             }
-            KeyCode::Home => self.tabs.active_mut().result_state.select(Some(0)),
+            KeyCode::Home => {
+                let tab = self.tabs.active_mut();
+                if tab.visible_row_count() > 0 {
+                    tab.result_state.select(Some(0));
+                }
+            }
             KeyCode::End => {
                 let tab = self.tabs.active_mut();
-                let n = tab.result.rows.len();
+                let n = tab.visible_row_count();
                 if n > 0 {
                     tab.result_state.select(Some(n - 1));
                 }
@@ -1019,17 +1043,35 @@ impl App {
                 let cols = tab.result.columns.len();
                 tab.edit.move_right(cols);
             }
+            KeyCode::Char('o') => {
+                let tab = self.tabs.active_mut();
+                self.status =
+                    tab.grid_view.toggle_sort(tab.edit.selected_col, &tab.result, &mut tab.result_state);
+            }
+            KeyCode::Char('f') => {
+                let tab = self.tabs.active_mut();
+                self.status = tab.grid_view.start_filter_prompt(&tab.result);
+            }
+            KeyCode::Char('F') => {
+                let tab = self.tabs.active_mut();
+                self.status = tab.grid_view.clear_filter(&tab.result, &mut tab.result_state);
+            }
             KeyCode::Char('e') => self.start_cell_edit(),
             KeyCode::Char('D') => self.start_row_delete(),
             KeyCode::Char('a') | KeyCode::Char('i') => self.start_row_insert(),
-            KeyCode::Char('x') => self.status = self.export.start_prompt(&self.tabs.active().result),
+            KeyCode::Char('x') => {
+                let tab = self.tabs.active();
+                let visible = tab.grid_view.visible_result(&tab.result);
+                let msg = self.export.start_prompt(&visible);
+                self.status = tab.grid_view.export_prompt_status(&tab.result, msg);
+            }
             KeyCode::Char('y') => {
                 let tab = self.tabs.active();
-                self.status = self.export.copy_cell(&tab.result, tab.result_state.selected(), tab.edit.selected_col);
+                self.status = self.export.copy_cell(&tab.result, tab.selected_original_row(), tab.edit.selected_col);
             }
             KeyCode::Char('Y') => {
                 let tab = self.tabs.active();
-                self.status = self.export.copy_row(&tab.result, tab.result_state.selected());
+                self.status = self.export.copy_row(&tab.result, tab.selected_original_row());
             }
             KeyCode::Char('d') => self.toggle_dashboard(),
             KeyCode::Char('q') => self.quit = true,
@@ -1513,7 +1555,7 @@ impl App {
             key,
             dtab,
             &tab.result,
-            tab.result_state.selected(),
+            tab.selected_original_row(),
             &own_pids,
         );
         match action {
@@ -1738,7 +1780,8 @@ impl App {
         }
         let in_dashboard = self.view == View::Dashboard;
         let tab = self.tabs.active_mut();
-        match tab.edit.start_edit(tab.result_state.selected(), &tab.result, in_dashboard) {
+        let orig_row = tab.selected_original_row();
+        match tab.edit.start_edit(orig_row, &tab.result, in_dashboard) {
             Ok(msg) | Err(msg) => self.status = msg,
         }
     }
@@ -1750,7 +1793,8 @@ impl App {
         }
         let in_dashboard = self.view == View::Dashboard;
         let tab = self.tabs.active_mut();
-        match tab.edit.start_delete(tab.result_state.selected(), &tab.result, in_dashboard) {
+        let orig_row = tab.selected_original_row();
+        match tab.edit.start_delete(orig_row, &tab.result, in_dashboard) {
             Ok(msg) | Err(msg) => self.status = msg,
         }
     }

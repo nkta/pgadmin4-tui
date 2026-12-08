@@ -63,10 +63,13 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `F2` dans l'arbre (table, colonne de table, schéma) | Renommer l'objet (`ALTER … RENAME`) avec aperçu SQL |
 | `Suppr` dans l'arbre (table, vue, colonne, index, schéma, fonction, séquence) | Supprimer l'objet (`DROP … [CASCADE]`) après confirmation du nom |
 | `n` / `N` dans l'arbre (autres nœuds) | Résultat suivant / précédent de la dernière recherche |
+| `o` dans les résultats | Trier par la colonne courante (croissant `▲` → décroissant `▼` → ordre d'origine ; numérique si possible, `NULL` en dernier) |
+| `f` dans les résultats | Filtrer les résultats (`texte`, `col:texte`, `col=valeur`, `col:null` ; `Entrée` valide, `Échap` annule) |
+| `F` dans les résultats | Effacer le filtre actif |
 | `e` dans les résultats | Éditer la cellule sélectionnée (`Entrée` valide, `Ctrl+N` met `NULL`, `Échap` annule) |
 | `D` dans les résultats | Supprimer la ligne sélectionnée après confirmation (`o` / `n`) |
 | `a` / `i` dans les résultats | Insérer une ligne (`↑`/`↓`/`Tab` : champ, `Ctrl+N` : `NULL`, `Entrée`/`Ctrl+S` : insérer, `Échap` : annuler) |
-| `x` dans les résultats | Exporter tout le résultat courant vers un fichier (`.csv`, `.tsv`, `.json`, `.md`) |
+| `x` dans les résultats | Exporter les lignes visibles (filtrées et/ou triées) vers un fichier (`.csv`, `.tsv`, `.json`, `.md`) |
 | `y` / `Y` dans les résultats | Copier la cellule courante (`y`) ou la ligne courante en TSV (`Y`) dans le presse-papier |
 | `Entrée` sur une table, vue ou séquence | Aperçu des 100 premières lignes |
 | `Entrée` sur une fonction, un index, une contrainte, un trigger | Définition SQL dans l'éditeur |
@@ -160,6 +163,22 @@ Depuis la zone **Résultats**, il est possible d'exporter tout le résultat cour
   - `.md` : tableau Markdown (GFM) avec échappement de `|` et des retours à la ligne (`<br>`), `NULL` = cellule vide.
 - **Protection contre l'écrasement** : si le fichier cible existe déjà, une confirmation explicite (`o` / `n`) est demandée avant toute écriture. La barre d'état confirme ensuite le nombre de lignes exportées et le chemin.
 - **Copie presse-papier (`y` / `Y`)** : `y` copie la cellule sous le curseur (`NULL` → chaîne vide) et `Y` copie toute la ligne courante au format TSV. La copie utilise la séquence **OSC 52** (fonctionne directement en SSH sans dépendance externe) et tente en complément `wl-copy` (Wayland) ou `xclip` (X11) s'ils sont disponibles.
+
+## Tri et filtre de la grille
+
+Comme les options « Sort/Filter » du Data Grid de pgAdmin4, la zone **Résultats** permet de trier et filtrer côté client les lignes déjà chargées (indépendamment pour chaque onglet de requête) :
+
+- **Tri par colonne (`o`)** : trie la grille selon la colonne sous le curseur en alternant **croissant (`▲`) → décroissant (`▼`) → ordre d'origine**.
+  - Si toutes les valeurs non `NULL` de la colonne sont des nombres (entiers ou décimaux), le tri est **numérique** ; sinon il s'effectue en mode **texte** (insensible à la casse).
+  - Les valeurs `NULL` sont toujours placées **en dernier** (en tri croissant comme décroissant) et l'ordre relatif des valeurs égales est conservé.
+  - L'en-tête de la colonne triée affiche l'indicateur `▲` ou `▼`.
+- **Filtre texte (`f` et `F`)** : `f` ouvre une invite de filtre avec aperçu en direct (`Entrée` applique, `Ctrl+U` vide, `Échap` annule et restaure le filtre précédent) ; `F` (majuscule) efface immédiatement le filtre actif.
+  - `texte` : sous-chaîne insensible à la casse sur toutes les colonnes.
+  - `col:texte` : sous-chaîne insensible à la casse sur la colonne `col` (ou `"Ma Col":texte` si le nom contient des espaces).
+  - `col=valeur` : égalité exacte sur la colonne `col`.
+  - `col:null` : lignes dont la colonne `col` vaut `NULL`.
+  - Lorsqu'un filtre est actif, le titre de la zone **Résultats** affiche le compteur `visible/total lignes` (ex. `12/340 lignes`) et un aperçu du filtre.
+- **Cohérence avec l'édition et l'export** : une correspondance `indice visible → indice d'origine` garantit que l'édition (`e`), la suppression (`D`), l'insertion (`a`/`i`), la copie (`y`/`Y`) et les actions de session du tableau de bord visent toujours la bonne ligne. L'export (`x`) exporte uniquement les **lignes visibles** dans leur ordre filtré/trié et le précise dans la barre d'état.
 
 ## Historique des requêtes
 
@@ -328,6 +347,7 @@ Les requêtes SQL dédiées se trouvent dans `templates/dashboard/default/` (`ca
 | `src/dashboard.rs` | Tableau de bord (templates pgAdmin) |
 | `src/sessions.rs` | Actions sur les sessions du tableau de bord (`K`, `X`, `Entrée`, conservation de sélection par PID) |
 | `src/edit.rs` | Curseur de cellule, édition et suppression dans la grille |
+| `src/gridview.rs` | Tri et filtre côté client de la grille de résultats (`o`, `f`, `F`) |
 | `src/export.rs` | Export des résultats (CSV, TSV, JSON, Markdown) et copie presse-papier (OSC 52) |
 | `src/insert.rs` | Formulaire et requête paramétrée d'insertion de lignes dans la grille |
 | `src/explain.rs` | Plan d'exécution PostgreSQL (`F7` / `F8`, parsing JSON, temps exclusifs, panneau arborescent) |

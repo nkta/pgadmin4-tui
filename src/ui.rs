@@ -152,29 +152,19 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
     let dashboard_tab = app.dashboard.tab;
     let dashboard_summary = (view == View::Dashboard).then(|| app.dashboard.summary());
     let tab = app.tabs.active_mut();
-    let vis = crate::edit::compute_visible_columns(
+    let mut vis = crate::edit::compute_visible_columns(
         &tab.result,
         available,
         &mut tab.col_offset,
         tab.edit.selected_col,
     );
+    tab.grid_view.widen_sorted_header(&mut vis, &tab.result);
     let res = &tab.result;
-    let counts = if res.columns.is_empty() {
-        String::new()
-    } else {
-        let editable = if view == View::Query && tab.edit.is_editable() {
-            " · modifiable"
-        } else {
-            ""
-        };
-        format!(
-            "· {} ligne(s) · col {}/{}{} ",
-            res.rows.len(),
-            tab.edit.selected_col + 1,
-            res.columns.len(),
-            editable
-        )
-    };
+    let counts = tab.grid_view.format_counts(
+        res,
+        tab.edit.selected_col,
+        view == View::Query && tab.edit.is_editable(),
+    );
     let outer = if view == View::Dashboard {
         let mut spans = vec![Span::raw(" Tableau de bord ")];
         for (i, dtab) in Tab::ALL.iter().enumerate() {
@@ -204,16 +194,16 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
     let area = area_table;
 
     let cols = &vis.cols;
-    let header = Row::new(cols.iter().map(|&c| res.columns[c].clone()))
+    let header = Row::new(cols.iter().map(|&c| tab.grid_view.header_label(res, c)))
         .style(Style::default().add_modifier(Modifier::BOLD).fg(Color::Yellow));
-    let rows = res.rows.iter().map(|r| {
+    let rows = tab.grid_view.visible_rows(res).map(|r| {
         Row::new(cols.iter().map(|&c| match &r[c] {
             Some(v) => Span::raw(v.replace('\n', "⏎")),
             None => Span::styled("NULL", Style::default().fg(Color::DarkGray).italic()),
         }))
     });
 
-    let sel_col = if res.rows.is_empty() {
+    let sel_col = if tab.grid_view.visible_len(res) == 0 {
         None
     } else {
         cols.iter().position(|&c| c == tab.edit.selected_col)
@@ -232,5 +222,6 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
         .cell_highlight_style(cell_style);
     f.render_stateful_widget(table, area, &mut tab.result_state);
     tab.edit.draw_overlay(f, area);
+    tab.grid_view.draw_overlay(f, area, &tab.result);
     app.export.draw_overlay(f, area);
 }

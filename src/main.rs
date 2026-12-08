@@ -11,6 +11,7 @@ mod explain;
 mod export;
 mod forms;
 mod grant;
+mod gridview;
 mod highlight;
 mod history;
 mod insert;

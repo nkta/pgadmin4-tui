@@ -19,6 +19,7 @@ use ratatui_textarea::TextArea;
 
 use crate::db::QueryResult;
 use crate::edit::GridEdit;
+use crate::gridview::GridView;
 use crate::insert::ColumnInfo;
 
 /// Identifiant unique et stable d'un onglet (ne change jamais à la fermeture d'autres onglets).
@@ -49,6 +50,8 @@ pub struct QueryTab {
     pub col_offset: usize,
     /// Curseur de cellule et état d'édition/insertion de la grille.
     pub edit: GridEdit,
+    /// Tri et filtre côté client sur la grille de résultats.
+    pub grid_view: GridView,
     /// Vrai tant qu'une requête lancée depuis cet onglet est en cours.
     pub running: bool,
     /// Vrai si la dernière requête lancée depuis cet onglet a échoué.
@@ -69,6 +72,7 @@ impl QueryTab {
             result_state: TableState::default(),
             col_offset: 0,
             edit: GridEdit::default(),
+            grid_view: GridView::default(),
             running: false,
             has_error: false,
             last_error: None,
@@ -107,10 +111,21 @@ impl QueryTab {
         self.editor = editor;
     }
 
-    /// Réinitialise le défilement, le curseur de cellule et la sélection de ligne.
+    /// Nombre de lignes actuellement visibles dans la grille (après filtre).
+    pub fn visible_row_count(&self) -> usize {
+        self.grid_view.visible_len(&self.result)
+    }
+
+    /// Indice dans `self.result.rows` de la ligne actuellement sélectionnée (en tenant compte du tri/filtre).
+    pub fn selected_original_row(&self) -> Option<usize> {
+        self.grid_view.original_row(&self.result, self.result_state.selected())
+    }
+
+    /// Réinitialise le défilement, le curseur de cellule, le tri/filtre et la sélection de ligne.
     pub fn reset_result_view(&mut self) {
         self.col_offset = 0;
         self.edit.reset_cursor();
+        self.grid_view.reset();
         self.result_state = TableState::default();
         if !self.result.rows.is_empty() {
             self.result_state.select(Some(0));
@@ -144,6 +159,10 @@ impl QueryTab {
         match (row, self.result.rows.get_mut(row_idx)) {
             (Some(updated), Some(slot)) => {
                 *slot = updated;
+                if self.grid_view.is_active() {
+                    self.grid_view
+                        .rebuild_keeping_row(&self.result, Some(row_idx), &mut self.result_state);
+                }
                 "Cellule mise à jour."
             }
             _ => "Aucune ligne modifiée (ligne supprimée ou clé modifiée).",
@@ -157,8 +176,12 @@ impl QueryTab {
             return "Aucune ligne supprimée (ligne introuvable).".into();
         }
         if row_idx < self.result.rows.len() {
+            let prev_vis = self.result_state.selected();
             self.result.rows.remove(row_idx);
-            if self.result.rows.is_empty() {
+            if self.grid_view.is_active() {
+                self.grid_view
+                    .rebuild_after_delete(&self.result, prev_vis, &mut self.result_state);
+            } else if self.result.rows.is_empty() {
                 self.result_state.select(None);
                 self.result_state.select_column(None);
             } else {
@@ -174,8 +197,17 @@ impl QueryTab {
         match row {
             Some(inserted) => {
                 self.result.rows.push(inserted);
-                self.result_state.select(Some(self.result.rows.len() - 1));
-                "Ligne insérée."
+                let new_idx = self.result.rows.len() - 1;
+                if self.grid_view.is_active() {
+                    if self.grid_view.rebuild_after_insert(&self.result, new_idx, &mut self.result_state) {
+                        "Ligne insérée."
+                    } else {
+                        "Ligne insérée (masquée par le filtre actif)."
+                    }
+                } else {
+                    self.result_state.select(Some(new_idx));
+                    "Ligne insérée."
+                }
             }
             None => "Insertion effectuée, mais aucune ligne retournée.",
         }
