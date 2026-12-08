@@ -24,6 +24,7 @@ mod import;
 mod insert;
 mod macros;
 mod maintenance;
+mod objects;
 mod roles;
 mod schema_diff;
 mod search;

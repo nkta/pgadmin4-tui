@@ -28,10 +28,18 @@ pub const MAX_RESULTS: usize = 500;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ObjectKind {
     Table,
+    Partition,
     View,
     MatView,
+    ForeignTable,
     Function,
     Sequence,
+    Type,
+    Domain,
+    Extension,
+    EventTrigger,
+    ForeignDataWrapper,
+    Tablespace,
     Column,
     Index,
     Trigger,
@@ -42,10 +50,18 @@ impl ObjectKind {
     pub fn from_sql(s: &str) -> Option<Self> {
         Some(match s {
             "table" => Self::Table,
+            "partition" => Self::Partition,
             "view" => Self::View,
             "mview" => Self::MatView,
+            "foreign_table" => Self::ForeignTable,
             "function" => Self::Function,
             "sequence" => Self::Sequence,
+            "type" => Self::Type,
+            "domain" => Self::Domain,
+            "extension" => Self::Extension,
+            "event_trigger" => Self::EventTrigger,
+            "fdw" => Self::ForeignDataWrapper,
+            "tablespace" => Self::Tablespace,
             "column" => Self::Column,
             "index" => Self::Index,
             "trigger" => Self::Trigger,
@@ -57,10 +73,18 @@ impl ObjectKind {
     pub fn label(self) -> &'static str {
         match self {
             Self::Table => "Table",
+            Self::Partition => "Partition",
             Self::View => "Vue",
             Self::MatView => "Vue mat.",
+            Self::ForeignTable => "Table étr.",
             Self::Function => "Fonction",
             Self::Sequence => "Séquence",
+            Self::Type => "Type",
+            Self::Domain => "Domaine",
+            Self::Extension => "Extension",
+            Self::EventTrigger => "Trigger év.",
+            Self::ForeignDataWrapper => "FDW",
+            Self::Tablespace => "Tablespace",
             Self::Column => "Colonne",
             Self::Index => "Index",
             Self::Trigger => "Trigger",
@@ -70,11 +94,18 @@ impl ObjectKind {
     /// Type de nœud correspondant dans l'arbre.
     pub fn node_kind(self) -> NodeKind {
         match self {
-            Self::Table => NodeKind::Table,
+            Self::Table | Self::Partition => NodeKind::Table,
             Self::View => NodeKind::View,
             Self::MatView => NodeKind::MatView,
+            Self::ForeignTable => NodeKind::ForeignTable,
             Self::Function => NodeKind::Function,
             Self::Sequence => NodeKind::Sequence,
+            Self::Type => NodeKind::Type,
+            Self::Domain => NodeKind::Domain,
+            Self::Extension => NodeKind::Extension,
+            Self::EventTrigger => NodeKind::EventTrigger,
+            Self::ForeignDataWrapper => NodeKind::ForeignDataWrapper,
+            Self::Tablespace => NodeKind::Tablespace,
             Self::Column => NodeKind::Column,
             Self::Index => NodeKind::Index,
             Self::Trigger => NodeKind::Trigger,
@@ -85,10 +116,18 @@ impl ObjectKind {
     pub fn folder(self) -> Coll {
         match self {
             Self::Table => Coll::Tables,
+            Self::Partition => Coll::Partitions,
             Self::View => Coll::Views,
             Self::MatView => Coll::MatViews,
+            Self::ForeignTable => Coll::ForeignTables,
             Self::Function => Coll::Functions,
             Self::Sequence => Coll::Sequences,
+            Self::Type => Coll::Types,
+            Self::Domain => Coll::Domains,
+            Self::Extension => Coll::Extensions,
+            Self::EventTrigger => Coll::EventTriggers,
+            Self::ForeignDataWrapper => Coll::ForeignDataWrappers,
+            Self::Tablespace => Coll::Tablespaces,
             Self::Column => Coll::Columns,
             Self::Index => Coll::Indexes,
             Self::Trigger => Coll::Triggers,
@@ -98,11 +137,18 @@ impl ObjectKind {
     /// Icône et couleur reprises de l'arbre (`ui.rs`).
     pub fn icon_and_color(self) -> (&'static str, Color) {
         match self {
-            Self::Table => ("▦ ", Color::Blue),
+            Self::Table | Self::Partition => ("▦ ", Color::Blue),
             Self::View => ("◫ ", Color::Cyan),
             Self::MatView => ("◩ ", Color::Cyan),
+            Self::ForeignTable => ("⊞ ", Color::LightBlue),
             Self::Function => ("ƒ ", Color::Yellow),
             Self::Sequence => ("# ", Color::LightRed),
+            Self::Type => ("τ ", Color::LightCyan),
+            Self::Domain => ("δ ", Color::Cyan),
+            Self::Extension => ("❖ ", Color::LightGreen),
+            Self::EventTrigger => ("⚡ ", Color::LightMagenta),
+            Self::ForeignDataWrapper => ("⇄ ", Color::LightBlue),
+            Self::Tablespace => ("⛁ ", Color::LightYellow),
             Self::Column => ("· ", Color::Gray),
             Self::Index => ("↯ ", Color::LightGreen),
             Self::Trigger => ("↻ ", Color::LightMagenta),
@@ -110,12 +156,13 @@ impl ObjectKind {
     }
 }
 
-/// Type de relation parente pour un sous-objet (colonne, index, trigger).
+/// Type de relation parente pour un sous-objet (colonne, index, trigger, partition).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ParentKind {
     Table,
     View,
     MatView,
+    ForeignTable,
 }
 
 impl ParentKind {
@@ -124,6 +171,7 @@ impl ParentKind {
             "table" => Self::Table,
             "view" => Self::View,
             "mview" => Self::MatView,
+            "foreign_table" => Self::ForeignTable,
             _ => return None,
         })
     }
@@ -133,6 +181,7 @@ impl ParentKind {
             Self::Table => NodeKind::Table,
             Self::View => NodeKind::View,
             Self::MatView => NodeKind::MatView,
+            Self::ForeignTable => NodeKind::ForeignTable,
         }
     }
 
@@ -141,6 +190,7 @@ impl ParentKind {
             Self::Table => Coll::Tables,
             Self::View => Coll::Views,
             Self::MatView => Coll::MatViews,
+            Self::ForeignTable => Coll::ForeignTables,
         }
     }
 }
@@ -172,6 +222,15 @@ impl SearchResult {
 
     /// Chemin lisible de l'objet dans l'arbre (ex. `ventes › Tables › clients › Index › clients_pkey`).
     pub fn path(&self) -> String {
+        if matches!(
+            self.kind,
+            ObjectKind::Tablespace
+                | ObjectKind::Extension
+                | ObjectKind::EventTrigger
+                | ObjectKind::ForeignDataWrapper
+        ) {
+            return format!("{} › {}", self.kind.folder().title(), self.display_name());
+        }
         match (self.parent_kind, &self.parent_name) {
             (Some(pk), Some(pname)) => format!(
                 "{} › {} › {} › {} › {}",
@@ -192,6 +251,9 @@ impl SearchResult {
 
     /// Désignation courte pour la barre d'état.
     pub fn short_target(&self) -> String {
+        if self.schema.is_empty() {
+            return self.display_name().to_string();
+        }
         match &self.parent_name {
             Some(pname) => format!("{}.{pname}.{}", self.schema, self.display_name()),
             None => format!("{}.{}", self.schema, self.display_name()),
@@ -201,6 +263,81 @@ impl SearchResult {
     /// Construit la suite ordonnée des nœuds à parcourir (et déplier) depuis le serveur jusqu'à l'objet.
     pub fn tree_steps(&self, server: usize, db: &str) -> Vec<PathStep> {
         let db_opt = Some(db.to_string());
+        if self.kind == ObjectKind::Tablespace {
+            return vec![
+                PathStep {
+                    kind: NodeKind::Server,
+                    server,
+                    db: None,
+                    schema: None,
+                    table: None,
+                    label: None,
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::Folder(Coll::Tablespaces),
+                    server,
+                    db: None,
+                    schema: None,
+                    table: None,
+                    label: None,
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::Tablespace,
+                    server,
+                    db: None,
+                    schema: None,
+                    table: None,
+                    label: Some(self.node_label.clone()),
+                    oid: self.oid,
+                },
+            ];
+        }
+        if matches!(
+            self.kind,
+            ObjectKind::Extension | ObjectKind::EventTrigger | ObjectKind::ForeignDataWrapper
+        ) {
+            return vec![
+                PathStep {
+                    kind: NodeKind::Server,
+                    server,
+                    db: None,
+                    schema: None,
+                    table: None,
+                    label: None,
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::Database,
+                    server,
+                    db: db_opt.clone(),
+                    schema: None,
+                    table: None,
+                    label: db_opt.clone(),
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::Folder(self.kind.folder()),
+                    server,
+                    db: db_opt.clone(),
+                    schema: None,
+                    table: None,
+                    label: None,
+                    oid: None,
+                },
+                PathStep {
+                    kind: self.kind.node_kind(),
+                    server,
+                    db: db_opt,
+                    schema: None,
+                    table: None,
+                    label: Some(self.node_label.clone()),
+                    oid: self.oid,
+                },
+            ];
+        }
+
         let schema_opt = Some(self.schema.clone());
         let mut steps = vec![
             PathStep {
@@ -234,7 +371,7 @@ impl SearchResult {
 
         if let (Some(pk), Some(pname)) = (self.parent_kind, &self.parent_name) {
             let table_opt = Some(pname.clone());
-            // Dossier de la relation parente (Tables / Vues / Vues matérialisées)
+            // Dossier de la relation parente (Tables / Vues / Vues matérialisées / Tables étrangères)
             steps.push(PathStep {
                 kind: NodeKind::Folder(pk.folder()),
                 server,
@@ -244,7 +381,7 @@ impl SearchResult {
                 label: None,
                 oid: None,
             });
-            // Nœud relation parente (table / vue / vue matérialisée)
+            // Nœud relation parente
             steps.push(PathStep {
                 kind: pk.node_kind(),
                 server,
@@ -254,7 +391,7 @@ impl SearchResult {
                 label: table_opt.clone(),
                 oid: None,
             });
-            // Dossier du sous-objet (Colonnes / Index / Triggers)
+            // Dossier du sous-objet (Colonnes / Index / Triggers / Partitions)
             steps.push(PathStep {
                 kind: NodeKind::Folder(self.kind.folder()),
                 server,
@@ -264,22 +401,30 @@ impl SearchResult {
                 label: None,
                 oid: None,
             });
-            // Sous-objet cible
+            // Sous-objet cible (pour une partition, table = nom de la partition et label = None car libellé enrichi)
+            let (target_table, target_label) = if self.kind == ObjectKind::Partition {
+                (Some(self.name.clone()), None)
+            } else {
+                (table_opt, Some(self.node_label.clone()))
+            };
             steps.push(PathStep {
                 kind: self.kind.node_kind(),
                 server,
                 db: db_opt,
                 schema: schema_opt,
-                table: table_opt,
-                label: Some(self.node_label.clone()),
+                table: target_table,
+                label: target_label,
                 oid: self.oid,
             });
         } else {
             let target_table = match self.kind {
-                ObjectKind::Table | ObjectKind::View | ObjectKind::MatView => Some(self.name.clone()),
+                ObjectKind::Table
+                | ObjectKind::View
+                | ObjectKind::MatView
+                | ObjectKind::ForeignTable => Some(self.name.clone()),
                 _ => None,
             };
-            // Dossier sous le schéma (Tables / Vues / Vues matérialisées / Fonctions / Séquences)
+            // Dossier sous le schéma
             steps.push(PathStep {
                 kind: NodeKind::Folder(self.kind.folder()),
                 server,
@@ -807,9 +952,7 @@ pub fn parse_results(res: &QueryResult) -> (Vec<SearchResult>, bool) {
         let Some(kind) = row[0].as_deref().and_then(ObjectKind::from_sql) else {
             continue;
         };
-        let Some(schema) = row[1].clone() else {
-            continue;
-        };
+        let schema = row[1].clone().unwrap_or_default();
         let parent_kind = row[2].as_deref().and_then(ParentKind::from_sql);
         let parent_name = row[3].clone().filter(|s| !s.is_empty());
         let Some(name) = row[4].clone() else {

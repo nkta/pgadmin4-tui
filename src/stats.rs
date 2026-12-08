@@ -60,7 +60,8 @@ impl StatsTarget {
                 let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
                     return Err(missing_ctx);
                 };
-                Ok(Self::Table { db, oid, label: node.label.clone() })
+                let label = node.table.clone().unwrap_or_else(|| node.label.clone());
+                Ok(Self::Table { db, oid, label })
             }
             NodeKind::MatView => {
                 let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
@@ -153,11 +154,30 @@ impl StatsTarget {
                 Coll::Views => Err("PostgreSQL ne collecte pas de statistiques sur les vues simples."),
                 Coll::Triggers => Err("PostgreSQL ne collecte pas de statistiques sur les triggers."),
                 Coll::Roles => Err("PostgreSQL ne collecte pas de statistiques sur les rôles."),
+                Coll::Tablespaces
+                | Coll::Extensions
+                | Coll::EventTriggers
+                | Coll::ForeignDataWrappers
+                | Coll::Types
+                | Coll::Domains
+                | Coll::ForeignTables
+                | Coll::Partitions => {
+                    Err("PostgreSQL ne collecte pas de statistiques sur ce type de dossier.")
+                }
             },
             NodeKind::View => Err("PostgreSQL ne collecte pas de statistiques sur les vues simples."),
             NodeKind::Trigger => Err("PostgreSQL ne collecte pas de statistiques sur les triggers."),
             NodeKind::LoginRole | NodeKind::GroupRole => {
                 Err("PostgreSQL ne collecte pas de statistiques sur les rôles.")
+            }
+            NodeKind::Tablespace
+            | NodeKind::Extension
+            | NodeKind::EventTrigger
+            | NodeKind::ForeignDataWrapper
+            | NodeKind::Type
+            | NodeKind::Domain
+            | NodeKind::ForeignTable => {
+                Err("PostgreSQL ne collecte pas de statistiques sur ce type d'objet.")
             }
         }
     }

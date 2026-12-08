@@ -39,6 +39,7 @@ use crate::macros::{self, MacroAction, MacroManager};
 use crate::maintenance::{
     self, MaintenanceAction, MaintenanceInit, MaintenanceState, MaintenanceTarget,
 };
+use crate::objects::{self, DdlKind, PartitionNode, TableNode, TreeMeta};
 use crate::roles;
 use crate::schema_diff::{
     self, SchemaDiffAction, SchemaDiffModal, SchemaDiffReport, SchemaEndpoint,
@@ -90,6 +91,13 @@ pub enum NodeKind {
     Trigger,
     LoginRole,
     GroupRole,
+    Tablespace,
+    Extension,
+    EventTrigger,
+    ForeignDataWrapper,
+    Type,
+    Domain,
+    ForeignTable,
 }
 
 /// Types de dossiers de l'arbre.
@@ -105,6 +113,14 @@ pub enum Coll {
     Constraints,
     Triggers,
     Roles,
+    Tablespaces,
+    Extensions,
+    EventTriggers,
+    ForeignDataWrappers,
+    Types,
+    Domains,
+    ForeignTables,
+    Partitions,
 }
 
 impl Coll {
@@ -120,6 +136,14 @@ impl Coll {
             Coll::Constraints => "Contraintes",
             Coll::Triggers => "Triggers",
             Coll::Roles => "Rôles",
+            Coll::Tablespaces => "Tablespaces",
+            Coll::Extensions => "Extensions",
+            Coll::EventTriggers => "Triggers d'événement",
+            Coll::ForeignDataWrappers => "Wrappers FDW",
+            Coll::Types => "Types",
+            Coll::Domains => "Domaines",
+            Coll::ForeignTables => "Tables étrangères",
+            Coll::Partitions => "Partitions",
         }
     }
 
@@ -136,6 +160,14 @@ impl Coll {
             Coll::Constraints => ("constraints.sql", NodeKind::Constraint),
             Coll::Triggers => ("triggers.sql", NodeKind::Trigger),
             Coll::Roles => ("nodes.sql", NodeKind::LoginRole),
+            Coll::Tablespaces => ("tablespaces.sql", NodeKind::Tablespace),
+            Coll::Extensions => ("extensions.sql", NodeKind::Extension),
+            Coll::EventTriggers => ("event_triggers.sql", NodeKind::EventTrigger),
+            Coll::ForeignDataWrappers => ("fdws.sql", NodeKind::ForeignDataWrapper),
+            Coll::Types => ("types.sql", NodeKind::Type),
+            Coll::Domains => ("domains.sql", NodeKind::Domain),
+            Coll::ForeignTables => ("foreign_tables.sql", NodeKind::ForeignTable),
+            Coll::Partitions => ("partitions.sql", NodeKind::Table),
         }
     }
 }
@@ -144,9 +176,18 @@ impl NodeKind {
     /// Dossiers affichés sous un nœud, sans requête.
     fn folders(self) -> &'static [Coll] {
         match self {
-            NodeKind::Schema => &[Coll::Tables, Coll::Views, Coll::MatViews, Coll::Functions, Coll::Sequences],
+            NodeKind::Schema => &[
+                Coll::Tables,
+                Coll::Views,
+                Coll::MatViews,
+                Coll::ForeignTables,
+                Coll::Functions,
+                Coll::Sequences,
+                Coll::Types,
+                Coll::Domains,
+            ],
             NodeKind::Table => &[Coll::Columns, Coll::Indexes, Coll::Constraints, Coll::Triggers],
-            NodeKind::View | NodeKind::MatView => &[Coll::Columns],
+            NodeKind::View | NodeKind::MatView | NodeKind::ForeignTable => &[Coll::Columns],
             _ => &[],
         }
     }
@@ -162,7 +203,10 @@ impl NodeKind {
 
     /// Objet dont on peut afficher les lignes (aperçu).
     fn is_relation(self) -> bool {
-        matches!(self, NodeKind::Table | NodeKind::View | NodeKind::MatView | NodeKind::Sequence)
+        matches!(
+            self,
+            NodeKind::Table | NodeKind::View | NodeKind::MatView | NodeKind::Sequence | NodeKind::ForeignTable
+        )
     }
 
     /// Nom du template de `templates/properties/` (sans `.sql`).
@@ -180,6 +224,13 @@ impl NodeKind {
             NodeKind::Index => "index",
             NodeKind::Constraint => "constraint",
             NodeKind::Trigger => "trigger",
+            NodeKind::Tablespace => "tablespace",
+            NodeKind::Extension => "extension",
+            NodeKind::EventTrigger => "event_trigger",
+            NodeKind::ForeignDataWrapper => "fdw",
+            NodeKind::Type => "type",
+            NodeKind::Domain => "domain",
+            NodeKind::ForeignTable => "foreign_table",
             NodeKind::LoginRole | NodeKind::GroupRole | NodeKind::Folder(_) => return None,
         })
     }
@@ -229,7 +280,10 @@ impl Node {
             server: self.server,
             db: if kind == NodeKind::Database { Some(label.clone()) } else { self.db.clone() },
             schema: if kind == NodeKind::Schema { Some(label.clone()) } else { self.schema.clone() },
-            table: if matches!(kind, NodeKind::Table | NodeKind::View | NodeKind::MatView) {
+            table: if matches!(
+                kind,
+                NodeKind::Table | NodeKind::View | NodeKind::MatView | NodeKind::ForeignTable
+            ) {
                 Some(label.clone())
             } else {
                 self.table.clone()
@@ -243,6 +297,8 @@ impl Node {
 /// Ce que renvoie une tâche de fond.
 enum Outcome {
     Children { parent: NodeKey, kind: NodeKind, items: Vec<(String, Option<u32>)> },
+    Tables { parent: NodeKey, items: Vec<TableNode> },
+    Partitions { parent: NodeKey, items: Vec<PartitionNode> },
     Roles { parent: NodeKey, items: Vec<roles::RoleNode> },
     /// Texte à placer dans l'éditeur (définition d'un objet).
     Editor { text: String, status: String },
@@ -376,6 +432,7 @@ pub struct App {
     pub viewer: CellViewer,
     pub transactions: TxManager,
     pub macros: MacroManager,
+    pub tree_meta: TreeMeta,
     pub status: String,
     pub quit: bool,
 }
@@ -446,6 +503,7 @@ impl App {
             viewer: CellViewer::default(),
             transactions: TxManager::new(),
             macros: MacroManager::load_or_default(),
+            tree_meta: TreeMeta::default(),
             status,
             quit: false,
         })
@@ -611,6 +669,53 @@ impl App {
                 if let Some(plan) = self.forms.take_pending_refresh_for(&parent_key) {
                     self.finish_form_refresh(&parent_key, plan);
                 }
+                if self.search.has_pending_reveal() {
+                    self.advance_search_reveal();
+                }
+            }
+            Ok(Outcome::Tables { parent, items }) => {
+                let parent_key = parent.clone();
+                let srv = parent.1;
+                let db_name = parent.2.clone().unwrap_or_default();
+                for t in &items {
+                    if t.is_partitioned {
+                        self.tree_meta.mark_partitioned(srv, &db_name, t.oid);
+                    }
+                }
+                self.insert_nodes(parent, |p| {
+                    items.into_iter().map(|t| p.child(NodeKind::Table, t.name, Some(t.oid))).collect()
+                });
+                if let Some(plan) = self.forms.take_pending_refresh_for(&parent_key) {
+                    self.finish_form_refresh(&parent_key, plan);
+                }
+                if self.search.has_pending_reveal() {
+                    self.advance_search_reveal();
+                }
+            }
+            Ok(Outcome::Partitions { parent, items }) => {
+                let srv = parent.1;
+                let db_name = parent.2.clone().unwrap_or_default();
+                for pt in &items {
+                    if pt.is_partitioned {
+                        self.tree_meta.mark_partitioned(srv, &db_name, pt.oid);
+                    }
+                }
+                self.insert_nodes(parent, |p| {
+                    items
+                        .into_iter()
+                        .map(|pt| Node {
+                            kind: NodeKind::Table,
+                            label: objects::format_partition_label(&pt.name, &pt.bound),
+                            depth: p.depth + 1,
+                            expanded: false,
+                            server: p.server,
+                            db: p.db.clone(),
+                            schema: Some(pt.schema),
+                            table: Some(pt.name),
+                            oid: Some(pt.oid),
+                        })
+                        .collect()
+                });
                 if self.search.has_pending_reveal() {
                     self.advance_search_reveal();
                 }
@@ -1356,7 +1461,9 @@ impl App {
             KeyCode::Right | KeyCode::Char('l') => self.expand(),
             KeyCode::Enter => match self.nodes.get(self.selected).map(|n| (n.kind, n.expanded)) {
                 Some((k, _)) if k.is_relation() => self.preview_table(),
-                Some((k, _)) if k.definition_kind().is_some() => self.show_definition(),
+                Some((k, _)) if k.definition_kind().is_some() || DdlKind::from_node_kind(k).is_some() => {
+                    self.show_definition();
+                }
                 Some((k, _)) if k.is_leaf() => {}
                 Some((_, true)) => self.collapse_or_parent(),
                 Some((_, false)) => self.expand(),
@@ -1615,8 +1722,18 @@ impl App {
         // Dossiers fixes : rien à demander au serveur.
         let folders = node.kind.folders();
         if !folders.is_empty() {
+            let is_part = self.tree_meta.is_partitioned(&node);
             self.insert_nodes(parent, |p| {
-                folders.iter().map(|c| p.child(NodeKind::Folder(*c), c.title().into(), None)).collect()
+                let mut children: Vec<Node> =
+                    folders.iter().map(|c| p.child(NodeKind::Folder(*c), c.title().into(), None)).collect();
+                if is_part {
+                    children.push(p.child(
+                        NodeKind::Folder(Coll::Partitions),
+                        Coll::Partitions.title().into(),
+                        None,
+                    ));
+                }
+                children
             });
             return;
         }
@@ -1630,9 +1747,34 @@ impl App {
             return;
         }
 
+        if node.kind == NodeKind::Folder(Coll::Tables) {
+            let db = node.db.clone().unwrap_or_default();
+            let schema = node.schema.clone().unwrap_or_default();
+            self.spawn(node.server, &db, "Chargement de Tables", move |conn, tpl| async move {
+                let items = objects::fetch_tables(&conn, &tpl, &schema).await?;
+                Ok(Outcome::Tables { parent, items })
+            });
+            return;
+        }
+
+        if node.kind == NodeKind::Folder(Coll::Partitions) {
+            let db = node.db.clone().unwrap_or_default();
+            let schema = node.schema.clone().unwrap_or_default();
+            let table = node.table.clone().unwrap_or_default();
+            let label = format!("Chargement de {table} › Partitions");
+            self.spawn(node.server, &db, label, move |conn, tpl| async move {
+                let items = objects::fetch_partitions(&conn, &tpl, &schema, &table).await?;
+                Ok(Outcome::Partitions { parent, items })
+            });
+            return;
+        }
+
         let (db, file, kind) = match node.kind {
             NodeKind::Server => (self.servers[node.server].dbname.clone(), "databases.sql", NodeKind::Database),
             NodeKind::Database => (node.label.clone(), "schemas.sql", NodeKind::Schema),
+            NodeKind::Folder(Coll::Tablespaces) => {
+                (self.servers[node.server].dbname.clone(), "tablespaces.sql", NodeKind::Tablespace)
+            }
             NodeKind::Folder(c) => {
                 let (file, kind) = c.source();
                 (node.db.clone().unwrap_or_default(), file, kind)
@@ -1654,11 +1796,20 @@ impl App {
     }
 
     fn insert_children(&mut self, parent: NodeKey, kind: NodeKind, items: Vec<(String, Option<u32>)>) {
-        let add_roles = parent.0 == NodeKind::Server;
+        let parent_kind = parent.0;
         self.insert_nodes(parent, |p| {
             let mut nodes: Vec<Node> = items.into_iter().map(|(l, o)| p.child(kind, l, o)).collect();
-            if add_roles {
+            if parent_kind == NodeKind::Server {
                 nodes.push(p.child(NodeKind::Folder(Coll::Roles), Coll::Roles.title().into(), None));
+                nodes.push(p.child(
+                    NodeKind::Folder(Coll::Tablespaces),
+                    Coll::Tablespaces.title().into(),
+                    None,
+                ));
+            } else if parent_kind == NodeKind::Database {
+                for c in [Coll::Extensions, Coll::EventTriggers, Coll::ForeignDataWrappers] {
+                    nodes.push(p.child(NodeKind::Folder(c), c.title().into(), None));
+                }
             }
             nodes
         });
@@ -1701,13 +1852,14 @@ impl App {
         }
     }
 
-    /// Relation sélectionnée (table, vue, vue matérialisée, séquence) : (serveur, base, schéma, nom).
+    /// Relation sélectionnée (table, vue, vue matérialisée, séquence, table étrangère) : (serveur, base, schéma, nom).
     fn selected_table(&self) -> Option<(usize, String, String, String)> {
         let n = self.nodes.get(self.selected)?;
         if !n.kind.is_relation() {
             return None;
         }
-        Some((n.server, n.db.clone()?, n.schema.clone()?, n.label.clone()))
+        let name = n.table.clone().unwrap_or_else(|| n.label.clone());
+        Some((n.server, n.db.clone()?, n.schema.clone()?, name))
     }
 
     /// Affiche dans l'éditeur la définition SQL de l'objet sélectionné (table, vue, fonction, index…).
@@ -1733,10 +1885,34 @@ impl App {
                 self.status = "Pas de définition SQL pour cet élément.".into();
                 return;
             };
+            let name = n.table.clone().unwrap_or_else(|| n.label.clone());
+            self.spawn_for_tab(n.server, &db, format!("DDL de {name}"), move |conn, tpl| async move {
+                let text = objects::fetch_table_or_partition_ddl(&conn, &tpl, oid).await?;
+                Ok(Outcome::Editor { text, status: format!("DDL de {name} · modifiable dans l'éditeur") })
+            });
+            return;
+        }
+        if let Some(ddl_kind) = DdlKind::from_node_kind(n.kind) {
+            let Some(oid) = n.oid else {
+                self.status = "Pas de définition SQL pour cet élément.".into();
+                return;
+            };
+            let db = if ddl_kind.uses_server_db() {
+                self.servers[n.server].dbname.clone()
+            } else {
+                let Some(db) = n.db.clone() else {
+                    self.status = "Pas de définition SQL pour cet élément.".into();
+                    return;
+                };
+                db
+            };
             let name = n.label.clone();
             self.spawn_for_tab(n.server, &db, format!("DDL de {name}"), move |conn, tpl| async move {
-                let text = crate::ddl::fetch_table_ddl(&conn, &tpl, oid).await?;
-                Ok(Outcome::Editor { text, status: format!("DDL de {name} · modifiable dans l'éditeur") })
+                let text = objects::fetch_object_ddl(&conn, &tpl, ddl_kind, oid).await?;
+                Ok(Outcome::Editor {
+                    text,
+                    status: format!("DDL {} {name} · modifiable dans l'éditeur", ddl_kind.label_fr()),
+                })
             });
             return;
         }
@@ -1829,10 +2005,14 @@ impl App {
             return;
         };
         let db = match n.kind {
-            NodeKind::Server => self.servers[n.server].dbname.clone(),
+            NodeKind::Server | NodeKind::Tablespace => self.servers[n.server].dbname.clone(),
             _ => n.db.clone().unwrap_or_default(),
         };
-        let name = n.label.clone();
+        let name = if n.kind == NodeKind::Table {
+            n.table.clone().unwrap_or_else(|| n.label.clone())
+        } else {
+            n.label.clone()
+        };
         let file = format!("{kind}.sql");
         let ctx = minijinja::context! { oid => n.oid, schema => n.schema, table => n.table, name => n.label };
         self.view = View::Query;

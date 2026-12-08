@@ -721,7 +721,7 @@ pub fn resolve_rename(nodes: &[Node], selected: usize, version_num: u32) -> std:
                 expand_schema_first: None,
                 kind: FormInitKind::Rename(RenameTarget::Table {
                     schema,
-                    old_name: node.label.clone(),
+                    old_name: node.table.clone().unwrap_or_else(|| node.label.clone()),
                 }),
             })
         }
@@ -791,7 +791,10 @@ pub fn resolve_drop(nodes: &[Node], selected: usize, version_num: u32) -> DropRe
                 version_num,
                 refresh_parent: parent_key,
                 expand_schema_first: None,
-                kind: FormInitKind::Drop(DropTarget::Table { schema, name: node.label.clone() }),
+                kind: FormInitKind::Drop(DropTarget::Table {
+                    schema,
+                    name: node.table.clone().unwrap_or_else(|| node.label.clone()),
+                }),
             }))
         }
         NodeKind::View => {

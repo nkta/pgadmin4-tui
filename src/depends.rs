@@ -35,6 +35,13 @@ pub enum DependsTarget {
     Column { server: usize, db: String, schema: String, table: String, attnum: u32, label: String },
     Database { server: usize, db: String, oid: u32, label: String },
     Role { server: usize, db: String, oid: u32, label: String },
+    Tablespace { server: usize, db: String, oid: u32, label: String },
+    Extension { server: usize, db: String, oid: u32, label: String },
+    EventTrigger { server: usize, db: String, oid: u32, label: String },
+    ForeignDataWrapper { server: usize, db: String, oid: u32, label: String },
+    Type { server: usize, db: String, oid: u32, label: String },
+    Domain { server: usize, db: String, oid: u32, label: String },
+    ForeignTable { server: usize, db: String, oid: u32, label: String },
 }
 
 impl DependsTarget {
@@ -55,7 +62,8 @@ impl DependsTarget {
                 let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
                     return Err(missing_ctx);
                 };
-                Ok(Self::Table { server, db, oid, label: node.label.clone() })
+                let label = node.table.clone().unwrap_or_else(|| node.label.clone());
+                Ok(Self::Table { server, db, oid, label })
             }
             NodeKind::View => {
                 let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
@@ -124,8 +132,49 @@ impl DependsTarget {
                 let db = active_db.unwrap_or(default_db).to_string();
                 Ok(Self::Role { server, db, oid, label: node.label.clone() })
             }
+            NodeKind::Tablespace => {
+                let oid = node.oid.ok_or(missing_ctx)?;
+                let db = active_db.unwrap_or(default_db).to_string();
+                Ok(Self::Tablespace { server, db, oid, label: node.label.clone() })
+            }
+            NodeKind::Extension => {
+                let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
+                    return Err(missing_ctx);
+                };
+                Ok(Self::Extension { server, db, oid, label: node.label.clone() })
+            }
+            NodeKind::EventTrigger => {
+                let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
+                    return Err(missing_ctx);
+                };
+                Ok(Self::EventTrigger { server, db, oid, label: node.label.clone() })
+            }
+            NodeKind::ForeignDataWrapper => {
+                let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
+                    return Err(missing_ctx);
+                };
+                Ok(Self::ForeignDataWrapper { server, db, oid, label: node.label.clone() })
+            }
+            NodeKind::Type => {
+                let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
+                    return Err(missing_ctx);
+                };
+                Ok(Self::Type { server, db, oid, label: node.label.clone() })
+            }
+            NodeKind::Domain => {
+                let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
+                    return Err(missing_ctx);
+                };
+                Ok(Self::Domain { server, db, oid, label: node.label.clone() })
+            }
+            NodeKind::ForeignTable => {
+                let (Some(db), Some(oid)) = (node.db.clone(), node.oid) else {
+                    return Err(missing_ctx);
+                };
+                Ok(Self::ForeignTable { server, db, oid, label: node.label.clone() })
+            }
             NodeKind::Server | NodeKind::Folder(_) => Err(
-                "Sélectionne un objet (table, vue, fonction, séquence, index, contrainte, trigger, schéma, colonne, base ou rôle) pour afficher ses dépendances (D).",
+                "Sélectionne un objet (table, vue, fonction, séquence, type, domaine, extension, tablespace…) pour afficher ses dépendances (D).",
             ),
         }
     }
@@ -143,7 +192,14 @@ impl DependsTarget {
             | Self::Schema { server, .. }
             | Self::Column { server, .. }
             | Self::Database { server, .. }
-            | Self::Role { server, .. } => *server,
+            | Self::Role { server, .. }
+            | Self::Tablespace { server, .. }
+            | Self::Extension { server, .. }
+            | Self::EventTrigger { server, .. }
+            | Self::ForeignDataWrapper { server, .. }
+            | Self::Type { server, .. }
+            | Self::Domain { server, .. }
+            | Self::ForeignTable { server, .. } => *server,
         }
     }
 
@@ -160,7 +216,14 @@ impl DependsTarget {
             | Self::Schema { db, .. }
             | Self::Column { db, .. }
             | Self::Database { db, .. }
-            | Self::Role { db, .. } => db,
+            | Self::Role { db, .. }
+            | Self::Tablespace { db, .. }
+            | Self::Extension { db, .. }
+            | Self::EventTrigger { db, .. }
+            | Self::ForeignDataWrapper { db, .. }
+            | Self::Type { db, .. }
+            | Self::Domain { db, .. }
+            | Self::ForeignTable { db, .. } => db,
         }
     }
 
@@ -177,7 +240,14 @@ impl DependsTarget {
             | Self::Trigger { label, .. }
             | Self::Schema { label, .. }
             | Self::Database { label, .. }
-            | Self::Role { label, .. } => label.clone(),
+            | Self::Role { label, .. }
+            | Self::Tablespace { label, .. }
+            | Self::Extension { label, .. }
+            | Self::EventTrigger { label, .. }
+            | Self::ForeignDataWrapper { label, .. }
+            | Self::Type { label, .. }
+            | Self::Domain { label, .. }
+            | Self::ForeignTable { label, .. } => label.clone(),
         }
     }
 
@@ -546,6 +616,108 @@ pub fn build_row_target(entry: &DependencyEntry, server: usize, db: &str) -> Row
                 status: format!("Sélectionné : Base de données {target_db}"),
             };
         }
+        "tablespace" => {
+            let steps = vec![
+                server_step(server),
+                PathStep {
+                    kind: NodeKind::Folder(Coll::Tablespaces),
+                    server,
+                    db: None,
+                    schema: None,
+                    table: None,
+                    label: None,
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::Tablespace,
+                    server,
+                    db: None,
+                    schema: None,
+                    table: None,
+                    label: Some(entry.name.clone()),
+                    oid: entry.oid,
+                },
+            ];
+            return RowTarget::Navigable { steps, status: make_status() };
+        }
+        "Ex" => {
+            let db_opt = Some(db.to_string());
+            let steps = vec![
+                server_step(server),
+                db_step(server, db),
+                PathStep {
+                    kind: NodeKind::Folder(Coll::Extensions),
+                    server,
+                    db: db_opt.clone(),
+                    schema: None,
+                    table: None,
+                    label: None,
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::Extension,
+                    server,
+                    db: db_opt,
+                    schema: None,
+                    table: None,
+                    label: Some(entry.name.clone()),
+                    oid: entry.oid,
+                },
+            ];
+            return RowTarget::Navigable { steps, status: make_status() };
+        }
+        "Et" => {
+            let db_opt = Some(db.to_string());
+            let steps = vec![
+                server_step(server),
+                db_step(server, db),
+                PathStep {
+                    kind: NodeKind::Folder(Coll::EventTriggers),
+                    server,
+                    db: db_opt.clone(),
+                    schema: None,
+                    table: None,
+                    label: None,
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::EventTrigger,
+                    server,
+                    db: db_opt,
+                    schema: None,
+                    table: None,
+                    label: Some(entry.name.clone()),
+                    oid: entry.oid,
+                },
+            ];
+            return RowTarget::Navigable { steps, status: make_status() };
+        }
+        "Fw" => {
+            let db_opt = Some(db.to_string());
+            let steps = vec![
+                server_step(server),
+                db_step(server, db),
+                PathStep {
+                    kind: NodeKind::Folder(Coll::ForeignDataWrappers),
+                    server,
+                    db: db_opt.clone(),
+                    schema: None,
+                    table: None,
+                    label: None,
+                    oid: None,
+                },
+                PathStep {
+                    kind: NodeKind::ForeignDataWrapper,
+                    server,
+                    db: db_opt,
+                    schema: None,
+                    table: None,
+                    label: Some(entry.name.clone()),
+                    oid: entry.oid,
+                },
+            ];
+            return RowTarget::Navigable { steps, status: make_status() };
+        }
         "n" => {
             if is_system_schema(&entry.name) {
                 return RowTarget::Unreachable {
@@ -657,6 +829,49 @@ pub fn build_row_target(entry: &DependencyEntry, server: usize, db: &str) -> Row
                 db: db_opt,
                 schema: sc_opt,
                 table: Some(entry.name.clone()),
+                label: Some(entry.name.clone()),
+                oid: entry.oid,
+            });
+            RowTarget::Navigable { steps, status: make_status() }
+        }
+        "f" => {
+            let mut steps = base_steps();
+            steps.push(folder_step(server, db, schema, None, Coll::ForeignTables));
+            steps.push(PathStep {
+                kind: NodeKind::ForeignTable,
+                server,
+                db: db_opt,
+                schema: sc_opt,
+                table: Some(entry.name.clone()),
+                label: Some(entry.name.clone()),
+                oid: entry.oid,
+            });
+            RowTarget::Navigable { steps, status: make_status() }
+        }
+        "Ty" | "c" => {
+            let mut steps = base_steps();
+            steps.push(folder_step(server, db, schema, None, Coll::Types));
+            steps.push(PathStep {
+                kind: NodeKind::Type,
+                server,
+                db: db_opt,
+                schema: sc_opt,
+                table: None,
+                label: Some(entry.name.clone()),
+                // Pour un type composite issu de pg_class ('c'), l'OID est relid et non typid.
+                oid: if entry.type_code == "c" { None } else { entry.oid },
+            });
+            RowTarget::Navigable { steps, status: make_status() }
+        }
+        "d" => {
+            let mut steps = base_steps();
+            steps.push(folder_step(server, db, schema, None, Coll::Domains));
+            steps.push(PathStep {
+                kind: NodeKind::Domain,
+                server,
+                db: db_opt,
+                schema: sc_opt,
+                table: None,
                 label: Some(entry.name.clone()),
                 oid: entry.oid,
             });
@@ -813,6 +1028,7 @@ fn parent_relation_node(relkind: Option<&str>) -> Option<(Coll, NodeKind)> {
         "r" | "p" => Some((Coll::Tables, NodeKind::Table)),
         "v" => Some((Coll::Views, NodeKind::View)),
         "m" => Some((Coll::MatViews, NodeKind::MatView)),
+        "f" => Some((Coll::ForeignTables, NodeKind::ForeignTable)),
         _ => None,
     }
 }
@@ -1107,6 +1323,27 @@ pub async fn fetch(
             let raw = conn.run(&sql).await?;
             dependencies.extend(parse_role_dependencies(&raw));
         }
+        DependsTarget::Tablespace { oid, .. } => {
+            let dep_sql = tpl.render(
+                "depends",
+                "role_dependencies.sql",
+                ver,
+                minijinja::context! {
+                    object_id => oid,
+                    sub_id => Option::<u32>::None,
+                    is_shared_object => true,
+                },
+            )?;
+            dependencies.extend(parse_role_dependencies(&conn.run(&dep_sql).await?));
+
+            let dept_sql = tpl.render(
+                "depends",
+                "role_dependents.sql",
+                ver,
+                minijinja::context! { role_oid => oid },
+            )?;
+            dependents.extend(parse_entries(&conn.run(&dept_sql).await?, true));
+        }
         DependsTarget::Column { schema, table, attnum, .. } => {
             let rel_sql = tpl.render_str(
                 "SELECT {{ (conn|qtIdent(schema, table))|qtLiteral(conn) }}::regclass::oid::text;",
@@ -1142,9 +1379,15 @@ pub async fn fetch(
         | DependsTarget::Index { oid, .. }
         | DependsTarget::Constraint { oid, .. }
         | DependsTarget::Trigger { oid, .. }
-        | DependsTarget::Schema { oid, .. } => {
+        | DependsTarget::Schema { oid, .. }
+        | DependsTarget::Extension { oid, .. }
+        | DependsTarget::EventTrigger { oid, .. }
+        | DependsTarget::ForeignDataWrapper { oid, .. }
+        | DependsTarget::Type { oid, .. }
+        | DependsTarget::Domain { oid, .. }
+        | DependsTarget::ForeignTable { oid, .. } => {
             let include_rewrite = matches!(target, DependsTarget::View { .. } | DependsTarget::MatView { .. });
-            let include_attrdef = matches!(target, DependsTarget::Table { .. });
+            let include_attrdef = matches!(target, DependsTarget::Table { .. } | DependsTarget::ForeignTable { .. });
             let ctx = minijinja::context! {
                 object_id => oid,
                 sub_id => Option::<u32>::None,
@@ -1470,6 +1713,41 @@ mod tests {
             build_row_target(&lang_entry, 0, "demo"),
             RowTarget::Unreachable { .. }
         ));
+    }
+
+    #[test]
+    fn navigation_paths_for_new_tree_objects() {
+        let cases = [
+            ("tablespace", "Tablespace", None, "pg_default", 3, NodeKind::Tablespace),
+            ("Ex", "Extension", None, "pg_trgm", 4, NodeKind::Extension),
+            ("Et", "Event trigger", None, "trg_ddl", 4, NodeKind::EventTrigger),
+            ("Fw", "FDW", None, "file_fdw", 4, NodeKind::ForeignDataWrapper),
+            ("f", "Table distante", Some("tree_test"), "ft_hosts", 5, NodeKind::ForeignTable),
+            ("Ty", "Type", Some("tree_test"), "statut", 5, NodeKind::Type),
+            ("c", "Type", Some("tree_test"), "adresse", 5, NodeKind::Type),
+            ("d", "Domaine", Some("tree_test"), "montant", 5, NodeKind::Domain),
+        ];
+        for (code, label, schema, name, expected_len, expected_kind) in cases {
+            let entry = DependencyEntry {
+                type_code: code.into(),
+                type_label: label,
+                qualified_name: schema.map_or_else(|| name.to_string(), |s| format!("{s}.{name}")),
+                dep_kind: DepKind::Normal,
+                schema: schema.map(str::to_string),
+                name: name.into(),
+                parent_name: None,
+                parent_kind: None,
+                oid: Some(777),
+                sub_id: None,
+                is_hidden: false,
+                can_login: false,
+            };
+            let RowTarget::Navigable { steps, .. } = build_row_target(&entry, 0, "demo") else {
+                panic!("{code} ({name}) devrait être atteignable");
+            };
+            assert_eq!(steps.len(), expected_len, "longueur inattendue pour {code}");
+            assert_eq!(steps.last().unwrap().kind, expected_kind, "nœud final inattendu pour {code}");
+        }
     }
 
     #[test]
