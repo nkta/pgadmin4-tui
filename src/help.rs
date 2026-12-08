@@ -134,7 +134,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Tree,
         keys: "Entrée",
-        description: "Aperçu 100 lignes (table, vue, séquence) · définition SQL (fonction, index, contrainte, trigger) · déplier",
+        description: "Aperçu 100 lignes (table, partition, table étrangère, vue, séquence) · DDL/définition · déplier",
     },
     Shortcut {
         group: HelpGroup::Tree,
@@ -174,12 +174,12 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Tree,
         keys: "s",
-        description: "DDL complet (table, rôle) ou définition SQL (vue) dans l'éditeur",
+        description: "DDL complet (table, partition, rôle, extension, type, domaine, tablespace, trigger d'événement, table étrangère, FDW) ou définition SQL",
     },
     Shortcut {
         group: HelpGroup::Tree,
         keys: "p",
-        description: "Propriétés de l'objet sélectionné (y compris un rôle)",
+        description: "Propriétés de l'objet sélectionné (rôles, tablespaces, extensions, types, domaines, partitions, tables étrangères…)",
     },
     Shortcut {
         group: HelpGroup::Tree,

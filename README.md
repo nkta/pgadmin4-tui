@@ -80,12 +80,12 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `a` / `i` dans les résultats | Insérer une ligne (`↑`/`↓`/`Tab` : champ, `Ctrl+N` : `NULL`, `Entrée`/`Ctrl+S` : insérer, `Échap` : annuler) |
 | `x` dans les résultats | Exporter les lignes visibles (filtrées et/ou triées) vers un fichier (`.csv`, `.tsv`, `.json`, `.md`) |
 | `y` / `Y` dans les résultats | Copier la cellule courante (`y`) ou la ligne courante en TSV (`Y`) dans le presse-papier |
-| `Entrée` sur une table, vue ou séquence | Aperçu des 100 premières lignes |
-| `Entrée` sur une fonction, un index, une contrainte, un trigger | Définition SQL dans l'éditeur |
-| `s` sur une table, une vue ou un rôle | DDL complet (table, rôle) ou définition SQL (vue) dans l'éditeur |
-| `p` sur n'importe quel objet (y compris un rôle) | Propriétés (liste « Propriété / Valeur ») |
+| `Entrée` sur une table, partition, table étrangère, vue ou séquence | Aperçu des 100 premières lignes |
+| `Entrée` sur une fonction, un index, une contrainte, un trigger, un type, un domaine, une extension, un tablespace, un trigger d'événement ou un FDW | Définition / DDL SQL dans l'éditeur |
+| `s` sur une table, partition, vue, rôle, extension, type, domaine, tablespace, trigger d'événement, table étrangère ou FDW | DDL complet ou définition SQL dans l'éditeur |
+| `p` sur n'importe quel objet (y compris rôle, tablespace, extension, type, domaine, partition, table étrangère, FDW) | Propriétés (liste « Propriété / Valeur ») |
 | `S` sur un serveur, une base, un schéma, un dossier ou un objet | Statistiques détaillées (« Statistique / Valeur » ou vue par objet triée par taille) |
-| `D` dans l'arbre (table, vue, vue matérialisée, fonction, séquence, index, contrainte, trigger, schéma, colonne, base, rôle) | Dépendances (« Dépend de » et « Dépendants ») de l'objet sélectionné |
+| `D` dans l'arbre (table, partition, table étrangère, vue, vue matérialisée, fonction, séquence, type, domaine, index, contrainte, trigger, schéma, colonne, base, extension, trigger d'événement, FDW, rôle, tablespace) | Dépendances (« Dépend de » et « Dépendants ») de l'objet sélectionné |
 | `Ctrl+D` dans l'arbre (sur un schéma) | Ouvrir **Schema Diff** pour comparer le schéma sélectionné (source) avec un autre schéma cible (même base, autre base ou autre serveur) |
 | `g` sur une table, vue, séquence, fonction, schéma ou base | Droits (ACL décodés : bénéficiaire, privilèges, `GRANT OPTION`, accordé par) |
 | `G` sur une table, vue, vue matérialisée, séquence, fonction, schéma ou base | Assistant `GRANT` / `REVOKE` (bénéficiaire filtrable ou `PUBLIC`, cases privilèges, `WITH GRANT OPTION`, `CASCADE`, aperçu SQL en direct) |
@@ -536,6 +536,7 @@ Inspiré de l'outil **Schema Diff** de pgAdmin4, il permet de comparer la struct
 | `src/history.rs` | Historique des requêtes (persistance JSONL et panneau `F3`) |
 | `src/macros.rs` | Macros SQL (`macros.toml`, substitution `$SELECTION$`, `Alt+M`+`1..9` / `Ctrl+Alt+1..9`, modale `Alt+0`) |
 | `src/roles.rs` | Rôles serveur (arbre, propriétés, DDL) et décodage des droits (ACL) |
+| `src/objects.rs` | Objets complémentaires de l'arbre (tablespaces, extensions, triggers d'événement, FDW, types, domaines, tables étrangères, partitions) : requêtes, méta-données de partitionnement et génération DDL |
 | `src/schema_diff.rs` | Outil Schema Diff (`Ctrl+D`, modale de sélection cible, comparaison multi-catégories, diff unifié et génération du script de migration `s`) |
 | `src/search.rs` | Recherche d'objets dans l'arbre (`/` et `n` / `N`) |
 | `src/tabs.rs` | Onglets de requête (`QueryTab`, `TabManager`, raccourcis, barre d'onglets, routage) |
@@ -559,6 +560,7 @@ Inspiré de l'outil **Schema Diff** de pgAdmin4, il permet de comparer la struct
 | `templates/depends/` | Requêtes versionnées (`default`, `11_plus`) pour `pg_depend`, `pg_shdepend` et `pg_rewrite` (adaptées de pgAdmin4) |
 | `templates/forms/` | Templates SQL versionnés pour les formulaires (`create.sql`, `update.sql`, `delete.sql`, `signature.sql`) |
 | `templates/maintenance/` | Templates SQL versionnés (`default`, `11_plus`) pour l'outil Maintenance (`command.sql`, adapté de pgAdmin4) |
+| `templates/objects/` | Requêtes catalogue versionnées (`default`, `10_plus`, `14_plus`) pour le DDL des extensions, tablespaces, triggers d'événement, FDW, types, domaines, tables étrangères et partitions |
 | `templates/properties/` | Une requête de propriétés par type d'objet |
 | `templates/roles/` | Requêtes versionnées pour les rôles (`nodes`, `properties`, `memberships`, `variables`) et droits (`grants`) |
 | `templates/search/` | Requête catalogue pour la recherche d'objets dans l'arbre |
@@ -591,10 +593,33 @@ Les requêtes catalogue se trouvent dans `templates/ddl/` (`default`, `9.5_plus`
 Les templates de `templates/dashboard/` viennent de pgAdmin4, sans modification.
 Leur licence (PostgreSQL License) est dans `NOTICE`.
 
+## Objets de l'arbre du navigateur
+
+L'arbre suit l'organisation de pgAdmin4 à tous les niveaux :
+
+- **Niveau serveur** :
+  - **Bases de données**
+  - **Rôles** (Login / Group)
+  - **Tablespaces** : propriétés (`p`), DDL (`s` : `CREATE TABLESPACE … OWNER … LOCATION …`, `ALTER TABLESPACE … SET`, commentaire, privilèges), dépendances (`D`).
+- **Niveau base** :
+  - **Schémas**
+  - **Extensions** : propriétés (`p`), DDL (`s` : `CREATE EXTENSION … SCHEMA … VERSION …`), dépendances (`D`).
+  - **Triggers d'événement** : propriétés (`p`), DDL (`s` : `CREATE EVENT TRIGGER … ON … WHEN TAG IN (…) EXECUTE FUNCTION …`, état `DISABLE`/`ENABLE REPLICA`/`ENABLE ALWAYS`), dépendances (`D`).
+  - **Wrappers FDW** (*Foreign Data Wrappers*) : propriétés (`p`), DDL (`s` : `CREATE FOREIGN DATA WRAPPER … HANDLER … VALIDATOR … OPTIONS …`), dépendances (`D`).
+- **Niveau schéma** :
+  - **Tables** : les partitions (PG 10+) ne sont plus listées au premier niveau dans « Tables », comme dans pgAdmin4.
+  - **Tables étrangères** : aperçu `SELECT` (`Entrée`), colonnes dépliables, propriétés (`p`), DDL (`s` : `CREATE FOREIGN TABLE … SERVER … OPTIONS …`, contraintes, héritage, propriétaire, commentaire), dépendances (`D`).
+  - **Vues**, **Vues matérialisées**, **Fonctions**, **Séquences**.
+  - **Types** (composite, enum, range, base) : propriétés (`p`), DDL (`s` : `CREATE TYPE … AS (…)`, `AS ENUM (…)`, `AS RANGE (…)`), dépendances (`D`).
+  - **Domaines** : propriétés (`p`), DDL (`s` : `CREATE DOMAIN … COLLATE … DEFAULT … NOT NULL CONSTRAINT … CHECK (…)`), dépendances (`D`).
+- **Sous une table** :
+  - **Colonnes**, **Index**, **Contraintes**, **Triggers**.
+  - **Partitions** (uniquement sous les tables partitionnées `relkind = 'p'`, PG 10+) : chaque partition est un nœud de table affichant sa borne `FOR VALUES …` en libellé secondaire discret, avec aperçu `Entrée`, propriétés (`p`), DDL (`s` : `CREATE TABLE … PARTITION OF … FOR VALUES …`), statistiques (`S`), dépendances (`D`) et sous-dossiers dépliables (y compris sous-partitions récursives).
+
+La recherche d'objets (`/`) indexe l'ensemble de ces objets (y compris les partitions, tables étrangères, types, domaines, extensions, triggers d'événement, FDW et tablespaces), et la vue **Dépendances (`D`)** permet désormais de sauter directement (`Entrée`) vers ces objets dans l'arbre.
+
 ## Limites actuelles
 
-- Une seule requête à la fois.
+- Une seule requête à la fois par onglet.
 - Résultats limités à 10 000 lignes.
-- Objets de l'arbre : bases, rôles (Login / Group), tables, vues, vues matérialisées, fonctions, séquences ;
-  sous une table : colonnes, index, contraintes, triggers.
-- Pas encore : types, domaines, extensions, tablespaces.
+- Objets non encore affichés dans l'arbre : serveurs étrangers individuels et mappages utilisateurs (sous les FDW), collations, configurations FTS, publications/abonnements.

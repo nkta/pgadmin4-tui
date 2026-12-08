@@ -147,13 +147,26 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
                 NodeKind::Trigger => ("↻ ", Color::LightMagenta),
                 NodeKind::LoginRole => ("👤 ", Color::LightCyan),
                 NodeKind::GroupRole => ("👥 ", Color::Gray),
+                NodeKind::Tablespace => ("⛁ ", Color::LightYellow),
+                NodeKind::Extension => ("❖ ", Color::LightGreen),
+                NodeKind::EventTrigger => ("⚡ ", Color::LightMagenta),
+                NodeKind::ForeignDataWrapper => ("⇄ ", Color::LightBlue),
+                NodeKind::Type => ("τ ", Color::LightCyan),
+                NodeKind::Domain => ("δ ", Color::Cyan),
+                NodeKind::ForeignTable => ("⊞ ", Color::LightBlue),
             };
-            ListItem::new(Line::from(vec![
+            let mut spans = vec![
                 Span::raw("  ".repeat(n.depth)),
                 Span::raw(arrow),
                 Span::styled(icon, Style::default().fg(color)),
-                Span::raw(n.label.clone()),
-            ]))
+            ];
+            if let Some((primary, secondary)) = crate::objects::split_secondary_label(n) {
+                spans.push(Span::raw(primary.to_string()));
+                spans.push(Span::styled(secondary.to_string(), Style::default().fg(Color::DarkGray)));
+            } else {
+                spans.push(Span::raw(n.label.clone()));
+            }
+            ListItem::new(Line::from(spans))
         })
         .collect();
 
