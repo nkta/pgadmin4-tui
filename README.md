@@ -68,6 +68,7 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `Suppr` dans l'arbre (table, vue, colonne, index, schéma, fonction, séquence) | Supprimer l'objet (`DROP … [CASCADE]`) après confirmation du nom |
 | `n` / `N` dans l'arbre (autres nœuds) | Résultat suivant / précédent de la dernière recherche |
 | `v` dans les résultats | Ouvrir la visionneuse de cellule en grand (multi-ligne, JSON indenté, XML, `y` copier, `Échap` fermer) |
+| `Entrée` dans les résultats (dépendances `D`) | Sélectionner l'objet dans l'arbre du navigateur s'il y est atteignable |
 | `o` dans les résultats | Trier par la colonne courante (croissant `▲` → décroissant `▼` → ordre d'origine ; numérique si possible, `NULL` en dernier) |
 | `f` dans les résultats | Filtrer les résultats (`texte`, `col:texte`, `col=valeur`, `col:null` ; `Entrée` valide, `Échap` annule) |
 | `F` dans les résultats | Effacer le filtre actif |
@@ -81,6 +82,7 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `s` sur une table, une vue ou un rôle | DDL complet (table, rôle) ou définition SQL (vue) dans l'éditeur |
 | `p` sur n'importe quel objet (y compris un rôle) | Propriétés (liste « Propriété / Valeur ») |
 | `S` sur un serveur, une base, un schéma, un dossier ou un objet | Statistiques détaillées (« Statistique / Valeur » ou vue par objet triée par taille) |
+| `D` dans l'arbre (table, vue, vue matérialisée, fonction, séquence, index, contrainte, trigger, schéma, colonne, base, rôle) | Dépendances (« Dépend de » et « Dépendants ») de l'objet sélectionné |
 | `g` sur une table, vue, séquence, fonction, schéma ou base | Droits (ACL décodés : bénéficiaire, privilèges, `GRANT OPTION`, accordé par) |
 | `G` sur une table, vue, vue matérialisée, séquence, fonction, schéma ou base | Assistant `GRANT` / `REVOKE` (bénéficiaire filtrable ou `PUBLIC`, cases privilèges, `WITH GRANT OPTION`, `CASCADE`, aperçu SQL en direct) |
 | `c` sur une table ou une vue | Colonnes en détail |
@@ -332,6 +334,16 @@ Comme l'onglet « Statistics » de pgAdmin4, appuyer sur `S` (majuscule) dans l'
   - **Fonctions** (triées par temps total) et **Colonnes** (triées par position).
 - Les requêtes SQL versionnées se trouvent dans `templates/stats/<objet>/<version>/stats.sql` (`default`, `10_plus`, `11_plus`, `13_plus`, `14_plus`, `16_plus`, `17_plus`), adaptées des templates `stats.sql` de pgAdmin4. Les valeurs `NULL` restent affichées (en gris italique) pour distinguer les compteurs non encore renseignés.
 
+## Dépendances et dépendants
+
+Inspiré des onglets « Dependencies » et « Dependents » de pgAdmin4, appuyer sur `D` (majuscule) sur un objet de l'arbre (**table**, **vue**, **vue matérialisée**, **fonction/procédure**, **séquence**, **index**, **contrainte**, **trigger**, **schéma**, **colonne**, **base** ou **rôle**) affiche dans la grille **Résultats** deux sections distinctes :
+
+- **« Dépend de »** : objets dont l'objet sélectionné dépend (schéma, tables/colonnes référencées par une vue via `pg_rewrite`, fonction trigger, séquence ou fonction d'un `DEFAULT` via `pg_attrdef`, rôle propriétaire ou ACL via `pg_shdepend`, langage, type/domaine, extension…).
+- **« Dépendants »** : objets qui dépendent de l'objet sélectionné (vues et vues matérialisées résolues depuis leur règle `_RETURN` dans `pg_rewrite`, contraintes PK/FK/CHECK/UNIQUE, index, triggers, séquences possédées `OWNED BY` / `IDENTITY`, défauts de colonnes, objets possédés par un rôle…).
+- **Colonnes affichées** : `Type`, `Nom` (qualifié : `schéma.table`, `schéma.table.colonne`, `schéma.table.contrainte`, `schéma.fonction(args)`…) et `Type de dépendance`, décodé depuis `pg_depend.deptype` (`n` → `Normal`, `a` → `Auto`, `i` → `Interne`, `e` → `Extension`, `x` → `Auto (extension)`, `p` → `Système (pin)`, `P` → `Partition (primaire)`, `S` → `Partition (secondaire)`) et `pg_shdepend.deptype` (`o` → `Propriétaire`, `a` → `ACL`, `i` → `ACL initiale`, `r` → `Politique RLS`, `t` → `Tablespace`).
+- **Navigation directe (`Entrée`)** : dans la grille **Résultats**, appuyer sur `Entrée` sur une ligne d'objet atteignable dans le navigateur (table, vue, vue matérialisée, fonction, séquence, index, contrainte, trigger, colonne, schéma, base ou rôle non système) déplie automatiquement l'arbre jusqu'à cet objet et le sélectionne (y compris si la grille a été filtrée ou triée avec `f` / `o`). Les objets absents de l'arbre (types, langages, extensions, schémas système `pg_*`…) affichent un message explicite dans la barre d'état.
+- Les requêtes SQL versionnées se trouvent dans `templates/depends/` (`default` pour PostgreSQL < 11 et `11_plus` pour PostgreSQL 11+ : `dependencies.sql`, `dependents.sql`, `role_dependencies.sql`, `role_dependents.sql`).
+
 ## Sauvegarde et restauration
 
 Comme les outils « Backup » et « Restore » de pgAdmin4, `pgadmin4-tui` pilote les utilitaires PostgreSQL locaux (`pg_dump`, `pg_restore` et `psql`) en tâche de fond :
@@ -437,6 +449,7 @@ Comme les actions « Register > Server », « Properties » et « Delete/Drop se
 | `src/tabs.rs` | Onglets de requête (`QueryTab`, `TabManager`, raccourcis, barre d'onglets, routage) |
 | `src/transaction.rs` | Mode transaction manuelle par onglet (`Ctrl+K`, `F9` COMMIT, `F10` ROLLBACK, connexions dédiées, machine d'états et modale de confirmation) |
 | `src/stats.rs` | Statistiques d'objets et de dossiers (`S`, transposition « Statistique / Valeur ») |
+| `src/depends.rs` | Dépendances (« Dépend de ») et dépendants (« Dépendants ») (`D`, décodage `deptype`, saut `Entrée` dans l'arbre) |
 | `src/backup.rs` | Sauvegarde et restauration (`b` / `R`, `pg_dump`, `pg_restore`, `psql`) |
 | `src/forms.rs` | Formulaires de création, renommage et suppression d'objets (`n`, `F2`, `Suppr`) avec aperçu SQL |
 | `src/servers.rs` | Gestion des serveurs (`A`, `E`, `Suppr`), test de connexion (`Ctrl+T`) et persistance `toml_edit` (`.bak`) |
@@ -450,6 +463,7 @@ Comme les actions « Register > Server », « Properties » et « Delete/Drop se
 | `templates/` | Templates SQL, classés par version |
 | `templates/complete/` | Requête catalogue pour l'autocomplétion SQL (`objects.sql`) |
 | `templates/ddl/` | Requêtes catalogue versionnées pour le DDL des tables |
+| `templates/depends/` | Requêtes versionnées (`default`, `11_plus`) pour `pg_depend`, `pg_shdepend` et `pg_rewrite` (adaptées de pgAdmin4) |
 | `templates/forms/` | Templates SQL versionnés pour les formulaires (`create.sql`, `update.sql`, `delete.sql`, `signature.sql`) |
 | `templates/properties/` | Une requête de propriétés par type d'objet |
 | `templates/roles/` | Requêtes versionnées pour les rôles (`nodes`, `properties`, `memberships`, `variables`) et droits (`grants`) |

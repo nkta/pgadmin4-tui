@@ -188,6 +188,11 @@ pub const SHORTCUTS: &[Shortcut] = &[
     },
     Shortcut {
         group: HelpGroup::Tree,
+        keys: "D",
+        description: "Dépendances (« Dépend de » et « Dépendants ») de l'objet sélectionné",
+    },
+    Shortcut {
+        group: HelpGroup::Tree,
         keys: "g",
         description: "Droits (ACL décodés) sur table, vue, séquence, fonction, schéma ou base",
     },
@@ -282,6 +287,11 @@ pub const SHORTCUTS: &[Shortcut] = &[
         group: HelpGroup::Results,
         keys: "Home / End",
         description: "Aller à la première / dernière ligne",
+    },
+    Shortcut {
+        group: HelpGroup::Results,
+        keys: "Entrée",
+        description: "Sélectionner l'objet dans l'arbre depuis une ligne de dépendances (D)",
     },
     Shortcut {
         group: HelpGroup::Results,

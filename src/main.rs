@@ -7,6 +7,7 @@ mod config;
 mod dashboard;
 mod db;
 mod ddl;
+mod depends;
 mod edit;
 mod explain;
 mod export;

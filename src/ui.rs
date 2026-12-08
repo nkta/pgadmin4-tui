@@ -225,11 +225,13 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
     let cols = &vis.cols;
     let header = Row::new(cols.iter().map(|&c| tab.grid_view.header_label(res, c)))
         .style(Style::default().add_modifier(Modifier::BOLD).fg(Color::Yellow));
+    let is_depends = tab.depends.is_some();
     let rows = tab.grid_view.visible_rows(res).map(|r| {
         Row::new(cols.iter().map(|&c| match &r[c] {
             Some(v) => Span::raw(v.replace('\n', "⏎")),
             None => Span::styled("NULL", Style::default().fg(Color::DarkGray).italic()),
         }))
+        .style(crate::depends::row_style(is_depends, r))
     });
 
     let sel_col = if tab.grid_view.visible_len(res) == 0 {
