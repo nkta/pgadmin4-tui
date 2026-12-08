@@ -1,0 +1,481 @@
+//! Éditeur et grille : exécution, EXPLAIN, aperçu, définition, propriétés, édition des données, macros.
+
+use super::*;
+
+impl App {
+    /// Affiche dans l'éditeur la définition SQL de l'objet sélectionné (table, vue, fonction, index…).
+    pub(super) fn show_definition(&mut self) {
+        let Some(n) = self.nodes.get(self.selected).cloned() else {
+            return;
+        };
+        if n.kind.is_role() {
+            let Some(oid) = n.oid else {
+                self.status = "Pas de définition SQL pour cet élément.".into();
+                return;
+            };
+            let db = self.servers[n.server].dbname.clone();
+            let name = n.label.clone();
+            self.spawn_for_tab(n.server, &db, format!("DDL de {name}"), move |conn, tpl| async move {
+                let text = roles::fetch_role_ddl(&conn, &tpl, oid).await?;
+                Ok(Outcome::Editor { text, status: format!("DDL du rôle {name} · modifiable dans l'éditeur") })
+            });
+            return;
+        }
+        if n.kind == NodeKind::Table {
+            let (Some(oid), Some(db)) = (n.oid, n.db.clone()) else {
+                self.status = "Pas de définition SQL pour cet élément.".into();
+                return;
+            };
+            let name = n.table.clone().unwrap_or_else(|| n.label.clone());
+            self.spawn_for_tab(n.server, &db, format!("DDL de {name}"), move |conn, tpl| async move {
+                let text = objects::fetch_table_or_partition_ddl(&conn, &tpl, oid).await?;
+                Ok(Outcome::Editor { text, status: format!("DDL de {name} · modifiable dans l'éditeur") })
+            });
+            return;
+        }
+        if let Some(ddl_kind) = DdlKind::from_node_kind(n.kind) {
+            let Some(oid) = n.oid else {
+                self.status = "Pas de définition SQL pour cet élément.".into();
+                return;
+            };
+            let db = if ddl_kind.uses_server_db() {
+                self.servers[n.server].dbname.clone()
+            } else {
+                let Some(db) = n.db.clone() else {
+                    self.status = "Pas de définition SQL pour cet élément.".into();
+                    return;
+                };
+                db
+            };
+            let name = n.label.clone();
+            self.spawn_for_tab(n.server, &db, format!("DDL de {name}"), move |conn, tpl| async move {
+                let text = objects::fetch_object_ddl(&conn, &tpl, ddl_kind, oid).await?;
+                Ok(Outcome::Editor {
+                    text,
+                    status: format!("DDL {} {name} · modifiable dans l'éditeur", ddl_kind.label_fr()),
+                })
+            });
+            return;
+        }
+        let (Some(kind), Some(oid), Some(db)) = (n.kind.definition_kind(), n.oid, n.db.clone()) else {
+            self.status = "Pas de définition SQL pour cet élément.".into();
+            return;
+        };
+        let name = n.label.clone();
+        self.spawn_for_tab(n.server, &db, format!("Définition de {name}"), move |conn, tpl| async move {
+            let sql = tpl.render("nodes", "definition.sql", conn.version_num, minijinja::context! { kind, oid })?;
+            let text = conn.scalar(&sql).await?.ok_or_else(|| anyhow!("objet introuvable"))?;
+            Ok(Outcome::Editor { text, status: format!("Définition de {name} · modifiable dans l'éditeur") })
+        });
+    }
+
+    pub(super) fn preview_table(&mut self) {
+        let Some((srv, db, schema, table)) = self.selected_table() else {
+            return;
+        };
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        let is_table = self.nodes.get(self.selected).is_some_and(|n| n.kind == NodeKind::Table);
+        match self.templates.render_str(
+            "SELECT * FROM {{ conn|qtIdent(schema, table) }} LIMIT 100;",
+            minijinja::context! { schema => &schema, table => &table },
+        ) {
+            Ok(sql) => {
+                self.tabs.active_mut().set_editor_text(&sql);
+                if is_table {
+                    self.view = View::Query;
+                    let db_name = db.clone();
+                    let label = format!("Aperçu de {table}");
+                    self.spawn_for_tab(srv, &db, label, move |conn, _| async move {
+                        let start = Instant::now();
+                        let pk_cols = edit::fetch_primary_key(&conn, &schema, &table).await?;
+                        let res = conn.run(&sql).await?;
+                        let extra = if res.truncated { " (tronqué)" } else { "" };
+                        let status = format!("{}{extra} · {} ms", res.message, start.elapsed().as_millis());
+                        Ok(Outcome::TablePreview {
+                            res,
+                            status,
+                            server: srv,
+                            db: db_name,
+                            schema,
+                            table,
+                            pk_cols,
+                        })
+                    });
+                } else {
+                    // Aperçu de vue / vue matérialisée / séquence sur la connexion utilitaire
+                    // afin de ne jamais ouvrir ni perturber une transaction manuelle de l'onglet.
+                    self.view = View::Query;
+                    let label = format!("Aperçu de {table}");
+                    self.spawn_for_tab(srv, &db, label, move |conn, _| async move {
+                        let start = Instant::now();
+                        let res = conn.run(&sql).await?;
+                        let extra = if res.truncated { " (tronqué)" } else { "" };
+                        let status = format!("{}{extra} · {} ms", res.message, start.elapsed().as_millis());
+                        Ok(Outcome::Rows { res, status })
+                    });
+                }
+            }
+            Err(e) => self.status = format!("Erreur : {e:#}"),
+        }
+    }
+
+    /// Propriétés de l'objet sélectionné, sous forme de liste « Propriété / Valeur ».
+    pub(super) fn properties(&mut self) {
+        let Some(n) = self.nodes.get(self.selected).cloned() else {
+            return;
+        };
+        if n.kind.is_role() {
+            let Some(oid) = n.oid else {
+                self.status = "Rôle introuvable.".into();
+                return;
+            };
+            let db = self.servers[n.server].dbname.clone();
+            let name = n.label.clone();
+            self.view = View::Query;
+            self.spawn_for_tab(n.server, &db, format!("Propriétés de {name}"), move |conn, tpl| async move {
+                let res = roles::fetch_role_properties(&conn, &tpl, oid).await?;
+                Ok(Outcome::Rows { res, status: format!("Propriétés du rôle {name}") })
+            });
+            return;
+        }
+        let Some(kind) = n.kind.properties_kind() else {
+            self.status = "Pas de propriétés pour un dossier : sélectionne un objet.".into();
+            return;
+        };
+        let db = match n.kind {
+            NodeKind::Server | NodeKind::Tablespace => self.servers[n.server].dbname.clone(),
+            _ => n.db.clone().unwrap_or_default(),
+        };
+        let name = if n.kind == NodeKind::Table {
+            n.table.clone().unwrap_or_else(|| n.label.clone())
+        } else {
+            n.label.clone()
+        };
+        let file = format!("{kind}.sql");
+        let ctx = minijinja::context! { oid => n.oid, schema => n.schema, table => n.table, name => n.label };
+        self.view = View::Query;
+        self.spawn_for_tab(n.server, &db, format!("Propriétés de {name}"), move |conn, tpl| async move {
+            let sql = tpl.render("properties", &file, conn.version_num, ctx)?;
+            let res = transpose(conn.run(&sql).await?).ok_or_else(|| anyhow!("objet introuvable"))?;
+            Ok(Outcome::Rows { res, status: format!("Propriétés de {name}") })
+        });
+    }
+
+    /// Statistiques de l'objet ou du dossier sélectionné (`S`), inspiré de pgAdmin4.
+    pub(super) fn object_stats(&mut self) {
+        let Some(n) = self.nodes.get(self.selected).cloned() else {
+            return;
+        };
+        let default_db = &self.servers[n.server].dbname;
+        let target = match stats::StatsTarget::from_node(&n, default_db) {
+            Ok(t) => t,
+            Err(msg) => {
+                self.status = msg.into();
+                return;
+            }
+        };
+        let db = target.db().to_string();
+        let label = target.busy_label();
+        self.view = View::Query;
+        self.spawn(n.server, &db, label, move |conn, tpl| async move {
+            let (res, status) = stats::fetch(&conn, &tpl, &target).await?;
+            Ok(Outcome::Rows { res, status })
+        });
+    }
+
+    /// Dépendances (« Dépend de ») et dépendants (« Dépendants ») de l'objet sélectionné (`D`).
+    pub(super) fn object_depends(&mut self) {
+        let Some(n) = self.nodes.get(self.selected).cloned() else {
+            return;
+        };
+        let default_db = &self.servers[n.server].dbname;
+        let active_db = self
+            .current()
+            .and_then(|(srv, db)| (*srv == n.server).then_some(db.as_str()));
+        let target = match DependsTarget::from_node(&n, default_db, active_db) {
+            Ok(t) => t,
+            Err(msg) => {
+                self.status = msg.into();
+                return;
+            }
+        };
+        let srv = target.server();
+        let db = target.db().to_string();
+        let label = target.busy_label();
+        self.view = View::Query;
+        self.spawn_for_tab(srv, &db, label, move |conn, tpl| async move {
+            let (res, view, status) = depends::fetch(&conn, &tpl, &target).await?;
+            Ok(Outcome::Depends { res, view, status })
+        });
+    }
+
+    /// Saute dans l'arbre vers l'objet de la ligne sélectionnée dans la grille des dépendances (`Entrée`).
+    pub(super) fn jump_to_depends_row(&mut self) {
+        let tab = self.tabs.active();
+        let Some(view) = &tab.depends else {
+            return;
+        };
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        let Some(orig_row) = tab.selected_original_row() else {
+            return;
+        };
+        match view.row_target(orig_row).cloned() {
+            Some(RowTarget::Navigable { steps, status }) => {
+                self.search.start_reveal_steps(steps, status);
+                self.advance_search_reveal();
+            }
+            Some(RowTarget::Unreachable { reason }) => {
+                self.status = reason;
+            }
+            Some(RowTarget::SectionHeader | RowTarget::EmptyPlaceholder) | None => {
+                self.status = "Sélectionne une ligne d'objet puis appuie sur Entrée pour l'atteindre dans l'arbre.".into();
+            }
+        }
+    }
+
+    /// Colonnes d'une table ou d'une vue, en détail (une ligne par colonne).
+    pub(super) fn table_columns(&mut self) -> Result<()> {
+        let Some((srv, db, schema, table)) = self.selected_table() else {
+            return Err(anyhow!("sélectionne une table ou une vue"));
+        };
+        self.view = View::Query;
+        let label = format!("Colonnes de {table}");
+        self.spawn_for_tab(srv, &db, label.clone(), move |conn, tpl| async move {
+            let ctx = minijinja::context! { schema, table };
+            let sql = tpl.render("nodes", "columns.sql", conn.version_num, ctx)?;
+            let res = conn.run(&sql).await?;
+            Ok(Outcome::Rows { res, status: label })
+        });
+        Ok(())
+    }
+
+    pub(super) fn execute_editor(&mut self) {
+        self.run_editor(true);
+    }
+
+    pub(super) fn explain_editor(&mut self, analyze: bool) {
+        let sql = self.tabs.active().editor_sql();
+        if sql.trim().is_empty() {
+            self.status = "Aucune requête dans l'éditeur.".into();
+            return;
+        }
+        let Some((srv, db)) = self.current().cloned() else {
+            self.status = "Aucune connexion : déplie d'abord une base dans l'arbre.".into();
+            return;
+        };
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        let label = if analyze { "EXPLAIN ANALYZE" } else { "EXPLAIN" };
+        self.spawn_for_tab(srv, &db, label, move |conn, _| async move {
+            let plan = explain::fetch_explain(&conn, &sql, analyze).await?;
+            Ok(Outcome::Explain(plan))
+        });
+    }
+
+    pub(super) fn run_editor(&mut self, record_history: bool) {
+        let sql = self.tabs.active().editor_sql();
+        if sql.trim().is_empty() {
+            return;
+        }
+        let Some((srv, db)) = self.current().cloned() else {
+            self.status = "Aucune connexion : déplie d'abord une base dans l'arbre.".into();
+            return;
+        };
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        if record_history {
+            self.pending_history = Some(history::Pending::start(
+                sql.clone(),
+                self.server_name(srv).to_string(),
+                db.clone(),
+            ));
+        }
+        let tab_id = self.tabs.active_id();
+        let state = self.tabs.active().tx;
+        let util_conn = self.conns.get(&(srv, db.clone())).cloned();
+        self.view = View::Query;
+        self.spawn_tab_query(tab_id, srv, &db, "Exécution", move |conn, _| async move {
+            let outcome = transaction::execute_query(&conn, util_conn.as_deref(), &sql, state).await;
+            Ok(Outcome::TxQuery(outcome))
+        });
+    }
+
+    // ---------- Formatage SQL (Alt+F) et macros (Alt+0 / Alt+M / Ctrl+Alt+1..9) ----------
+
+    pub(super) fn format_active_editor(&mut self) {
+        let tab = self.tabs.active_mut();
+        let res = format::format_editor(&mut tab.editor, &FormatOptions::default());
+        self.status = if res.empty {
+            if res.selection_only {
+                "Sélection vide : rien à formater.".into()
+            } else {
+                "Éditeur vide : rien à formater.".into()
+            }
+        } else if !res.changed {
+            if res.selection_only {
+                "Sélection déjà formatée.".into()
+            } else {
+                "SQL déjà formaté.".into()
+            }
+        } else if res.selection_only {
+            "Sélection SQL formatée.".into()
+        } else {
+            "SQL formaté.".into()
+        };
+    }
+
+    pub(super) fn handle_macro_action(&mut self, action: MacroAction) {
+        match action {
+            MacroAction::None => {}
+            MacroAction::Status(msg) => self.status = msg,
+            MacroAction::Execute { slot, name, sql } => self.run_macro(slot, &name, &sql),
+        }
+    }
+
+    pub(super) fn run_macro(&mut self, slot: u8, name: &str, raw_sql: &str) {
+        let selection = {
+            let ed = &self.tabs.active().editor;
+            ed.selection_range()
+                .filter(|(s, e)| s != e)
+                .map(|(s, e)| format::extract_selection(ed.lines(), s, e))
+        };
+        let sql = match macros::expand_macro(raw_sql, selection.as_deref()) {
+            Ok(s) => s,
+            Err(err) => {
+                self.status = format!("Macro {slot} ({name}) : {err}");
+                return;
+            }
+        };
+        let Some((srv, db)) = self.current().cloned() else {
+            self.status = "Aucune connexion : déplie d'abord une base dans l'arbre.".into();
+            return;
+        };
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        self.pending_history = Some(history::Pending::start(
+            sql.clone(),
+            self.server_name(srv).to_string(),
+            db.clone(),
+        ));
+        let tab_id = self.tabs.active_id();
+        let state = self.tabs.active().tx;
+        let util_conn = self.conns.get(&(srv, db.clone())).cloned();
+        let label = format!("Macro {slot} : {name}");
+        self.view = View::Query;
+        self.spawn_tab_query(tab_id, srv, &db, &label, move |conn, _| async move {
+            let outcome = transaction::execute_query(&conn, util_conn.as_deref(), &sql, state).await;
+            Ok(Outcome::TxQuery(outcome))
+        });
+    }
+
+    pub(super) fn start_cell_edit(&mut self) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        if let Some(srv) = self.active_grid_server()
+            && !self.guard_write(srv, crate::server_meta::WriteAction::EditCell)
+        {
+            return;
+        }
+        let in_dashboard = self.view == View::Dashboard;
+        let tab = self.tabs.active_mut();
+        let orig_row = tab.selected_original_row();
+        match tab.edit.start_edit(orig_row, &tab.result, in_dashboard) {
+            Ok(msg) | Err(msg) => self.status = msg,
+        }
+    }
+
+    pub(super) fn start_row_delete(&mut self) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        if let Some(srv) = self.active_grid_server()
+            && !self.guard_write(srv, crate::server_meta::WriteAction::DeleteRow)
+        {
+            return;
+        }
+        let in_dashboard = self.view == View::Dashboard;
+        let tab = self.tabs.active_mut();
+        let orig_row = tab.selected_original_row();
+        match tab.edit.start_delete(orig_row, &tab.result, in_dashboard) {
+            Ok(msg) | Err(msg) => self.status = msg,
+        }
+    }
+
+    pub(super) fn start_row_insert(&mut self) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        if let Some(srv) = self.active_grid_server()
+            && !self.guard_write(srv, crate::server_meta::WriteAction::InsertRow)
+        {
+            return;
+        }
+        let target = match self.tabs.active().edit.prepare_insert(self.view == View::Dashboard) {
+            Ok(t) => t,
+            Err(msg) => {
+                self.status = msg;
+                return;
+            }
+        };
+        let srv = target.server;
+        let db = target.db.clone();
+        let db_arg = db.clone();
+        let schema = target.schema.clone();
+        let table = target.table.clone();
+        let label = format!("Colonnes de {table}");
+        self.spawn_for_tab(srv, &db_arg, label, move |conn, _| async move {
+            let columns = crate::insert::fetch_table_columns(&conn, &schema, &table).await?;
+            Ok(Outcome::InsertFormReady { server: srv, db, schema, table, columns })
+        });
+    }
+
+    pub(super) fn on_edit_modal_key(&mut self, key: KeyEvent) {
+        match self.tabs.active_mut().edit.handle_modal_key(key) {
+            ModalAction::Consumed => {}
+            ModalAction::Cancel(msg) => self.status = msg,
+            ModalAction::SubmitUpdate(req) => {
+                let srv = req.server;
+                let db = req.db.clone();
+                let label = format!("Mise à jour de {}.{}", req.table, req.col_name);
+                self.spawn_for_tab(srv, &db, label, move |conn, _| async move {
+                    let row = edit::update_cell(&conn, &req).await?;
+                    Ok(Outcome::CellUpdated { row_idx: req.row_idx, row })
+                });
+            }
+            ModalAction::SubmitDelete(req) => {
+                let srv = req.server;
+                let db = req.db.clone();
+                let label = format!("Suppression dans {}", req.table);
+                self.spawn_for_tab(srv, &db, label, move |conn, _| async move {
+                    let affected = edit::delete_row(&conn, &req).await?;
+                    Ok(Outcome::RowDeleted { row_idx: req.row_idx, affected })
+                });
+            }
+            ModalAction::SubmitInsert(req) => {
+                let srv = req.server;
+                let db = req.db.clone();
+                let label = format!("Insertion dans {}", req.table);
+                self.spawn_for_tab(srv, &db, label, move |conn, _| async move {
+                    let row = crate::insert::insert_row(&conn, &req).await?;
+                    Ok(Outcome::RowInserted { row })
+                });
+            }
+        }
+    }
+}

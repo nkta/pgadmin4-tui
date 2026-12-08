@@ -582,7 +582,14 @@ Inspiré de l'outil **ERD** de pgAdmin4 (en lecture seule, version terminal), il
 | Fichier | Rôle |
 |---|---|
 | `src/main.rs` | Boucle principale |
-| `src/app.rs` | État, arbre, touches |
+| `src/app/mod.rs` | État `App`, accesseurs, garde-fou lecture seule |
+| `src/app/node.rs` | Types de nœuds de l'arbre (`NodeKind`, `Coll`, `Node`) |
+| `src/app/keys.rs` | Dispatch des touches : modales, puis arbre, éditeur, résultats |
+| `src/app/jobs.rs` | Tâches de fond : lancement, résultats (`on_done`), annulation |
+| `src/app/tree.rs` | Arbre : expansion, repli, rafraîchissement, recherche |
+| `src/app/query.rs` | Éditeur et grille : exécution, EXPLAIN, aperçu, édition, macros |
+| `src/app/session.rs` | Tableau de bord, sessions, transactions, authentification |
+| `src/app/tools.rs` | Ouverture des outils : droits, import, maintenance, sauvegarde, formulaires, serveurs, Schema Diff, ERD |
 | `src/ui.rs` | Affichage |
 | `src/highlight.rs` | Coloration syntaxique SQL PostgreSQL et rendu personnalisé de l'éditeur |
 | `src/complete.rs` | Autocomplétion SQL contextuelle, cache catalogue et fenêtre sous le curseur |
@@ -635,6 +642,15 @@ Inspiré de l'outil **ERD** de pgAdmin4 (en lecture seule, version terminal), il
 | `templates/roles/` | Requêtes versionnées pour les rôles (`nodes`, `properties`, `memberships`, `variables`) et droits (`grants`) |
 | `templates/search/` | Requête catalogue pour la recherche d'objets dans l'arbre |
 | `templates/stats/` | Requêtes statistiques versionnées par type d'objet (adaptées de pgAdmin4) |
+
+### Où ajouter une nouvelle fonctionnalité
+
+1. Écrire la logique et le rendu dans un nouveau module `src/<nom>.rs`.
+2. Ajouter le champ dans `App` (`src/app/mod.rs`).
+3. Ouvrir l'outil depuis `src/app/tools.rs`.
+4. Router ses touches dans `src/app/keys.rs` (chaîne des modales de `on_key`, en respectant l'ordre de priorité).
+5. Traiter ses résultats de tâche de fond dans `src/app/jobs.rs` (`on_done`).
+6. Appeler son `draw` dans `src/ui.rs`.
 
 ## DDL complet d'une table
 
