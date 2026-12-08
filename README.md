@@ -23,6 +23,12 @@ dbname = "postgres"
 # pg_bin_dir = "/usr/lib/postgresql/17/bin" # optionnel : dossier de pg_dump / pg_restore / psql
 # color = "red"                             # optionnel : couleur visuelle (nom ou #RRGGBB)
 # read_only = false                         # optionnel : true pour protéger le serveur en lecture seule
+# ssh_host = "bastion.exemple.com"          # optionnel : active un tunnel SSH pour ce serveur
+# ssh_port = 22                             # optionnel : port SSH (22 par défaut)
+# ssh_user = "alice"                        # optionnel : utilisateur SSH (sinon $USER)
+# ssh_key = "~/.ssh/id_ed25519"             # optionnel : clé privée SSH (~ accepté)
+# ssh_password = "..."                      # déconseillé : sinon agent SSH, clé ou modale
+# ssh_key_passphrase = "..."                # déconseillé : sinon demandée via la modale
 ```
 
 ## Authentification et mot de passe
@@ -54,6 +60,44 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 - Le titre de l'éditeur indique si la connexion est chiffrée.
 - TLS assuré par rustls (pas d'OpenSSL).
 
+## Tunnel SSH
+
+Comme l'onglet « SSH Tunnel » de pgAdmin4, chaque bloc `[[servers]]` peut traverser un bastion SSH en Rust pur (`russh`) :
+
+```toml
+[[servers]]
+name = "prod-tunnel"
+host = "pg-interne.lan"   # hôte PostgreSQL vu depuis le bastion SSH
+port = 5432
+user = "app_ro"
+dbname = "prod"
+read_only = true
+ssh_host = "bastion.exemple.com"
+ssh_port = 22
+ssh_user = "alice"
+ssh_key = "~/.ssh/id_ed25519"
+```
+
+| Clé | Rôle |
+|---|---|
+| `ssh_host` | Hôte du bastion SSH (sa présence active le tunnel pour ce serveur) |
+| `ssh_port` | Port SSH (défaut `22`) |
+| `ssh_user` | Utilisateur SSH (défaut : `$USER` / `$USERNAME`) |
+| `ssh_key` | Chemin vers une clé privée OpenSSH (`~` accepté) |
+| `ssh_password` | Mot de passe SSH (déconseillé : préférer l'agent SSH, une clé ou la modale interactive) |
+| `ssh_key_passphrase` | Phrase secrète de la clé privée (déconseillé : demandée via la modale si chiffrée) |
+
+- **Ordre d'authentification** :
+  1. **Agent SSH** (`SSH_AUTH_SOCK` sous Unix) ;
+  2. **Clé privée** (`ssh_key`, ou clés par défaut `~/.ssh/id_ed25519`, `id_ecdsa`, `id_rsa` non chiffrées). Si la clé configurée est chiffrée et sans passphrase, la modale masquée (`●`) la demande et la garde uniquement en mémoire pour la session ;
+  3. **Mot de passe** (`ssh_password`, sinon demandé via la même modale masquée et conservé en mémoire pour la session).
+- **Vérification de la clé d'hôte (`~/.ssh/known_hosts`)** :
+  - Hôte connu et clé identique : connexion acceptée (y compris entrées `[hôte]:port`, jokers et entrées hachées `|1|…`).
+  - Clé différente (ou `@revoked`) : **refus explicite** avec affichage des deux empreintes SHA256.
+  - Hôte inconnu : une fenêtre modale affiche le type de clé et l'empreinte `SHA256:…` ; valider (`o` / `Entrée`) enregistre l'hôte dans `~/.ssh/known_hosts` et poursuit la connexion, `n` / `Échap` l'annule.
+- **Portée du tunnel** : un seul tunnel local (`127.0.0.1:<port éphémère>`) est ouvert par serveur et réutilisé par **toutes** ses connexions (onglets partagés et transactions dédiées, connexions utilitaires, annulation `Canceller`, tableau de bord, Schema Diff, ainsi que `pg_dump` / `pg_restore` / `psql` via `PGHOST`/`PGPORT` locaux).
+- **Visibilité et cycle de vie** : le titre de l'éditeur affiche `via SSH utilisateur@hôte` ; le tunnel est fermé proprement sur déconnexion (`X` sur le serveur dans l'arbre), modification/suppression du serveur ou fermeture de l'application. Les champs SSH sont aussi éditables depuis les formulaires `A` / `E` (test `Ctrl+T` inclus).
+
 ## Touches
 
 | Touche | Action |
@@ -62,8 +106,9 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `Tab` | Changer de zone (arbre → requête → résultats) |
 | `→` / `←` | Déplier / replier un nœud (arbre) · déplacer le curseur de cellule (résultats) |
 | `/` dans l'arbre | Rechercher des objets dans la base courante (`↑`/`↓` choisir, `Entrée` aller à l'objet, `Échap` fermer) |
-| `A` dans l'arbre (serveur ou racine) | Ajouter un serveur dans `config.toml` (`Ctrl+T` tester, `Ctrl+S` enregistrer, `Ctrl+U` vider un champ, `Alt+←`/`Alt+→` couleur, `Espace` TLS / lecture seule, `Échap` annuler) |
-| `E` dans l'arbre (sur un serveur) | Modifier les propriétés du serveur sélectionné (`Ctrl+T` tester, `Ctrl+S` enregistrer, `Ctrl+U` vider un champ) |
+| `A` dans l'arbre (serveur ou racine) | Ajouter un serveur dans `config.toml`, y compris le tunnel SSH (`Ctrl+T` tester, `Ctrl+S` enregistrer, `Ctrl+U` vider un champ, `Alt+←`/`Alt+→` couleur, `Espace` TLS / lecture seule, `Échap` annuler) |
+| `E` dans l'arbre (sur un serveur) | Modifier les propriétés du serveur sélectionné, y compris le tunnel SSH (`Ctrl+T` tester, `Ctrl+S` enregistrer, `Ctrl+U` vider un champ) |
+| `X` dans l'arbre (sur un serveur) | Déconnecter proprement le serveur sélectionné (connexions PostgreSQL et tunnel SSH) |
 | `Suppr` dans l'arbre (sur un serveur) | Retirer le serveur sélectionné de `config.toml` après confirmation (`o` / `n`) |
 | `n` dans l'arbre (serveur, base, schéma, Tables, Colonnes) | Créer un objet : nouvelle base, nouveau schéma, nouvelle table ou nouvelle colonne (avec aperçu SQL) |
 | `F2` dans l'arbre (table, colonne de table, schéma) | Renommer l'objet (`ALTER … RENAME`) avec aperçu SQL |
@@ -120,7 +165,8 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `Ctrl+W` | Fermer l'onglet courant (confirmation `COMMIT`/`ROLLBACK`/annuler si transaction ouverte, ou `o`/`n` si modifications non enregistrées ou requête en cours ; jamais le dernier) |
 | `Ctrl+PageDown` / `Ctrl+PageUp` (ou `Alt+→` / `Alt+←`) | Onglet de requête suivant / précédent |
 | `Alt+1` à `Alt+9` | Aller directement à l'onglet de requête n° 1 à 9 |
-| Modale mot de passe | `Entrée` valider · `Tab`/`Espace` ou `Ctrl+S` enregistrer dans `~/.pgpass` (0600) · `Ctrl+U` vider · `Échap` annuler |
+| Modale mot de passe / SSH | `Entrée` valider · `Tab`/`Espace` ou `Ctrl+S` enregistrer dans `~/.pgpass` (0600, PG uniquement) · `Ctrl+U` vider · `Échap` annuler |
+| Modale clé d'hôte SSH | `o` / `Entrée` accepter l'empreinte SHA256 et enregistrer dans `~/.ssh/known_hosts` · `n` / `Échap` refuser |
 | `Échap` | Annuler la requête en cours, sinon quitter l'éditeur |
 | `q` / `Ctrl+C` | Quitter (confirmation `COMMIT`/`ROLLBACK`/annuler si transaction ouverte, puis `o`/`n` si modifications non enregistrées) |
 
@@ -573,7 +619,8 @@ Inspiré de l'outil **ERD** de pgAdmin4 (en lecture seule, version terminal), il
 | `src/db.rs` | Connexion et requêtes (`tokio-postgres`) |
 | `src/ddl.rs` | Génération du DDL complet d'une table |
 | `src/config.rs` | Liste des serveurs |
-| `src/auth.rs` | Résolution du mot de passe (`.pgpass`, `PGPASSWORD`), cache session et modale masquée (`●`) |
+| `src/auth.rs` | Résolution du mot de passe (`.pgpass`, `PGPASSWORD`), cache session PG/SSH et modale masquée (`●`) |
+| `src/ssh.rs` | Tunnel SSH par serveur (`russh`, `direct-tcpip`), vérification `~/.ssh/known_hosts`, modale d'empreinte SHA256 et pool de tunnels |
 | `src/tls.rs` | Connexion chiffrée (rustls) |
 | `src/templates.rs` | Moteur de templates compatible pgAdmin |
 | `templates/` | Templates SQL, classés par version |

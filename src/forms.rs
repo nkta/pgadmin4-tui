@@ -3725,6 +3725,12 @@ mod tests {
             pg_bin_dir: None,
             color: None,
             read_only: false,
+            ssh_host: None,
+            ssh_port: 22,
+            ssh_user: None,
+            ssh_key: None,
+            ssh_password: None,
+            ssh_key_passphrase: None,
         };
 
         rt.block_on(async {
@@ -3983,6 +3989,12 @@ mod tests {
             pg_bin_dir: None,
             color: None,
             read_only: false,
+            ssh_host: None,
+            ssh_port: 22,
+            ssh_user: None,
+            ssh_key: None,
+            ssh_password: None,
+            ssh_key_passphrase: None,
         };
 
         // Nettoyage préalable de forms_test

@@ -31,6 +31,7 @@ mod search;
 mod server_meta;
 mod servers;
 mod sessions;
+mod ssh;
 mod tabs;
 mod stats;
 mod templates;

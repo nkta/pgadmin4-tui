@@ -74,9 +74,23 @@ impl Db {
         dbname: &str,
         session_password: Option<&str>,
     ) -> Result<Self> {
+        Self::connect_with_endpoint(server, dbname, session_password, None).await
+    }
+
+    /// Connexion PostgreSQL avec surcharge facultative de l'hôte/port réseau (tunnel SSH).
+    ///
+    /// La résolution `~/.pgpass` et la configuration TLS conservent l'identité réelle de
+    /// `server`, tandis que la socket TCP (et le [`Canceller`]) se connectent à `endpoint`.
+    pub async fn connect_with_endpoint(
+        server: &Server,
+        dbname: &str,
+        session_password: Option<&str>,
+        endpoint: Option<(&str, u16)>,
+    ) -> Result<Self> {
+        let (connect_host, connect_port) = endpoint.unwrap_or((server.host.as_str(), server.port));
         let mut cfg = tokio_postgres::Config::new();
-        cfg.host(&server.host)
-            .port(server.port)
+        cfg.host(connect_host)
+            .port(connect_port)
             .user(&server.user)
             .dbname(dbname)
             .application_name("pgadmin4-tui");

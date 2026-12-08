@@ -74,6 +74,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.auth.is_open() {
         crate::auth::draw(f, &app.auth, main);
     }
+    if app.ssh_host_key.is_open() {
+        crate::ssh::draw_host_key_modal(f, &app.ssh_host_key, main);
+    }
     if app.files.is_open() {
         app.files.draw(f, main);
     }
@@ -183,11 +186,16 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
 fn draw_editor(f: &mut Frame, app: &mut App, area: Rect) -> Option<(u16, u16)> {
     let tab = app.tabs.active();
     let file_part = crate::files::editor_file_label(&tab.file, tab.is_modified());
+    let active_server = app.current().and_then(|(srv, _)| app.servers().get(*srv));
+    let ssh_part = active_server
+        .and_then(|s| s.ssh_summary())
+        .map(|s| format!(" · via SSH {s}"))
+        .unwrap_or_default();
     let title = match (app.current(), app.current_conn_info()) {
         (Some((srv, db)), Some((v, ssl))) => {
             let tls = if ssl { "TLS" } else { "non chiffré" };
             format!(
-                " Requête{file_part} · {}/{} · PG {}.{} · {tls} ",
+                " Requête{file_part} · {}/{} · PG {}.{} · {tls}{ssh_part} ",
                 app.server_name(*srv),
                 db,
                 v / 10000,
@@ -195,13 +203,12 @@ fn draw_editor(f: &mut Frame, app: &mut App, area: Rect) -> Option<(u16, u16)> {
             )
         }
         (Some((srv, db)), None) => {
-            format!(" Requête{file_part} · {}/{} ", app.server_name(*srv), db)
+            format!(" Requête{file_part} · {}/{}{ssh_part} ", app.server_name(*srv), db)
         }
         _ => format!(" Requête{file_part} "),
     };
     let focused = app.focus == Focus::Editor;
     let tx = app.tabs.active().tx;
-    let active_server = app.current().and_then(|(srv, _)| app.servers().get(*srv));
     let title_line = crate::server_meta::decorate_editor_title(
         crate::transaction::editor_title_line(title, &tx),
         active_server,

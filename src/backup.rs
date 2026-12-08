@@ -2668,6 +2668,12 @@ mod tests {
             pg_bin_dir: Some(PathBuf::from("/usr/lib/postgresql/17/bin")),
             color: None,
             read_only: false,
+            ssh_host: None,
+            ssh_port: 22,
+            ssh_user: None,
+            ssh_key: None,
+            ssh_password: None,
+            ssh_key_passphrase: None,
         }
     }
 
@@ -3226,6 +3232,12 @@ mod tests {
             pg_bin_dir: Some(bin_dir),
             color: None,
             read_only: false,
+            ssh_host: None,
+            ssh_port: 22,
+            ssh_user: None,
+            ssh_key: None,
+            ssh_password: None,
+            ssh_key_passphrase: None,
         };
 
         let rt = Runtime::new().unwrap();

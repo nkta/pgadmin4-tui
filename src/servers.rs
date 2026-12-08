@@ -21,10 +21,11 @@ use tokio::task::AbortHandle;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, Value};
 
 use crate::auth::{AuthFailure, classify_connect_error};
-use crate::config::{Config, Server};
+use crate::config::{Config, Server, default_ssh_port};
 use crate::db::Db;
 use crate::forms::TextInput;
 use crate::server_meta::{cycle_color_preset, parse_color, validate_color};
+use crate::ssh::{self, SshError};
 use crate::tls::SslMode;
 
 /// Modes TLS disponibles dans le sélecteur du formulaire.
@@ -62,10 +63,14 @@ pub enum ServerField {
     PgBinDir,
     Color,
     ReadOnly,
+    SshHost,
+    SshPort,
+    SshUser,
+    SshKey,
 }
 
 impl ServerField {
-    const ALL: [ServerField; 12] = [
+    const ALL: [ServerField; 16] = [
         ServerField::Name,
         ServerField::Host,
         ServerField::Port,
@@ -78,6 +83,10 @@ impl ServerField {
         ServerField::PgBinDir,
         ServerField::Color,
         ServerField::ReadOnly,
+        ServerField::SshHost,
+        ServerField::SshPort,
+        ServerField::SshUser,
+        ServerField::SshKey,
     ];
 
     fn index(self) -> usize {
@@ -108,6 +117,10 @@ impl ServerField {
             ServerField::PgBinDir => "Binaires PG",
             ServerField::Color => "Couleur",
             ServerField::ReadOnly => "Lecture seule",
+            ServerField::SshHost => "Hôte SSH",
+            ServerField::SshPort => "Port SSH",
+            ServerField::SshUser => "Utilisateur SSH",
+            ServerField::SshKey => "Clé privée SSH",
         }
     }
 
@@ -125,6 +138,10 @@ impl ServerField {
             ServerField::PgBinDir => "pg_bin_dir (optionnel, ex. /usr/lib/postgresql/17/bin)",
             ServerField::Color => "nom (red, orange, green…) ou #RRGGBB · Alt+←/→",
             ServerField::ReadOnly => "",
+            ServerField::SshHost => "optionnel, ex. bastion.exemple.fr",
+            ServerField::SshPort => "22 (défaut)",
+            ServerField::SshUser => "optionnel (défaut : $USER ou utilisateur PG)",
+            ServerField::SshKey => "optionnel, ex. ~/.ssh/id_ed25519",
         }
     }
 }
@@ -144,6 +161,10 @@ pub struct ServerDraft {
     pub pg_bin_dir: String,
     pub color: String,
     pub read_only: bool,
+    pub ssh_host: String,
+    pub ssh_port: String,
+    pub ssh_user: String,
+    pub ssh_key: String,
 }
 
 /// Valide les champs du formulaire et construit un `Server` prêt à être enregistré.
@@ -207,6 +228,29 @@ pub fn validate_server_draft(
         );
     }
 
+    let ssh_host = opt_str(&draft.ssh_host);
+    let ssh_port_raw = draft.ssh_port.trim();
+    let ssh_port: u16 = if ssh_port_raw.is_empty() {
+        default_ssh_port()
+    } else {
+        ssh_port_raw
+            .parse()
+            .ok()
+            .filter(|&p| p > 0)
+            .ok_or_else(|| {
+                "Port SSH invalide : saisis un entier entre 1 et 65535 (ou laisse vide pour 22)."
+                    .to_string()
+            })?
+    };
+    let ssh_user = opt_str(&draft.ssh_user);
+    let ssh_key = opt_path(&draft.ssh_key);
+
+    if ssh_host.is_none() && (ssh_user.is_some() || ssh_key.is_some()) {
+        return Err(
+            "Renseigne l'hôte SSH pour utiliser un utilisateur ou une clé SSH.".into(),
+        );
+    }
+
     Ok(Server {
         name: name.to_string(),
         host: host.to_string(),
@@ -221,6 +265,12 @@ pub fn validate_server_draft(
         pg_bin_dir,
         color,
         read_only: draft.read_only,
+        ssh_host,
+        ssh_port,
+        ssh_user,
+        ssh_key,
+        ssh_password: None,
+        ssh_key_passphrase: None,
     })
 }
 
@@ -229,6 +279,15 @@ pub fn validate_server_draft(
 enum FormMode {
     Add,
     Edit { index: usize },
+}
+
+fn opt_str(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
 }
 
 fn opt_path(raw: &str) -> Option<PathBuf> {
@@ -251,11 +310,20 @@ pub fn connection_changed(old: &Server, new: &Server) -> bool {
         || old.sslcert != new.sslcert
         || old.sslkey != new.sslkey
         || old.read_only != new.read_only
+        || old.ssh_host != new.ssh_host
+        || old.ssh_port != new.ssh_port
+        || old.ssh_user != new.ssh_user
+        || old.ssh_key != new.ssh_key
 }
 
-/// Indique si l'identité réseau (hôte/port/utilisateur) a changé.
+/// Indique si l'identité réseau (hôte/port/utilisateur ou bastion SSH) a changé.
 pub fn endpoint_changed(old: &Server, new: &Server) -> bool {
-    old.host != new.host || old.port != new.port || old.user != new.user
+    old.host != new.host
+        || old.port != new.port
+        || old.user != new.user
+        || old.ssh_host != new.ssh_host
+        || old.ssh_port != new.ssh_port
+        || old.ssh_user != new.ssh_user
 }
 
 // ---------- Édition TOML (toml_edit) et persistance ----------
@@ -322,6 +390,12 @@ fn build_server_table(server: &Server, with_leading_blank: bool) -> Table {
     if server.read_only {
         table.insert("read_only", toml_edit::value(true));
     }
+    set_optional_str(&mut table, "ssh_host", server.ssh_host.as_deref());
+    if server.has_ssh() && server.ssh_port != default_ssh_port() {
+        table.insert("ssh_port", toml_edit::value(i64::from(server.ssh_port)));
+    }
+    set_optional_str(&mut table, "ssh_user", server.ssh_user.as_deref());
+    set_optional_path(&mut table, "ssh_key", server.ssh_key.as_deref());
     table
 }
 
@@ -342,8 +416,16 @@ fn apply_server_to_table(table: &mut Table, server: &Server) {
     if table.contains_key("read_only") || server.read_only {
         set_value_preserving_decor(table, "read_only", Value::from(server.read_only));
     }
-    // Remarque : on ne touche jamais à une éventuelle clé `password` historique
-    // ni aux clés personnalisées inconnues.
+    set_optional_str(table, "ssh_host", server.ssh_host.as_deref());
+    if !server.has_ssh() {
+        table.remove("ssh_port");
+    } else if table.contains_key("ssh_port") || server.ssh_port != default_ssh_port() {
+        set_value_preserving_decor(table, "ssh_port", Value::from(i64::from(server.ssh_port)));
+    }
+    set_optional_str(table, "ssh_user", server.ssh_user.as_deref());
+    set_optional_path(table, "ssh_key", server.ssh_key.as_deref());
+    // Remarque : on ne touche jamais aux clés historiques `password`, `ssh_password`
+    // ou `ssh_key_passphrase`, ni aux clés personnalisées inconnues.
 }
 
 /// Extrait l'en-tête de fichier (commentaires séparés par une ligne vide) d'un préfixe TOML.
@@ -798,10 +880,19 @@ struct ServerForm {
     pg_bin_dir: FieldInput,
     color: FieldInput,
     read_only: bool,
+    ssh_host: FieldInput,
+    ssh_port: FieldInput,
+    ssh_user: FieldInput,
+    ssh_key: FieldInput,
     existing_names: Vec<String>,
     existing_password: Option<String>,
+    existing_ssh_password: Option<String>,
+    existing_ssh_key_passphrase: Option<String>,
     session_password: Option<String>,
+    session_ssh_password: Option<String>,
+    session_ssh_passphrase: Option<String>,
     original_endpoint: Option<(String, u16, String)>,
+    original_ssh_endpoint: Option<(Option<String>, u16, Option<String>)>,
     error: Option<String>,
     test_state: TestState,
 }
@@ -823,10 +914,19 @@ impl ServerForm {
             pg_bin_dir: FieldInput::new(""),
             color: FieldInput::new(""),
             read_only: false,
+            ssh_host: FieldInput::new(""),
+            ssh_port: FieldInput::new(""),
+            ssh_user: FieldInput::new(""),
+            ssh_key: FieldInput::new(""),
             existing_names,
             existing_password: None,
+            existing_ssh_password: None,
+            existing_ssh_key_passphrase: None,
             session_password: None,
+            session_ssh_password: None,
+            session_ssh_passphrase: None,
             original_endpoint: None,
+            original_ssh_endpoint: None,
             error: None,
             test_state: TestState::Idle,
         }
@@ -843,6 +943,11 @@ impl ServerForm {
             None => FieldInput::new(""),
         };
         let port_str = server.port.to_string();
+        let ssh_port_str = if server.has_ssh() && server.ssh_port != default_ssh_port() {
+            server.ssh_port.to_string()
+        } else {
+            String::new()
+        };
         Self {
             mode: FormMode::Edit { index },
             focus: ServerField::Name,
@@ -858,10 +963,23 @@ impl ServerForm {
             pg_bin_dir: path_input(&server.pg_bin_dir),
             color: FieldInput::new(server.color.as_deref().unwrap_or("")),
             read_only: server.read_only,
+            ssh_host: FieldInput::new(server.ssh_host.as_deref().unwrap_or("")),
+            ssh_port: FieldInput::new(ssh_port_str.as_str()),
+            ssh_user: FieldInput::new(server.ssh_user.as_deref().unwrap_or("")),
+            ssh_key: path_input(&server.ssh_key),
             existing_names,
             existing_password: server.password.clone(),
+            existing_ssh_password: server.ssh_password.clone(),
+            existing_ssh_key_passphrase: server.ssh_key_passphrase.clone(),
             session_password,
+            session_ssh_password: None,
+            session_ssh_passphrase: None,
             original_endpoint: Some((server.host.clone(), server.port, server.user.clone())),
+            original_ssh_endpoint: Some((
+                server.ssh_host.clone(),
+                server.ssh_port,
+                server.ssh_user.clone(),
+            )),
             error: None,
             test_state: TestState::Idle,
         }
@@ -916,16 +1034,23 @@ impl ServerForm {
             pg_bin_dir: self.pg_bin_dir.value(),
             color: self.color.value(),
             read_only: self.read_only,
+            ssh_host: self.ssh_host.value(),
+            ssh_port: self.ssh_port.value(),
+            ssh_user: self.ssh_user.value(),
+            ssh_key: self.ssh_key.value(),
         }
     }
 
     fn validate(&self) -> std::result::Result<Server, String> {
-        validate_server_draft(
+        let mut srv = validate_server_draft(
             &self.draft(),
             &self.existing_names,
             self.editing_index(),
             self.existing_password.clone(),
-        )
+        )?;
+        srv.ssh_password = self.existing_ssh_password.clone();
+        srv.ssh_key_passphrase = self.existing_ssh_key_passphrase.clone();
+        Ok(srv)
     }
 
     fn input(&self, field: ServerField) -> Option<&FieldInput> {
@@ -941,6 +1066,10 @@ impl ServerForm {
             ServerField::SslKey => Some(&self.sslkey),
             ServerField::PgBinDir => Some(&self.pg_bin_dir),
             ServerField::Color => Some(&self.color),
+            ServerField::SshHost => Some(&self.ssh_host),
+            ServerField::SshPort => Some(&self.ssh_port),
+            ServerField::SshUser => Some(&self.ssh_user),
+            ServerField::SshKey => Some(&self.ssh_key),
         }
     }
 
@@ -957,6 +1086,10 @@ impl ServerForm {
             ServerField::SslKey => Some(&mut self.sslkey),
             ServerField::PgBinDir => Some(&mut self.pg_bin_dir),
             ServerField::Color => Some(&mut self.color),
+            ServerField::SshHost => Some(&mut self.ssh_host),
+            ServerField::SshPort => Some(&mut self.ssh_port),
+            ServerField::SshUser => Some(&mut self.ssh_user),
+            ServerField::SshKey => Some(&mut self.ssh_key),
         }
     }
 
@@ -1068,6 +1201,18 @@ impl ServerPanel {
             names,
             session_password,
         ))));
+    }
+
+    /// Transmet les éventuels secrets SSH déjà saisis en session pour le test `Ctrl+T`.
+    pub fn set_ssh_session_secrets(
+        &mut self,
+        ssh_password: Option<String>,
+        ssh_passphrase: Option<String>,
+    ) {
+        if let Some(ServerModal::Form(form)) = self.modal.as_mut() {
+            form.session_ssh_password = ssh_password;
+            form.session_ssh_passphrase = ssh_passphrase;
+        }
     }
 
     /// Ouvre la confirmation `o`/`n` de suppression du serveur d'indice `index`.
@@ -1257,17 +1402,92 @@ impl ServerPanel {
             None
         };
 
+        let same_ssh_endpoint =
+            form.original_ssh_endpoint.as_ref().is_some_and(|(h, p, u)| {
+                *h == candidate.ssh_host && *p == candidate.ssh_port && *u == candidate.ssh_user
+            });
+        let (session_ssh_pw, session_ssh_passphrase) = if same_ssh_endpoint {
+            (
+                form.session_ssh_password.clone(),
+                form.session_ssh_passphrase.clone(),
+            )
+        } else {
+            candidate.ssh_password = None;
+            candidate.ssh_key_passphrase = None;
+            (None, None)
+        };
+
         let test_id = self.next_test_id;
         self.next_test_id = self.next_test_id.wrapping_add(1);
         let tx = self.test_tx.clone();
-        let target = format!(
-            "{}@{}:{}/{}",
-            candidate.user, candidate.host, candidate.port, candidate.dbname
-        );
+        let target = if let Some(ssh_label) = candidate.ssh_summary() {
+            format!(
+                "{}@{}:{}/{} (via SSH {ssh_label})",
+                candidate.user, candidate.host, candidate.port, candidate.dbname
+            )
+        } else {
+            format!(
+                "{}@{}:{}/{}",
+                candidate.user, candidate.host, candidate.port, candidate.dbname
+            )
+        };
 
         let handle = rt.spawn(async move {
             let started = Instant::now();
-            let result =
+            let result = if candidate.has_ssh() {
+                match ssh::open_tunnel(
+                    &candidate,
+                    session_ssh_pw.as_deref(),
+                    session_ssh_passphrase.as_deref(),
+                )
+                .await
+                {
+                    Ok(tunnel) => {
+                        let local_port = tunnel.local_port();
+                        let pg_res = Db::connect_with_endpoint(
+                            &candidate,
+                            &candidate.dbname,
+                            session_pw.as_deref(),
+                            Some(("127.0.0.1", local_port)),
+                        )
+                        .await;
+                        tunnel.close().await;
+                        match pg_res {
+                            Ok(db) => {
+                                let ver = format_pg_version(db.version_num);
+                                let tls = if db.ssl { "TLS" } else { "non chiffré" };
+                                let ms = started.elapsed().as_millis();
+                                let via = candidate.ssh_summary().unwrap_or_default();
+                                Ok(format!(
+                                    "Connexion réussie via SSH {via} · PostgreSQL {ver} · {tls} ({ms} ms)"
+                                ))
+                            }
+                            Err(e) => Err(format_test_error(&e)),
+                        }
+                    }
+                    Err(SshError::UnknownHostKey(prompt)) => Err(format!(
+                        "Clé SSH inconnue pour {} ({}) : enregistre puis connecte-toi pour la valider.",
+                        prompt.known_host_pattern(),
+                        prompt.fingerprint
+                    )),
+                    Err(SshError::HostKeyMismatch {
+                        host,
+                        port,
+                        line,
+                        ..
+                    }) => Err(format!(
+                        "ALERTE SSH : clé d'hôte modifiée pour {} (known_hosts ligne {line}).",
+                        ssh::format_known_host_pattern(&host, port)
+                    )),
+                    Err(SshError::PasswordRequired { ssh_host, ssh_user, .. }) => Err(format!(
+                        "Bastion SSH {ssh_user}@{ssh_host} joignable, mot de passe SSH requis (modale à la connexion)."
+                    )),
+                    Err(SshError::PassphraseRequired { key_path, .. }) => Err(format!(
+                        "Passphrase requise pour la clé SSH {key_path} (modale à la connexion)."
+                    )),
+                    Err(SshError::Other(e)) => Err(format!("Tunnel SSH : {e:#}")),
+                }
+            } else {
                 match Db::connect_with_password(&candidate, &candidate.dbname, session_pw.as_deref())
                     .await
                 {
@@ -1280,7 +1500,8 @@ impl ServerPanel {
                         ))
                     }
                     Err(e) => Err(format_test_error(&e)),
-                };
+                }
+            };
             let _ = tx.send(TestMessage { id: test_id, result });
         });
 
@@ -1378,9 +1599,9 @@ fn centered_rect(area: Rect, width_pct: u16, min_width: u16, max_width: u16, hei
 }
 
 fn draw_server_form(f: &mut Frame, area: Rect, form: &ServerForm) {
-    // 12 champs + 1 ligne description sslmode + 1 info mdp
-    // + 2 lignes statut/test + 2 lignes actions/aide + 2 bordures = 25 lignes max.
-    let popup = centered_rect(area, 76, 66, 94, 25);
+    // 16 champs + 1 ligne description sslmode + 1 séparateur SSH + 1 info mdp
+    // + 2 lignes statut/test + 2 lignes actions/aide + 2 bordures = 30 lignes max.
+    let popup = centered_rect(area, 76, 66, 94, 30);
     f.render_widget(Clear, popup);
 
     let block = Block::bordered()
@@ -1416,10 +1637,16 @@ fn draw_server_form(f: &mut Frame, area: Rect, form: &ServerForm) {
     let label_w: usize = 20;
     let value_w = (fields_area.width as usize).saturating_sub(label_w + 3).max(8);
 
-    let mut lines: Vec<Line<'static>> = Vec::with_capacity(12);
+    let mut lines: Vec<Line<'static>> = Vec::with_capacity(18);
     let mut focused_line_idx: usize = 0;
 
     for field in ServerField::ALL {
+        if field == ServerField::SshHost {
+            lines.push(Line::from(Span::styled(
+                "  ── Tunnel SSH (optionnel) ──────────────────────────────────────",
+                Style::default().fg(Color::DarkGray),
+            )));
+        }
         let focused = form.focus == field;
         if focused {
             focused_line_idx = lines.len();
@@ -1537,7 +1764,7 @@ fn draw_server_form(f: &mut Frame, area: Rect, form: &ServerForm) {
 
     // Note mot de passe.
     let pw_line = Line::from(Span::styled(
-        "  ℹ Mot de passe : non stocké ici — utilise ~/.pgpass, PGPASSWORD ou la modale à la connexion.",
+        "  ℹ Mots de passe : ~/.pgpass, agent SSH ou modale (non stockés ici).",
         Style::default().fg(Color::DarkGray).italic(),
     ));
     f.render_widget(Paragraph::new(pw_line), pw_note_area);
@@ -1700,6 +1927,10 @@ mod tests {
             pg_bin_dir: "/usr/lib/postgresql/17/bin".into(),
             color: String::new(),
             read_only: false,
+            ssh_host: String::new(),
+            ssh_port: String::new(),
+            ssh_user: String::new(),
+            ssh_key: String::new(),
         }
     }
 
@@ -1832,6 +2063,12 @@ dbname = "demo"
             pg_bin_dir: Some(PathBuf::from("/usr/lib/postgresql/17/bin")),
             color: Some("orange".into()),
             read_only: true,
+            ssh_host: None,
+            ssh_port: 22,
+            ssh_user: None,
+            ssh_key: None,
+            ssh_password: None,
+            ssh_key_passphrase: None,
         };
 
         let out = add_server_in_toml(src, &added).unwrap();
@@ -1901,6 +2138,12 @@ user = "postgres"
             pg_bin_dir: None,
             color: None,
             read_only: false,
+            ssh_host: None,
+            ssh_port: default_ssh_port(),
+            ssh_user: None,
+            ssh_key: None,
+            ssh_password: None,
+            ssh_key_passphrase: None,
         };
 
         let out = update_server_in_toml(src, 1, &updated).unwrap();
@@ -1984,6 +2227,12 @@ user = "u2"
             pg_bin_dir: None,
             color: None,
             read_only: false,
+            ssh_host: None,
+            ssh_port: default_ssh_port(),
+            ssh_user: None,
+            ssh_key: None,
+            ssh_password: None,
+            ssh_key_passphrase: None,
         };
         let out = add_server_in_toml(src, &srv).unwrap();
         assert!(out.contains("# Fichier vide commenté"));
@@ -2024,6 +2273,12 @@ user = "u2"
             pg_bin_dir: None,
             color: None,
             read_only: false,
+            ssh_host: None,
+            ssh_port: default_ssh_port(),
+            ssh_user: None,
+            ssh_key: None,
+            ssh_password: None,
+            ssh_key_passphrase: None,
         };
 
         save_add_server(&cfg, &srv).unwrap();
@@ -2509,6 +2764,12 @@ user = "uc"
             pg_bin_dir: None,
             color: None,
             read_only: false,
+            ssh_host: None,
+            ssh_port: default_ssh_port(),
+            ssh_user: None,
+            ssh_key: None,
+            ssh_password: None,
+            ssh_key_passphrase: None,
         };
 
         let mut panel = ServerPanel::new();
@@ -2562,5 +2823,58 @@ user = "uc"
             assert!(Instant::now() < deadline, "Timeout du test Ctrl+T sur port fermé");
             std::thread::sleep(Duration::from_millis(20));
         }
+    }
+
+    #[test]
+    fn validate_ssh_fields_and_toml_roundtrip() {
+        let mut d = sample_draft();
+        d.ssh_host = "  bastion.exemple.fr  ".into();
+        d.ssh_port = " 2222 ".into();
+        d.ssh_user = " ops ".into();
+        d.ssh_key = " ~/.ssh/id_ed25519 ".into();
+
+        let srv = validate_server_draft(&d, &[], None, None).unwrap();
+        assert!(srv.has_ssh());
+        assert_eq!(srv.ssh_host.as_deref(), Some("bastion.exemple.fr"));
+        assert_eq!(srv.ssh_port, 2222);
+        assert_eq!(srv.ssh_user.as_deref(), Some("ops"));
+        assert_eq!(srv.ssh_key, Some(PathBuf::from("~/.ssh/id_ed25519")));
+
+        // Port SSH invalide rejeté
+        let mut bad_port = d.clone();
+        bad_port.ssh_port = "0".into();
+        assert!(validate_server_draft(&bad_port, &[], None, None).is_err());
+
+        // Utilisateur SSH sans hôte SSH rejeté
+        let mut no_host = sample_draft();
+        no_host.ssh_user = "ops".into();
+        assert!(validate_server_draft(&no_host, &[], None, None).is_err());
+
+        // Persistance TOML aller-retour
+        let toml_out = add_server_in_toml("", &srv).unwrap();
+        assert!(toml_out.contains("ssh_host = \"bastion.exemple.fr\""));
+        assert!(toml_out.contains("ssh_port = 2222"));
+        assert!(toml_out.contains("ssh_user = \"ops\""));
+        assert!(toml_out.contains("ssh_key = \"~/.ssh/id_ed25519\""));
+
+        let parsed: Config = toml::from_str(&toml_out).unwrap();
+        assert_eq!(parsed.servers.len(), 1);
+        assert_eq!(parsed.servers[0].ssh_host.as_deref(), Some("bastion.exemple.fr"));
+        assert_eq!(parsed.servers[0].ssh_port, 2222);
+
+        // Suppression du tunnel lors d'une édition nettoie ssh_host / ssh_port / ssh_user / ssh_key
+        let mut without_ssh = srv.clone();
+        without_ssh.ssh_host = None;
+        without_ssh.ssh_port = 22;
+        without_ssh.ssh_user = None;
+        without_ssh.ssh_key = None;
+        assert!(connection_changed(&srv, &without_ssh));
+        assert!(endpoint_changed(&srv, &without_ssh));
+
+        let updated_toml = update_server_in_toml(&toml_out, 0, &without_ssh).unwrap();
+        assert!(!updated_toml.contains("ssh_host"));
+        assert!(!updated_toml.contains("ssh_port"));
+        assert!(!updated_toml.contains("ssh_user"));
+        assert!(!updated_toml.contains("ssh_key"));
     }
 }
