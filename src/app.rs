@@ -26,6 +26,7 @@ use crate::db::{Canceller, Db, QueryResult};
 use crate::edit::{self, GridEdit, ModalAction};
 use crate::explain::{self, ExplainPanel, ExplainPlan};
 use crate::export::GridExport;
+use crate::files::{self, FileAction, FilePanel, FileShortcut};
 use crate::forms::{self, CreateResolution, DropResolution, FormAction, FormInit, FormPanel, RefreshPlan};
 use crate::grant::{self, GrantAction, GrantInit, GrantPanel};
 use crate::history::{self, Action as HistoryAction, History};
@@ -314,6 +315,7 @@ pub struct App {
     pub selected: usize,
     pub tabs: TabManager,
     pub export: GridExport,
+    pub files: FilePanel,
     pub dashboard: Dashboard,
     pub sessions: SessionPanel,
     pub explain: ExplainPanel,
@@ -371,6 +373,7 @@ impl App {
             selected: 0,
             tabs: TabManager::new(),
             export: GridExport::default(),
+            files: FilePanel::default(),
             dashboard: Dashboard::new(),
             sessions: SessionPanel::default(),
             explain: ExplainPanel::default(),
@@ -455,6 +458,7 @@ impl App {
             && !self.forms.is_open()
             && !self.sessions.is_open()
             && !self.tabs.active().grid_view.is_modal()
+            && !self.files.is_open()
             && !self.search.has_pending_reveal()
             && self.dashboard.due()
         {
@@ -803,8 +807,11 @@ impl App {
 
     pub fn on_key(&mut self, key: KeyEvent) {
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-            self.backup.abort();
-            self.quit = true;
+            self.request_quit(true);
+            return;
+        }
+        if self.files.is_open() {
+            self.on_file_key(key);
             return;
         }
         if self.auth.is_open() {
@@ -891,6 +898,11 @@ impl App {
             self.on_tab_shortcut(shortcut);
             return;
         }
+        if files::is_open_shortcut(key) {
+            self.complete.close();
+            self.on_file_shortcut(FileShortcut::Open);
+            return;
+        }
         if key.code == KeyCode::F(5) {
             self.complete.close();
             if self.focus == Focus::Tree {
@@ -950,7 +962,7 @@ impl App {
 
     fn on_tree_key(&mut self, key: KeyEvent) -> Result<()> {
         match key.code {
-            KeyCode::Char('q') => self.quit = true,
+            KeyCode::Char('q') => self.request_quit(false),
             KeyCode::Up | KeyCode::Char('k') => self.selected = self.selected.saturating_sub(1),
             KeyCode::Down | KeyCode::Char('j') => {
                 if self.selected + 1 < self.nodes.len() {
@@ -1074,7 +1086,7 @@ impl App {
                 self.status = self.export.copy_row(&tab.result, tab.selected_original_row());
             }
             KeyCode::Char('d') => self.toggle_dashboard(),
-            KeyCode::Char('q') => self.quit = true,
+            KeyCode::Char('q') => self.request_quit(false),
             _ => {}
         }
     }
@@ -1611,6 +1623,11 @@ impl App {
     // ---------- Éditeur ----------
 
     fn on_editor_key(&mut self, key: KeyEvent) {
+        if let Some(shortcut) = files::match_editor_shortcut(key) {
+            self.complete.close();
+            self.on_file_shortcut(shortcut);
+            return;
+        }
         let conn_key = self.current().cloned();
         if let Some(k) = &conn_key
             && let Some(db) = self.conns.get(k).cloned()
@@ -2164,6 +2181,63 @@ impl App {
             self.focus = Focus::Tree;
         }
         self.status = plan.success_status;
+    }
+
+    // ---------- Fichiers SQL et confirmation de sortie ----------
+
+    fn request_quit(&mut self, from_ctrl_c: bool) {
+        let modified = self.tabs.modified_tab_titles();
+        if modified.is_empty() || (from_ctrl_c && self.files.is_confirming_quit()) {
+            self.backup.abort();
+            self.quit = true;
+            return;
+        }
+        self.complete.close();
+        self.status = self.files.open_quit_confirm(modified);
+    }
+
+    fn on_file_shortcut(&mut self, shortcut: FileShortcut) {
+        match shortcut {
+            FileShortcut::Open => {
+                let tab = self.tabs.active();
+                self.status = self.files.start_open(tab.title(), tab.is_modified());
+            }
+            FileShortcut::Save => {
+                let sql = self.tabs.active().editor_sql();
+                let action = self.files.start_save(&self.tabs.active().file, &sql);
+                self.apply_file_action(action);
+            }
+            FileShortcut::SaveAs => {
+                self.status = self.files.start_save_as(&self.tabs.active().file);
+            }
+        }
+    }
+
+    fn on_file_key(&mut self, key: KeyEvent) {
+        let sql = self.tabs.active().editor_sql();
+        let action = self.files.on_key(key, &sql);
+        self.apply_file_action(action);
+    }
+
+    fn apply_file_action(&mut self, action: FileAction) {
+        match action {
+            FileAction::Consumed => {}
+            FileAction::Status(msg) => self.status = msg,
+            FileAction::Opened { path, content, status } => {
+                self.tabs.active_mut().open_file(path, &content);
+                self.view = View::Query;
+                self.focus = Focus::Editor;
+                self.status = status;
+            }
+            FileAction::Saved { path, content, status } => {
+                self.tabs.active_mut().mark_file_saved(path, content);
+                self.status = status;
+            }
+            FileAction::Quit => {
+                self.backup.abort();
+                self.quit = true;
+            }
+        }
     }
 }
 
