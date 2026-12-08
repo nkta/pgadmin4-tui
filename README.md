@@ -79,6 +79,9 @@ Mêmes réglages que libpq, dans chaque bloc `[[servers]]` :
 | `R` sur une base | Restauration (`pg_restore` ou `psql -f`) depuis un fichier/dossier, avec confirmation explicite |
 | `d` | Ouvrir / fermer le tableau de bord |
 | `1` à `5` | Onglet du tableau de bord (activité, verrous, tx préparées, configuration, réplication) |
+| `Entrée` dans le tableau de bord (Activité / Verrous) | Afficher le détail complet de la session sélectionnée (requête complète, attente, `blocked_by`, horaires…) ; `Échap` ferme |
+| `K` dans le tableau de bord (Activité / Verrous) | Annuler la requête de la session sélectionnée (`pg_cancel_backend`) après confirmation (`o` / `n`) |
+| `X` dans le tableau de bord (Activité / Verrous) | Terminer la session sélectionnée (`pg_terminate_backend`) après confirmation (`o` / `n`) |
 | `F5` | Exécuter la requête |
 | `F7` | Plan d'exécution estimé (`EXPLAIN (FORMAT JSON)`) |
 | `F8` / `Maj+F7` | Plan d'exécution réel (`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`) |
@@ -256,6 +259,18 @@ Inspirés des boîtes de dialogue « Create / Properties / Drop » de pgAdmin4, 
 
 Les templates SQL correspondants se trouvent dans `templates/forms/<objet>/<version>/` (`create.sql`, `update.sql`, `delete.sql`, `signature.sql`).
 
+## Actions sur les sessions du tableau de bord
+
+Comme les boutons « Cancel query » et « Terminate session » de l'onglet Sessions de pgAdmin4, les onglets **Activité** (`1`) et **Verrous** (`2`) du tableau de bord (`d`) permettent d'inspecter et de contrôler les sessions PostgreSQL :
+
+- **Navigation et suivi du PID** : `↑` / `↓` (ou `j` / `k`, `PageUp` / `PageDown`, `Home` / `End`) sélectionnent une session dans la grille. Lors des rafraîchissements automatiques (toutes les 2 s), la sélection reste accrochée au **même `pid`** même si d'autres sessions apparaissent ou disparaissent.
+- **Détail d'une session (`Entrée`)** : ouvre un panneau affichant la **requête complète** (défilable via `↑` / `↓`, `PageUp` / `PageDown`, `Home`) et toutes les métadonnées (`application_name`, `client_addr` / port, `backend_start`, `xact_start`, `query_start`, `state_change`, `wait_event_type` / `wait_event`, `backend_type`, ainsi que les PID bloquants via `pg_blocking_pids`). `Échap` ferme le panneau ; `K` et `X` sont aussi accessibles directement depuis ce panneau.
+- **Annuler la requête (`K`)** : demande confirmation (`o` / `n`) en rappelant le `pid`, l'utilisateur, la base et le début de la requête, puis exécute `pg_cancel_backend(pid)` en tâche de fond.
+- **Terminer la session (`X`)** : même confirmation (`o` / `n`), puis exécute `pg_terminate_backend(pid)` en tâche de fond.
+- **Protection et retour d'état** : toute action `K` / `X` sur la propre session du TUI (`pg_backend_pid()`) est refusée avec un message explicite. Le résultat renvoyé par PostgreSQL (`true`, `false` ou erreur de droits insuffisants) s'affiche dans la barre d'état, puis le tableau de bord est immédiatement rafraîchi.
+
+Les requêtes SQL dédiées se trouvent dans `templates/dashboard/default/` (`cancel_query.sql`, `terminate_session.sql`, `session_detail.sql`).
+
 ## Structure
 
 | Fichier | Rôle |
@@ -264,6 +279,7 @@ Les templates SQL correspondants se trouvent dans `templates/forms/<objet>/<vers
 | `src/app.rs` | État, arbre, touches |
 | `src/ui.rs` | Affichage |
 | `src/dashboard.rs` | Tableau de bord (templates pgAdmin) |
+| `src/sessions.rs` | Actions sur les sessions du tableau de bord (`K`, `X`, `Entrée`, conservation de sélection par PID) |
 | `src/edit.rs` | Curseur de cellule, édition et suppression dans la grille |
 | `src/export.rs` | Export des résultats (CSV, TSV, JSON, Markdown) et copie presse-papier (OSC 52) |
 | `src/insert.rs` | Formulaire et requête paramétrée d'insertion de lignes dans la grille |

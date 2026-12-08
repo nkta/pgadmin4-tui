@@ -17,6 +17,8 @@ pub struct Db {
     pub version_num: u32,
     /// Vrai si la connexion est chiffrée (TLS).
     pub ssl: bool,
+    /// PID du processus backend PostgreSQL pour cette connexion (`pg_backend_pid()`).
+    pub backend_pid: i32,
     /// Gardé pour envoyer les demandes d'annulation par le même canal chiffré.
     tls: MakeRustlsConnect,
 }
@@ -73,14 +75,16 @@ impl Db {
         let row = client
             .query_one(
                 "SELECT current_setting('server_version_num')::int,
-                        COALESCE((SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid = pg_catalog.pg_backend_pid()), false)",
+                        COALESCE((SELECT ssl FROM pg_catalog.pg_stat_ssl WHERE pid = pg_catalog.pg_backend_pid()), false),
+                        pg_catalog.pg_backend_pid()",
                 &[],
             )
             .await?;
         let version_num = row.get::<_, i32>(0) as u32;
         let ssl = row.get::<_, bool>(1);
+        let backend_pid = row.get::<_, i32>(2);
 
-        Ok(Self { client, version_num, ssl, tls })
+        Ok(Self { client, version_num, ssl, backend_pid, tls })
     }
 
     /// Pour annuler la requête en cours depuis une autre tâche.

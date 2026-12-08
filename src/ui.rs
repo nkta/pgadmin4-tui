@@ -44,6 +44,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.forms.is_open() {
         app.forms.draw(f, main);
     }
+    if app.sessions.is_open() {
+        app.sessions.draw(f, main);
+    }
     if app.tabs.is_confirming_close() {
         crate::tabs::draw_close_confirm(f, &app.tabs, main);
     }
@@ -189,10 +192,11 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
     f.render_widget(outer, area);
     if let Some(summary_text) = dashboard_summary {
         let [summary, rest] = Layout::vertical([Constraint::Length(2), Constraint::Min(1)]).areas(area_table);
-        f.render_widget(
-            Paragraph::new(summary_text).style(Style::default().fg(Color::Green)),
-            summary,
-        );
+        let mut lines = vec![Line::from(Span::styled(summary_text, Style::default().fg(Color::Green)))];
+        if let Some(hint) = crate::sessions::dashboard_hint(dashboard_tab) {
+            lines.push(Line::from(Span::styled(hint, Style::default().fg(Color::DarkGray))));
+        }
+        f.render_widget(Paragraph::new(lines), summary);
         area_table = rest;
     }
     let area = area_table;

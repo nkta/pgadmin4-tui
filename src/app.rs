@@ -29,6 +29,9 @@ use crate::forms::{self, CreateResolution, DropResolution, FormAction, FormInit,
 use crate::history::{self, Action as HistoryAction, History};
 use crate::roles;
 use crate::search::{self, RevealAction, Search, SearchAction, SearchResult};
+use crate::sessions::{
+    self, DashboardKeyAction, SessionAction, SessionDetail, SessionPanel, SessionSignal, SignalResult,
+};
 use crate::tabs::{
     self, CloseOutcome, ConfirmAction, ConnKey, QueryTab, Routed, TabId, TabManager, TabShortcut,
 };
@@ -250,6 +253,9 @@ enum Outcome {
         truncated: bool,
     },
     Dashboard(Snapshot),
+    SessionDetailReady { pid: i32, detail: Option<SessionDetail> },
+    SessionConfirmReady { signal: SessionSignal, pid: i32, detail: Option<SessionDetail> },
+    SessionSignaled(SignalResult),
     FormReady(FormInit),
     FormExecuted(RefreshPlan),
 }
@@ -305,6 +311,7 @@ pub struct App {
     pub tabs: TabManager,
     pub export: GridExport,
     pub dashboard: Dashboard,
+    pub sessions: SessionPanel,
     pub explain: ExplainPanel,
     pub history: History,
     pending_history: Option<history::Pending>,
@@ -359,6 +366,7 @@ impl App {
             tabs: TabManager::new(),
             export: GridExport::default(),
             dashboard: Dashboard::new(),
+            sessions: SessionPanel::default(),
             explain: ExplainPanel::default(),
             history: History::load(),
             pending_history: None,
@@ -436,6 +444,7 @@ impl App {
             && !self.backup.is_open()
             && !self.tabs.is_confirming_close()
             && !self.forms.is_open()
+            && !self.sessions.is_open()
             && !self.search.has_pending_reveal()
             && self.dashboard.due()
         {
@@ -586,17 +595,45 @@ impl App {
                     tab.edit.clear_source();
                     let keep = tab.result_state.selected();
                     let same_shape = tab.result.columns == snap.table.columns;
+                    let next_sel = sessions::preserve_selection_by_pid(&tab.result, keep, &snap.table);
                     tab.result = snap.table;
                     if same_shape {
-                        // Garde la ligne sélectionnée entre deux rafraîchissements.
-                        let max = tab.result.rows.len().saturating_sub(1);
-                        tab.result_state.select(keep.map(|k| k.min(max)));
+                        // Garde la sélection sur le même PID entre deux rafraîchissements.
+                        tab.result_state.select(next_sel);
                         tab.edit.clamp_col(tab.result.columns.len());
                     } else {
                         tab.reset_result_view();
                         self.export.close();
                     }
-                    self.status = format!("{} · rafraîchi toutes les {} s", label, dashboard::REFRESH.as_secs());
+                    self.status = self
+                        .sessions
+                        .active_status()
+                        .unwrap_or_else(|| format!("{} · rafraîchi toutes les {} s", label, dashboard::REFRESH.as_secs()));
+                }
+            }
+            Ok(Outcome::SessionDetailReady { pid, detail }) => match detail {
+                Some(d) => self.status = self.sessions.open_detail(d),
+                None => self.status = format!("Session PID {pid} introuvable (peut-être déjà terminée)."),
+            },
+            Ok(Outcome::SessionConfirmReady { signal, pid, detail }) => match detail {
+                Some(d) => {
+                    if d.is_own_session {
+                        self.status = sessions::own_session_refusal_message(pid);
+                    } else {
+                        self.status = self.sessions.open_confirm(signal, d.to_summary());
+                    }
+                }
+                None => {
+                    self.status = format!("Session PID {pid} introuvable (peut-être déjà terminée).");
+                    self.refresh_dashboard();
+                }
+            },
+            Ok(Outcome::SessionSignaled(res)) => {
+                let msg = res.status_message();
+                self.status = msg.clone();
+                self.sessions.keep_status(msg);
+                if self.view == View::Dashboard {
+                    self.refresh_dashboard();
                 }
             }
             Ok(Outcome::FormReady(init)) => {
@@ -793,6 +830,10 @@ impl App {
             self.explain.on_key(key);
             return;
         }
+        if self.sessions.is_open() {
+            self.on_session_key(key);
+            return;
+        }
         if self.export.is_modal() {
             if let Some(msg) = self.export.handle_modal_key(key, &self.tabs.active().result) {
                 self.status = msg;
@@ -830,6 +871,7 @@ impl App {
             && self.view == View::Dashboard
             && let KeyCode::Char(c @ '1'..='5') = key.code
         {
+            self.sessions.close();
             self.dashboard.tab = Tab::ALL[c as usize - '1' as usize];
             self.dashboard.last_refresh = None; // rafraîchit tout de suite
             self.tabs.active_mut().result = QueryResult::default();
@@ -894,6 +936,9 @@ impl App {
     }
 
     fn on_results_key(&mut self, key: KeyEvent) {
+        if self.view == View::Dashboard && self.on_dashboard_session_key(key) {
+            return;
+        }
         match key.code {
             KeyCode::Up | KeyCode::Char('k') => {
                 let tab = self.tabs.active_mut();
@@ -1012,6 +1057,7 @@ impl App {
 
     fn after_tab_switch(&mut self) {
         self.view = View::Query;
+        self.sessions.close();
         self.export.close();
         let idx = self.tabs.active_index() + 1;
         let total = self.tabs.len();
@@ -1322,6 +1368,7 @@ impl App {
     // ---------- Tableau de bord ----------
 
     fn toggle_dashboard(&mut self) {
+        self.sessions.close();
         if self.view == View::Dashboard {
             self.view = View::Query;
             self.tabs.active_mut().edit.clear_source();
@@ -1356,6 +1403,74 @@ impl App {
         self.spawn(srv, &db, tab.title(), move |conn, tpl| async move {
             Ok(Outcome::Dashboard(dashboard::fetch(&conn, &tpl, tab).await?))
         });
+    }
+
+    fn own_server_pids(&self, srv: usize) -> Vec<i32> {
+        self.conns.iter().filter(|((s, _), _)| *s == srv).map(|(_, d)| d.backend_pid).collect()
+    }
+
+    fn on_dashboard_session_key(&mut self, key: KeyEvent) -> bool {
+        let Some((srv, db)) = self.current().cloned() else {
+            return false;
+        };
+        let own_pids = self.own_server_pids(srv);
+        let dtab = self.dashboard.tab;
+        let tab = self.tabs.active();
+        let action = self.sessions.handle_dashboard_key(
+            key,
+            dtab,
+            &tab.result,
+            tab.result_state.selected(),
+            &own_pids,
+        );
+        match action {
+            DashboardKeyAction::NotHandled => false,
+            DashboardKeyAction::Status(msg) => {
+                self.status = msg;
+                true
+            }
+            DashboardKeyAction::FetchDetail { pid } => {
+                self.spawn(srv, &db, format!("Détail session PID {pid}"), move |conn, tpl| async move {
+                    let detail = sessions::fetch_detail(&conn, &tpl, pid, &own_pids).await?;
+                    Ok(Outcome::SessionDetailReady { pid, detail })
+                });
+                true
+            }
+            DashboardKeyAction::FetchForConfirm { signal, pid } => {
+                self.spawn(srv, &db, format!("Session PID {pid}"), move |conn, tpl| async move {
+                    let detail = sessions::fetch_detail(&conn, &tpl, pid, &own_pids).await?;
+                    Ok(Outcome::SessionConfirmReady { signal, pid, detail })
+                });
+                true
+            }
+        }
+    }
+
+    fn on_session_key(&mut self, key: KeyEvent) {
+        match self.sessions.on_key(key) {
+            SessionAction::Consumed => {}
+            SessionAction::Status(msg) => self.status = msg,
+            SessionAction::Closed(msg) => {
+                if let Some(m) = msg {
+                    self.status = m;
+                }
+            }
+            SessionAction::ExecuteSignal { signal, pid } => {
+                let Some((srv, db)) = self.current().cloned() else {
+                    self.status = "Aucune connexion active.".into();
+                    return;
+                };
+                if let Err(msg) = sessions::check_not_own_session(pid, &self.own_server_pids(srv)) {
+                    self.status = msg;
+                    return;
+                }
+                let label = signal.busy_label(pid);
+                self.spawn(srv, &db, label, move |conn, tpl| async move {
+                    let res = sessions::send_signal(&conn, &tpl, signal, pid).await;
+                    Ok(Outcome::SessionSignaled(res))
+                });
+            }
+        }
     }
 
     // ---------- Éditeur ----------

@@ -13,6 +13,7 @@ mod history;
 mod insert;
 mod roles;
 mod search;
+mod sessions;
 mod tabs;
 mod stats;
 mod templates;
