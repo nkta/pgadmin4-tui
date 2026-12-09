@@ -88,6 +88,9 @@ impl App {
         let Some((srv, db, schema, table)) = self.selected_table() else {
             return;
         };
+        if self.pending_blocks() {
+            return;
+        }
         if self.busy.is_some() {
             self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
             return;
@@ -338,6 +341,9 @@ impl App {
         mode: crate::script::ExecutionMode,
         record_history: bool,
     ) {
+        if self.pending_blocks() {
+            return;
+        }
         let target = {
             let ed = &self.tabs.active().editor;
             let cursor = ed.cursor();
@@ -718,8 +724,21 @@ impl App {
         let in_dashboard = self.view == View::Dashboard;
         let tab = self.tabs.active_mut();
         let orig_row = tab.selected_original_row();
+        if orig_row.is_some_and(|r| tab.pending.is_deleted(r)) {
+            self.status = "Ligne marquée pour suppression : u pour annuler la suppression d'abord.".into();
+            return;
+        }
         match tab.edit.start_edit(orig_row, &tab.result, in_dashboard) {
-            Ok(msg) | Err(msg) => self.status = msg,
+            Ok(msg) => {
+                let col = tab.result.columns.get(tab.edit.selected_col);
+                if let (Some(row), Some(col)) = (orig_row, col)
+                    && let Some(v) = tab.pending.cell(row, col).cloned()
+                {
+                    tab.edit.set_editing_value(v);
+                }
+                self.status = msg;
+            }
+            Err(msg) => self.status = msg,
         }
     }
 
@@ -739,6 +758,58 @@ impl App {
         match tab.edit.start_delete(orig_row, &tab.result, in_dashboard) {
             Ok(msg) | Err(msg) => self.status = msg,
         }
+    }
+
+    /// Refuse de remplacer la grille de l'onglet actif tant que des modifications sont en attente.
+    pub(super) fn pending_blocks(&mut self) -> bool {
+        let n = self.tabs.active().pending.count();
+        if n > 0 {
+            self.status = format!(
+                "{n} modification(s) en attente dans la grille : Ctrl+S pour enregistrer ou U pour abandonner."
+            );
+            self.focus = Focus::Results;
+            return true;
+        }
+        false
+    }
+
+    /// `L` : active / désactive le mode lot.
+    pub(super) fn toggle_batch_mode(&mut self) {
+        let tab = self.tabs.active();
+        if !tab.pending.enabled {
+            if self.view != View::Query || !tab.edit.is_editable() {
+                self.status = "Mode lot : ouvre d'abord l'aperçu d'une table avec clé primaire (Entrée dans l'arbre).".into();
+                return;
+            }
+            if let Some(srv) = self.active_grid_server()
+                && !self.guard_write(srv, crate::server_meta::WriteAction::EditCell)
+            {
+                return;
+            }
+        }
+        self.status = self.tabs.active_mut().pending.toggle();
+    }
+
+    /// `Ctrl+S` dans la grille : enregistre le lot en une transaction.
+    pub(super) fn save_pending_batch(&mut self) {
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        let Some(batch) = self.tabs.active().pending.batch() else {
+            self.status = "Aucune modification en attente.".into();
+            return;
+        };
+        if !self.guard_write(batch.target.server, crate::server_meta::WriteAction::EditCell) {
+            return;
+        }
+        let srv = batch.target.server;
+        let db = batch.target.db.clone();
+        let label = format!("Enregistrement du lot ({} modification(s))", self.tabs.active().pending.count());
+        self.spawn_for_tab(srv, &db, label, move |conn, _| async move {
+            let saved = crate::pending::save_batch(&conn, &batch).await?;
+            Ok(Outcome::BatchSaved(saved))
+        });
     }
 
     pub(super) fn start_row_insert(&mut self) {
@@ -774,6 +845,20 @@ impl App {
         match self.tabs.active_mut().edit.handle_modal_key(key) {
             ModalAction::Consumed => {}
             ModalAction::Cancel(msg) => self.status = msg,
+            ModalAction::SubmitUpdate(req) if self.tabs.active().pending.enabled => {
+                let tab = self.tabs.active_mut();
+                let col = tab.result.columns.iter().position(|c| *c == req.col_name);
+                let original = col
+                    .and_then(|c| tab.result.rows.get(req.row_idx).and_then(|r| r.get(c)))
+                    .cloned()
+                    .flatten();
+                self.status = tab.pending.queue_update(req, original);
+            }
+            ModalAction::SubmitDelete(req) if self.tabs.active().pending.enabled => {
+                let tab = self.tabs.active_mut();
+                let cols = tab.result.columns.clone();
+                self.status = tab.pending.queue_delete(req, cols);
+            }
             ModalAction::SubmitUpdate(req) => {
                 let srv = req.server;
                 let db = req.db.clone();

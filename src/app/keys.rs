@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// Touche fictive servant à savoir si un collage atteint la grille (voir `App::on_paste`).
+const PASTE_PROBE: KeyCode = KeyCode::F(63);
+
 impl App {
     // ---------- Touches ----------
 
@@ -13,6 +16,10 @@ impl App {
         }
         if self.help.open {
             self.help.on_key(key);
+            return;
+        }
+        if self.paste.is_some() {
+            self.on_paste_dialog_key(key);
             return;
         }
         if self.macros.is_open() {
@@ -361,6 +368,12 @@ impl App {
     }
 
     pub(super) fn on_results_key(&mut self, key: KeyEvent) {
+        if key.code == PASTE_PROBE {
+            if let Some(text) = self.paste_text.take() {
+                self.open_paste(text);
+            }
+            return;
+        }
         if self.view == View::Dashboard && self.on_dashboard_session_key(key) {
             return;
         }
@@ -449,6 +462,7 @@ impl App {
             }
             KeyCode::Char('e') => self.start_cell_edit(),
             KeyCode::Enter if self.view == View::Query => self.on_results_enter(),
+            KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => self.save_pending_batch(),
             KeyCode::Char('s') if self.view == View::Query => self.open_schema_diff_migration(),
             KeyCode::Char('D') => self.start_row_delete(),
             KeyCode::Char('a') | KeyCode::Char('i') => self.start_row_insert(),
@@ -460,6 +474,18 @@ impl App {
             KeyCode::Char('Y') => {
                 let tab = self.tabs.active();
                 self.status = self.export.copy_row(&tab.result, tab.selected_original_row());
+            }
+            KeyCode::Char('L') => self.toggle_batch_mode(),
+            KeyCode::Char('u') if self.tabs.active().pending.enabled => {
+                self.status = self.tabs.active_mut().pending.undo_last();
+            }
+            KeyCode::Char('U') if self.tabs.active().pending.enabled => {
+                self.status = self.tabs.active_mut().pending.discard();
+            }
+            KeyCode::Char('C') => {
+                let tab = self.tabs.active();
+                let visible = tab.grid_view.visible_result(&tab.result);
+                self.status = self.export.copy_grid(&visible);
             }
             KeyCode::Char('g') if self.view == View::Dashboard => {
                 self.status = self.dashboard.charts.toggle_visible();
@@ -564,6 +590,89 @@ impl App {
             Some(err) => format!("Onglet {idx}/{total} « {title} » · Erreur : {err}"),
             None => format!("Onglet {idx}/{total} : {title}"),
         };
+    }
+
+    // ---------- Collage ----------
+
+    /// Texte collé par le terminal (collage entre crochets).
+    ///
+    /// Une touche sonde passe par l'aiguillage normal : si elle atteint la grille de résultats
+    /// (aucune fenêtre ouverte, focus sur la grille), le texte est proposé à l'insertion ;
+    /// sinon il est rejoué touche par touche, comme sans collage entre crochets.
+    pub fn on_paste(&mut self, text: String) {
+        self.paste_text = Some(text);
+        self.on_key(KeyEvent::new(PASTE_PROBE, KeyModifiers::NONE));
+        let Some(text) = self.paste_text.take() else { return };
+        let mut chars = text.chars().peekable();
+        while let Some(c) = chars.next() {
+            let code = match c {
+                '\r' => {
+                    if chars.peek() == Some(&'\n') {
+                        continue;
+                    }
+                    KeyCode::Enter
+                }
+                '\n' => KeyCode::Enter,
+                '\t' => KeyCode::Tab,
+                c => KeyCode::Char(c),
+            };
+            self.on_key(KeyEvent::new(code, KeyModifiers::NONE));
+        }
+    }
+
+    fn open_paste(&mut self, text: String) {
+        if self.view != View::Query {
+            self.status = "Collage impossible dans le tableau de bord.".into();
+            return;
+        }
+        if self.busy.is_some() {
+            self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+            return;
+        }
+        let tab = self.tabs.active();
+        if tab.pending.enabled {
+            self.status = "Collage indisponible en mode lot : Ctrl+S ou U, puis L pour quitter le mode.".into();
+            return;
+        }
+        let target = match tab.edit.prepare_insert(false) {
+            Ok(t) => t,
+            Err(msg) => {
+                self.status = format!("Collage : {msg}");
+                return;
+            }
+        };
+        if !self.guard_write(target.server, crate::server_meta::WriteAction::InsertRow) {
+            return;
+        }
+        match crate::paste::PasteDialog::new(target, self.tabs.active().result.columns.clone(), &text) {
+            Ok(dlg) => {
+                self.status = format!("{}: vérifie les colonnes puis Entrée pour insérer.", dlg.title().trim());
+                self.paste = Some(dlg);
+            }
+            Err(msg) => self.status = msg,
+        }
+    }
+
+    fn on_paste_dialog_key(&mut self, key: KeyEvent) {
+        use crate::paste::PasteAction;
+        let Some(dlg) = self.paste.as_mut() else { return };
+        match dlg.on_key(key) {
+            PasteAction::Consumed => {}
+            PasteAction::Cancel(msg) => {
+                self.paste = None;
+                self.status = msg;
+            }
+            PasteAction::Submit(req) => {
+                self.paste = None;
+                let srv = req.server;
+                let db = req.db.clone();
+                let label = format!("Collage de {} ligne(s) dans {}", req.rows.len(), req.table);
+                self.spawn_for_tab(srv, &db, label, move |conn, _| async move {
+                    let rows = crate::paste::paste_rows(&conn, &req).await?;
+                    Ok(Outcome::RowsPasted(rows))
+                });
+            }
+        }
     }
 
     // ---------- Favoris ----------

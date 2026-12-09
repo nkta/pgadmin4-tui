@@ -111,6 +111,10 @@ enum Outcome {
         pk_cols: Vec<String>,
     },
     CellUpdated { row_idx: usize, row: Option<Vec<Option<String>>> },
+    /// Lot de modifications enregistré (mode lot).
+    BatchSaved(crate::pending::BatchSaved),
+    /// Lignes collées puis insérées (relues).
+    RowsPasted(Vec<Vec<Option<String>>>),
     RowDeleted { row_idx: usize, affected: u64 },
     InsertFormReady {
         server: usize,
@@ -268,6 +272,10 @@ pub struct App {
     pub editor_tools: crate::editor_tools::EditorTools,
     /// Requêtes favorites nommées (Ctrl+B).
     pub favorites: crate::favorites::Favorites,
+    /// Fenêtre de collage de lignes dans la grille.
+    pub paste: Option<crate::paste::PasteDialog>,
+    /// Texte collé en cours d'acheminement (voir `on_paste`).
+    paste_text: Option<String>,
     pub tree_meta: TreeMeta,
     /// Thème de couleurs (`theme.toml`, F12 pour changer).
     pub theme: crate::theme::Theme,
@@ -362,6 +370,8 @@ impl App {
             macros: MacroManager::load_or_default(),
             editor_tools: Default::default(),
             favorites: Default::default(),
+            paste: None,
+            paste_text: None,
             tree_meta: TreeMeta::default(),
             theme,
             keymap,

@@ -26,7 +26,9 @@ Fait : `F4` et `Suppr` sur les 20 types d'objets restants (src/alter_misc.rs) ; 
 | B. Objets de schéma | Domaine, type, collation, configurations/dictionnaires FTS, table étrangère |
 | C. Objets de base et serveur | Extension (version, schéma), tablespace, FDW, serveur étranger, mappage, publication, abonnement, trigger d'événement |
 
-## Lot 15 : éditeur de requêtes et grille
+## Lot 15 : éditeur de requêtes et grille — fait
+
+Fait : EXPLAIN (colonne « Part », onglet statistiques par nœud/table), chercher/remplacer/aller à la ligne/commenter, favoris `Ctrl+B`, copie `C`, collage de lignes, géométrie EWKB→WKT, mode lot `L` + `Ctrl+S`.
 
 | Tâche | Contenu |
 |---|---|

@@ -41,6 +41,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.erd.open {
         crate::erd::draw(f, &mut app.erd, main);
     }
+    if let Some(dlg) = &app.paste {
+        crate::paste::draw(f, dlg, main);
+    }
     if app.favorites.open {
         crate::favorites::draw(f, &mut app.favorites, main);
     }
@@ -281,6 +284,16 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
         tab.edit.selected_col,
         view == View::Query && tab.edit.is_editable() && !active_read_only,
     );
+    let counts = if view == View::Query && tab.pending.enabled {
+        let n = tab.pending.count();
+        if n == 0 {
+            format!("{counts} · ✎ MODE LOT (L quitter)")
+        } else {
+            format!("{counts} · ✎ MODE LOT : {n} en attente · Ctrl+S enregistrer · u annuler · U abandonner")
+        }
+    } else {
+        counts
+    };
     let outer = if view == View::Dashboard {
         let title_prefix = match &dashboard_scope {
             Some(badge) => format!(" Tableau de bord ({badge}) "),
@@ -315,7 +328,30 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
     let is_depends = tab.depends.is_some();
     let is_schema_diff = tab.schema_diff.is_some();
     let is_script_messages = view == View::Query && tab.script_results.is_messages();
-    let rows = tab.grid_view.visible_rows(res).map(|r| {
+    let pending = &tab.pending;
+    let indices = (!pending.is_empty()).then(|| tab.grid_view.visible_index_list(res));
+    let rows = tab.grid_view.visible_rows(res).enumerate().map(|(i, r)| {
+        let orig = indices.as_ref().and_then(|v| v.get(i).copied());
+        if let Some(orig) = orig {
+            let deleted = pending.is_deleted(orig);
+            let changed = Style::default().fg(Color::Black).bg(Color::Yellow);
+            return Row::new(cols.iter().map(|&c| {
+                let col_name = res.columns.get(c).map(String::as_str).unwrap_or("");
+                match pending.cell(orig, col_name) {
+                    Some(Some(v)) => Span::styled(v.replace('\n', "⏎"), changed),
+                    Some(None) => Span::styled("NULL", changed.italic()),
+                    None => match &r[c] {
+                        Some(v) => Span::raw(v.replace('\n', "⏎")),
+                        None => Span::styled("NULL", Style::default().fg(Color::DarkGray).italic()),
+                    },
+                }
+            }))
+            .style(if deleted {
+                Style::default().fg(Color::LightRed).add_modifier(Modifier::CROSSED_OUT)
+            } else {
+                Style::default()
+            });
+        }
         let style = if is_schema_diff {
             crate::schema_diff::row_style(true, r)
         } else if is_depends {

@@ -310,6 +310,15 @@ impl GridEdit {
         Ok(format!("Édition de « {col_name} » · Entrée : valider · Ctrl+N : NULL · Échap : annuler"))
     }
 
+    /// Mode lot : l'éditeur ouvert part de la valeur en attente plutôt que de la valeur en base.
+    pub fn set_editing_value(&mut self, value: Option<String>) {
+        if let EditMode::Editing(ed) = &mut self.mode {
+            ed.is_null = value.is_none();
+            ed.input = new_textarea(value.as_deref().unwrap_or(""));
+            ed.original = value;
+        }
+    }
+
     /// Ouvre la confirmation de suppression pour la ligne courante.
     pub fn start_delete(
         &mut self,

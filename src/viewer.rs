@@ -22,6 +22,8 @@ pub enum CellFormat {
     Null,
     Json,
     Xml,
+    /// Géométrie PostGIS (EWKB hexadécimal) affichée en WKT.
+    Geometry,
     Text,
 }
 
@@ -31,6 +33,7 @@ impl CellFormat {
             CellFormat::Null => "NULL",
             CellFormat::Json => "JSON",
             CellFormat::Xml => "XML",
+            CellFormat::Geometry => "Géométrie",
             CellFormat::Text => "Texte",
         }
     }
@@ -166,8 +169,12 @@ impl CellViewer {
                 ViewerAction::Status(msg)
             }
             KeyCode::Char('Y') => {
+                let wkt;
                 let (text, ok_msg) = if state.cell.format == CellFormat::Json {
                     (state.cell.display.as_str(), "JSON indenté copié dans le presse-papier.")
+                } else if state.cell.format == CellFormat::Geometry {
+                    wkt = state.cell.display.lines().last().unwrap_or("").to_string();
+                    (wkt.as_str(), "Géométrie copiée en (E)WKT dans le presse-papier.")
                 } else if state.cell.raw.is_none() {
                     ("", "Cellule copiée dans le presse-papier (NULL).")
                 } else {
@@ -214,6 +221,8 @@ impl CellViewer {
         let title = format!(" Cellule · {} · ligne {} · {meta} ", state.column, state.row_number);
         let footer = if state.cell.format == CellFormat::Json {
             " ↑↓/jk · PageUp/PageDown · Home/End : défiler · y : copier brut · Y : copier JSON · Échap : fermer "
+        } else if state.cell.format == CellFormat::Geometry {
+            " ↑↓/jk · PageUp/PageDown · Home/End : défiler · y : copier EWKB · Y : copier WKT · Échap : fermer "
         } else {
             " ↑↓/jk · PageUp/PageDown · Home/End : défiler · y : copier · Échap : fermer "
         };
@@ -295,6 +304,14 @@ pub fn detect_and_format(value: Option<&str>) -> FormattedCell {
             format: CellFormat::Json,
             raw: Some(raw.to_string()),
             display: pretty,
+        };
+    }
+
+    if let Some(geom) = crate::wkb::decode_hex_ewkb(raw) {
+        return FormattedCell {
+            format: CellFormat::Geometry,
+            raw: Some(raw.to_string()),
+            display: geom.describe(),
         };
     }
 
@@ -403,6 +420,17 @@ fn build_styled_lines(cell: &FormattedCell) -> Vec<Line<'static>> {
             Style::default().fg(Color::DarkGray).italic(),
         ))],
         CellFormat::Json => cell.display.lines().map(highlight_json_line).collect(),
+        CellFormat::Geometry => cell
+            .display
+            .split('\n')
+            .map(|l| match l.split_once(" : ") {
+                Some((k, v)) if !l.contains('(') => Line::from(vec![
+                    Span::styled(format!("{k} : "), Style::default().fg(Color::Cyan)),
+                    Span::raw(v.to_string()),
+                ]),
+                _ => Line::styled(l.to_string(), Style::default().fg(Color::LightGreen)),
+            })
+            .collect(),
         CellFormat::Xml | CellFormat::Text => cell
             .display
             .split('\n')

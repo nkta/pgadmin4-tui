@@ -466,6 +466,31 @@ pub const SHORTCUTS: &[Shortcut] = &[
     },
     Shortcut {
         group: HelpGroup::Results,
+        keys: "C",
+        description: "Copier la grille visible avec les en-têtes (TSV, collable dans un tableur)",
+    },
+    Shortcut {
+        group: HelpGroup::Results,
+        keys: "Coller (Ctrl+Maj+V)",
+        description: "Coller des lignes TSV dans la table : aperçu, Espace exclut une colonne, Entrée insère (une transaction)",
+    },
+    Shortcut {
+        group: HelpGroup::Results,
+        keys: "L",
+        description: "Mode lot : e / D s'accumulent sans être enregistrés",
+    },
+    Shortcut {
+        group: HelpGroup::Results,
+        keys: "Ctrl+S",
+        description: "Mode lot : enregistrer toutes les modifications (une transaction)",
+    },
+    Shortcut {
+        group: HelpGroup::Results,
+        keys: "u / U",
+        description: "Mode lot : annuler la dernière modification / tout abandonner",
+    },
+    Shortcut {
+        group: HelpGroup::Results,
         keys: "e",
         description: "Éditer la cellule sélectionnée (Entrée valide, Ctrl+N met NULL, Échap annule)",
     },

@@ -271,6 +271,22 @@ Comme dans la grille de données de pgAdmin4, les cellules d'une table peuvent �
 - `D` (majuscule) demande confirmation (`o` / `n`) puis exécute un `DELETE` paramétré en tâche de fond.
 - Aucune valeur n'est concaténée dans le SQL : tous les paramètres sont transmis en mode paramétré et les identifiants sont quotés (`quote_ident` / `qtIdent`).
 
+### Modifications en lot (`L`)
+
+- `L` active le mode lot : `e` et `D` ne partent plus en base tout de suite.
+- Cellule modifiée : fond jaune. Ligne supprimée : rouge barré. Le titre affiche « ✎ MODE LOT : n en attente ».
+- `Ctrl+S` enregistre tout en **une transaction** (un `UPDATE` par ligne, puis les `DELETE`).
+- Erreur ou ligne introuvable : `ROLLBACK`, les modifications restent en attente.
+- `u` annule la dernière modification, `U` abandonne tout, `L` quitte le mode (refusé s'il reste des modifications).
+
+### Coller des lignes
+
+- Coller du texte dans la grille (collage du terminal, ex. `Ctrl+Maj+V`) sur l'aperçu d'une table.
+- Format TSV : tabulations entre champs, champ vide ou `\N` = `NULL`.
+- Si la 1re ligne contient des noms de colonnes, elle sert d'en-tête (association par nom). Sinon : ordre des colonnes.
+- Une fenêtre montre l'aperçu. `Espace` exclut une colonne (valeur par défaut, utile pour `serial`). `Entrée` insère.
+- Insertion multiple (`INSERT … VALUES (…), (…)` par blocs de 500) dans une transaction : tout ou rien.
+
 ## Insertion de lignes
 
 Depuis la zone **Résultats**, sur l'aperçu d'une table modifiable (avec clé primaire simple ou composite, même si la table est vide), appuyer sur `a` ou `i` ouvre un formulaire d'insertion :
@@ -291,6 +307,8 @@ Depuis la zone **Résultats**, il est possible d'exporter tout le résultat cour
   - `.json` : tableau d'objets JSON préservant l'ordre des colonnes, `NULL` = `null`.
   - `.md` : tableau Markdown (GFM) avec échappement de `|` et des retours à la ligne (`<br>`), `NULL` = cellule vide.
 - **Protection contre l'écrasement** : si le fichier cible existe déjà, une confirmation explicite (`o` / `n`) est demandée avant toute écriture. La barre d'état confirme ensuite le nombre de lignes exportées et le chemin.
+- **Copie de la grille (`C`)** : copie les lignes visibles (après tri et filtre) avec les en-têtes, au format TSV.
+- **Géométries PostGIS** : la visionneuse de cellule décode l'EWKB (WKT, SRID, emprise) ; `y` copie l'EWKB, `Y` le WKT.
 - **Copie presse-papier (`y` / `Y`)** : `y` copie la cellule sous le curseur (`NULL` → chaîne vide) et `Y` copie toute la ligne courante au format TSV. La copie utilise la séquence **OSC 52** (fonctionne directement en SSH sans dépendance externe) et tente en complément `wl-copy` (Wayland) ou `xclip` (X11) s'ils sont disponibles.
 
 ## Import de données (CSV / TSV / texte)

@@ -279,6 +279,23 @@ impl App {
                     self.status = format_routed_status(&routed, msg.into());
                 }
             }
+            Ok(Outcome::RowsPasted(rows)) => {
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                let n = rows.len();
+                let mut last = None;
+                for row in rows {
+                    last = self.tabs.route_row_inserted(target_id, Some(row));
+                }
+                if let Some((routed, _)) = last {
+                    self.status = format_routed_status(&routed, format!("{n} ligne(s) collée(s) et insérée(s) (une transaction)."));
+                }
+            }
+            Ok(Outcome::BatchSaved(saved)) => {
+                let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
+                if let Some((routed, msg)) = self.tabs.route_batch_saved(target_id, saved) {
+                    self.status = format_routed_status(&routed, msg);
+                }
+            }
             Ok(Outcome::RowDeleted { row_idx, affected }) => {
                 let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
                 if let Some((routed, msg)) = self.tabs.route_row_deleted(target_id, row_idx, affected) {

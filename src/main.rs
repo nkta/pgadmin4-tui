@@ -1,6 +1,7 @@
 mod app;
 mod editor_tools;
 mod favorites;
+mod wkb;
 mod alter_misc;
 mod create_objects;
 mod alter_table;
@@ -35,6 +36,8 @@ mod maintenance;
 mod objects;
 mod objects2;
 mod pager;
+mod pending;
+mod paste;
 mod psql;
 mod roles;
 mod schema_diff;
@@ -63,7 +66,10 @@ fn main() -> Result<()> {
     let mut app = app::App::new(config)?;
 
     let mut terminal = ratatui::init();
+    // Collage « entre crochets » : le texte collé arrive d'un bloc (Event::Paste).
+    let _ = ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::event::EnableBracketedPaste);
     let res = run(&mut terminal, &mut app);
+    let _ = ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::event::DisableBracketedPaste);
     ratatui::restore();
     res
 }
@@ -73,17 +79,20 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut app::App) -> Result<()
         app.tick();
         terminal.draw(|f| ui::draw(f, app))?;
         // Délai court : permet d'animer l'indicateur et de récupérer les résultats.
-        if event::poll(Duration::from_millis(100))?
-            && let Event::Key(key) = event::read()?
-            && key.kind == KeyEventKind::Press
-        {
-            app.on_key(key);
+        if event::poll(Duration::from_millis(100))? {
+            match event::read()? {
+                Event::Key(key) if key.kind == KeyEventKind::Press => app.on_key(key),
+                Event::Paste(text) => app.on_paste(text),
+                _ => {}
+            }
         }
         if let Some(cmd) = app.external.take() {
             // Suspend l'interface le temps de la commande (console psql), puis la rétablit.
+            let _ = ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::event::DisableBracketedPaste);
             ratatui::restore();
             app.status = psql::run(&cmd);
             *terminal = ratatui::init();
+            let _ = ratatui::crossterm::execute!(std::io::stdout(), ratatui::crossterm::event::EnableBracketedPaste);
             // Efface l'écran sans `terminal.clear()`, qui interroge la position du curseur
             // (échoue sur les terminaux qui ne répondent pas à cette requête).
             ratatui::crossterm::execute!(

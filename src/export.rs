@@ -139,6 +139,30 @@ impl GridExport {
         }
     }
 
+    /// Copie toutes les lignes visibles (filtre et tri appliqués) avec la ligne d'en-têtes,
+    /// au format TSV (collable dans un tableur ou dans la grille avec `Ctrl+Maj+V`).
+    pub fn copy_grid(&self, res: &QueryResult) -> String {
+        if res.columns.is_empty() {
+            return "Aucun résultat à copier.".into();
+        }
+        let text = format_tsv_grid(res);
+        let size = text.len();
+        match copy_to_clipboard(&text) {
+            Ok(()) => {
+                let mut msg = format!(
+                    "{} ligne(s) et en-têtes copiées dans le presse-papier (TSV, {}).",
+                    res.rows.len(),
+                    human_size(size)
+                );
+                if size > 100_000 {
+                    msg.push_str(" Attention : certains terminaux limitent la taille du presse-papier OSC 52.");
+                }
+                msg
+            }
+            Err(e) => format!("Erreur presse-papier : {e:#}"),
+        }
+    }
+
     /// Traite une touche lorsqu'une fenêtre modale d'export est active.
     /// Renvoie un éventuel nouveau message pour la barre d'état.
     pub fn handle_modal_key(&mut self, key: KeyEvent, res: &QueryResult) -> Option<String> {
@@ -456,6 +480,29 @@ pub fn format_tsv(res: &QueryResult) -> String {
 }
 
 /// Formate une seule ligne de résultat en TSV (sans saut de ligne final).
+/// En-têtes puis lignes, séparées par `\n` (TSV, NULL = champ vide).
+pub fn format_tsv_grid(res: &QueryResult) -> String {
+    let n = res.columns.len();
+    let mut out = String::new();
+    let headers: Vec<Option<String>> = res.columns.iter().cloned().map(Some).collect();
+    out.push_str(&format_tsv_row(&headers, n));
+    for row in &res.rows {
+        out.push('\n');
+        out.push_str(&format_tsv_row(row, n));
+    }
+    out
+}
+
+fn human_size(n: usize) -> String {
+    if n < 1024 {
+        format!("{n} o")
+    } else if n < 1024 * 1024 {
+        format!("{:.1} Kio", n as f64 / 1024.0)
+    } else {
+        format!("{:.1} Mio", n as f64 / 1024.0 / 1024.0)
+    }
+}
+
 pub fn format_tsv_row(row: &[Option<String>], col_count: usize) -> String {
     let mut out = String::new();
     for i in 0..col_count {
@@ -856,6 +903,16 @@ mod tests {
             format_export_status(123, "~/pgadmin4-tui-export-20261207-234453.csv"),
             "123 lignes exportées vers ~/pgadmin4-tui-export-20261207-234453.csv"
         );
+    }
+
+    #[test]
+    fn grille_tsv_avec_entetes() {
+        let res = QueryResult {
+            columns: vec!["id".into(), "nom".into()],
+            rows: vec![vec![Some("1".into()), Some("a\tb".into())], vec![Some("2".into()), None]],
+            ..QueryResult::default()
+        };
+        assert_eq!(format_tsv_grid(&res), "id\tnom\n1\ta\\tb\n2\t");
     }
 
     #[test]

@@ -55,6 +55,8 @@ pub struct QueryTab {
     pub col_offset: usize,
     /// Curseur de cellule et état d'édition/insertion de la grille.
     pub edit: GridEdit,
+    /// Modifications en attente (mode lot, `L`).
+    pub pending: crate::pending::PendingChanges,
     /// Tri et filtre côté client sur la grille de résultats.
     pub grid_view: GridView,
     /// Métadonnées de navigation (touche `Entrée`) lorsque la grille affiche des dépendances (`D`).
@@ -88,6 +90,7 @@ impl QueryTab {
             result_state: TableState::default(),
             col_offset: 0,
             edit: GridEdit::default(),
+            pending: Default::default(),
             grid_view: GridView::default(),
             depends: None,
             schema_diff: None,
@@ -204,6 +207,7 @@ impl QueryTab {
         self.has_error = false;
         self.last_error = None;
         self.script_results.clear();
+        self.pending.reset();
         self.result = res;
         self.reset_result_view();
     }
@@ -242,6 +246,21 @@ impl QueryTab {
             }
             _ => "Aucune ligne modifiée (ligne supprimée ou clé modifiée).",
         }
+    }
+
+    /// Applique un lot enregistré : lignes relues puis suppressions (de la fin vers le début).
+    pub fn apply_batch_saved(&mut self, saved: crate::pending::BatchSaved) -> String {
+        self.pending.saved();
+        let (n_upd, n_del) = (saved.updated.len(), saved.deleted.len());
+        for (row_idx, row) in saved.updated {
+            self.apply_cell_updated(row_idx, Some(row));
+        }
+        let mut deleted = saved.deleted;
+        deleted.sort_unstable();
+        for row_idx in deleted.into_iter().rev() {
+            self.apply_row_deleted(row_idx, 1);
+        }
+        format!("Lot enregistré : {n_upd} ligne(s) modifiée(s), {n_del} supprimée(s) (une transaction).")
     }
 
     /// Applique une suppression de ligne dans la grille de cet onglet.
@@ -700,6 +719,15 @@ impl TabManager {
         let tab = self.get_mut_by_id(id)?;
         tab.running = false;
         let msg = tab.apply_row_deleted(row_idx, affected);
+        Some((Routed { tab_title: tab.title(), is_active }, msg))
+    }
+
+    /// Applique un lot enregistré (mode lot) dans l'onglet d'origine.
+    pub fn route_batch_saved(&mut self, id: TabId, saved: crate::pending::BatchSaved) -> Option<(Routed, String)> {
+        let is_active = self.active_id() == id;
+        let tab = self.get_mut_by_id(id)?;
+        tab.running = false;
+        let msg = tab.apply_batch_saved(saved);
         Some((Routed { tab_title: tab.title(), is_active }, msg))
     }
 

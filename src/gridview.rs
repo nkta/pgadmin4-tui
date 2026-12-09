@@ -180,6 +180,11 @@ impl GridView {
         }
     }
 
+    /// Indices (dans le résultat d'origine) des lignes visibles, dans l'ordre affiché.
+    pub fn visible_index_list(&self, res: &QueryResult) -> Vec<usize> {
+        if self.is_active() { self.visible_indices.clone() } else { (0..res.rows.len()).collect() }
+    }
+
     /// Itérateur sur les lignes visibles dans leur ordre courant (filtrées et triées).
     pub fn visible_rows<'a>(&'a self, res: &'a QueryResult) -> VisibleRowsIter<'a> {
         if self.is_active() {
