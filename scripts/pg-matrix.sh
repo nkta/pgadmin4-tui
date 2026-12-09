@@ -4,6 +4,8 @@
 #   scripts/pg-matrix.sh up [versions…]     démarre les conteneurs (port 154NN)
 #   scripts/pg-matrix.sh test [versions…]   lance les tests d'intégration sur chacun
 #   scripts/pg-matrix.sh down [versions…]   supprime les conteneurs
+#   scripts/pg-matrix.sh perf [version]      crée le schéma perf (10 000 tables) dans demo
+#   scripts/pg-matrix.sh perf-down [version] supprime le schéma perf
 #
 # Chaque conteneur `pgtui-pgNN` a pldebugger et pgagent, la base demo
 # (tests/fixtures/demo.sql) et écoute sur le port 154NN (ex. 15412 pour PG 12).
@@ -35,16 +37,35 @@ up() {
   echo "PG $v prêt sur le port $port"
 }
 
+# Le schéma perf se crée et se supprime par lots de 1 000 tables
+# (au-delà, « out of shared memory » : max_locks_per_transaction).
+perf_batches() {
+  local v=$1 action=$2
+  for k in $(seq 0 9); do
+    psql_in "$v" -d demo -c "DO \$\$DECLARE i int; BEGIN FOR i IN $((k*1000+1))..$((k*1000+1000)) LOOP EXECUTE format('$action', i); END LOOP; END\$\$"
+  done
+}
+
 case "$cmd" in
+  perf)
+    v=${versions[0]}; [ $# -eq 0 ] && v=17
+    psql_in "$v" -d demo -c "CREATE SCHEMA IF NOT EXISTS perf"
+    perf_batches "$v" "CREATE TABLE IF NOT EXISTS perf.t%s (id int PRIMARY KEY, nom text, cree timestamptz DEFAULT now())"
+    echo "Schéma perf prêt sur PG $v. Mesures : PGTUI_TEST_PORT=154$v cargo test -q --release perf_ -- --ignored --nocapture"
+    echo "À supprimer ensuite (scripts/pg-matrix.sh perf-down $v) : il fausse les tests d'intégration." ;;
+  perf-down)
+    v=${versions[0]}; [ $# -eq 0 ] && v=17
+    perf_batches "$v" "DROP TABLE IF EXISTS perf.t%s"
+    psql_in "$v" -d demo -c "DROP SCHEMA IF EXISTS perf CASCADE" ;;
   up) for v in "${versions[@]}"; do up "$v"; done ;;
   down) for v in "${versions[@]}"; do docker rm -f "pgtui-pg$v" >/dev/null 2>&1 || true; done ;;
   test)
     status=0
     for v in "${versions[@]}"; do
       echo "=== PostgreSQL $v ==="
-      if PGTUI_TEST_PORT="154$v" PGTUI_DOCKER_CONTAINER="pgtui-pg$v" PGTUI_E2E_BIN_DIR="$PWD/scripts/pgbin-docker" cargo test -q -- --ignored --test-threads=1 2>&1 | tee "target/pg$v.log" | grep -E "^test result|FAILED|panicked"; then :; fi
+      if PGTUI_TEST_PORT="154$v" PGTUI_DOCKER_CONTAINER="pgtui-pg$v" PGTUI_E2E_BIN_DIR="$PWD/scripts/pgbin-docker" cargo test -q -- --ignored --skip perf_ --test-threads=1 2>&1 | tee "target/pg$v.log" | grep -E "^test result|FAILED|panicked"; then :; fi
       grep -q "test result: ok" "target/pg$v.log" || status=1
     done
     exit $status ;;
-  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
 esac

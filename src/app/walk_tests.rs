@@ -123,7 +123,7 @@ fn integration_parcours_complet_arbre() {
     assert!(errors.is_empty(), "{} erreur(s) :\n{}", errors.len(), errors.join("\n"));
 }
 
-/// Mesure des temps avec un schéma `perf` de 10 000 tables (créé à la main).
+/// Mesure des temps avec un schéma `perf` de 10 000 tables (`scripts/pg-matrix.sh perf`).
 #[test]
 #[ignore = "mesure manuelle : nécessite le schéma perf (10 000 tables)"]
 fn perf_dix_mille_tables() {

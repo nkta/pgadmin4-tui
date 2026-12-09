@@ -791,6 +791,15 @@ scripts/pg-matrix.sh down    # supprime les conteneurs
   Il demande les propriétés et la définition de chaque objet, puis ouvre le tableau de bord.
 - Pour un serveur unique : `PGTUI_TEST_PORT=<port> PGTUI_DOCKER_CONTAINER=<conteneur> cargo test -- --ignored --test-threads=1`.
 
+**Mesures de performance (10 000 tables)**
+
+1. `scripts/pg-matrix.sh perf 17` crée le schéma `perf` dans `demo`.
+2. `PGTUI_TEST_PORT=15417 cargo test -q --release perf_ -- --ignored --nocapture` affiche les temps.
+3. `scripts/pg-matrix.sh perf-down 17` supprime le schéma : il fausse les tests d'intégration.
+
+Temps relevés sur PG 17 (release) : dépliage de 10 000 tables 0,2 s, dessin 2,3 ms par image,
+recherche d'objets 50 ms, catalogue de complétion 0,2 s, ERD du schéma 0,3 s.
+
 ## Structure
 
 | Fichier | Rôle |
