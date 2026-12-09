@@ -140,6 +140,7 @@ enum Outcome {
     AlterRoleBundle(Box<crate::alter_role::RoleLoadBundle>),
     AlterDatabaseBundle(Box<crate::alter_role::DatabaseLoadBundle>),
     AlterSchemaBundle(Box<crate::alter_role::SchemaLoadBundle>),
+    AlterMiscReady(Box<crate::alter_misc::Loaded>),
     GrantReady(Box<GrantInit>),
     GrantExecuted { res: QueryResult, status: String },
     ImportReady(Box<ImportInit>),

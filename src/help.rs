@@ -215,7 +215,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Tree,
         keys: "F4",
-        description: "Modifier les propriétés (table, colonne, fonction, vue, vue mat., séquence, index, rôle, base, schéma) : SQL des seules différences, Ctrl+S exécute",
+        description: "Modifier les propriétés de tout objet (table, colonne, fonction, vue, séquence, index, trigger, contrainte, règle, politique, domaine, type, collation, FTS, table étrangère, extension, tablespace, FDW, serveur, mappage, publication, abonnement, trigger d'événement, rôle, base, schéma) : SQL des seules différences, Ctrl+S exécute",
     },
     Shortcut {
         group: HelpGroup::Tree,

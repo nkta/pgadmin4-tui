@@ -368,7 +368,17 @@ impl App {
             return;
         }
         let ver = self.nodes.get(self.selected).and_then(|n| self.server_version(n.server)).unwrap_or(0);
-        match forms::resolve_drop(&self.nodes, self.selected, ver) {
+        // Objets globaux (tablespaces) : pas de base dans l'arbre → base de maintenance.
+        let resolution = match self.nodes.get(self.selected) {
+            Some(n) if n.db.is_none() && n.kind == NodeKind::Tablespace => {
+                let mut nodes = self.nodes.clone();
+                let maint = self.servers[n.server].dbname.clone();
+                nodes[self.selected].db = Some(maint);
+                forms::resolve_drop(&nodes, self.selected, ver)
+            }
+            _ => forms::resolve_drop(&self.nodes, self.selected, ver),
+        };
+        match resolution {
             DropResolution::Open(init) => self.status = self.forms.open(*init),
             DropResolution::Rejected(msg) => self.status = msg,
             DropResolution::FetchFunction { server, db, schema, oid, fallback_label, parent_key } => {

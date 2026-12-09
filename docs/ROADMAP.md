@@ -16,7 +16,9 @@ Fait : `n` crée aussi vues, vues mat., fonctions et procédures, séquences, in
 | B. Index, contraintes, triggers | `n` sur Index / Contraintes (PK, FK, UNIQUE, CHECK, EXCLUDE) / Triggers d'une table ; choix de colonnes, actions FK |
 | C. Types et extensions | `n` sur Types (composite, enum, range) / Domaines / Extensions (liste `pg_available_extensions`) |
 
-## Lot 14 : `F4` et `Suppr` sur les objets restants
+## Lot 14 : `F4` et `Suppr` sur les objets restants — fait
+
+Fait : `F4` et `Suppr` sur les 20 types d'objets restants (src/alter_misc.rs) ; nœuds Règles et Politiques ajoutés sous chaque table ; `n` crée aussi règles et politiques.
 
 | Tâche | Contenu |
 |---|---|

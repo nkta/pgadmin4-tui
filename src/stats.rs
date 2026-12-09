@@ -170,7 +170,9 @@ impl StatsTarget {
                 | Coll::Publications
                 | Coll::Subscriptions
                 | Coll::ForeignServers
-                | Coll::UserMappings => {
+                | Coll::UserMappings
+                | Coll::Policies
+                | Coll::Rules => {
                     Err("PostgreSQL ne collecte pas de statistiques sur ce type de dossier.")
                 }
             },
@@ -194,7 +196,9 @@ impl StatsTarget {
             | NodeKind::Publication
             | NodeKind::Subscription
             | NodeKind::ForeignServer
-            | NodeKind::UserMapping => {
+            | NodeKind::UserMapping
+            | NodeKind::Policy
+            | NodeKind::Rule => {
                 Err("PostgreSQL ne collecte pas de statistiques sur ce type d'objet.")
             }
         }

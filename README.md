@@ -114,9 +114,9 @@ ssh_key = "~/.ssh/id_ed25519"
 | `n` dans l'arbre (serveur, base, schéma, Tables, Colonnes) | Créer un objet : nouvelle base, nouveau schéma, nouvelle table ou nouvelle colonne (avec aperçu SQL) |
 | `n` sur un dossier Vues, Vues matérialisées, Fonctions, Séquences, Index, Contraintes, Triggers, Types, Domaines, Extensions | Formulaire de création avec aperçu SQL en direct ; `Ctrl+S` exécute (en transaction, sauf `CONCURRENTLY` et extensions) |
 | `F2` dans l'arbre (table, colonne de table, schéma) | Renommer l'objet (`ALTER … RENAME`) avec aperçu SQL |
-| `F4` dans l'arbre | Modifier les propriétés de l'objet (table, colonne, fonction, vue, vue matérialisée, séquence, index, rôle, base, schéma) |
+| `F4` dans l'arbre | Modifier les propriétés de l'objet (tous les objets de l'arbre, sauf les dossiers et le serveur) |
 | `n` sur le dossier « Rôles » / `Suppr` sur un rôle | Nouveau rôle / supprimer le rôle |
-| `Suppr` dans l'arbre (table, vue, colonne, index, schéma, fonction, séquence) | Supprimer l'objet (`DROP … [CASCADE]`) après confirmation du nom |
+| `Suppr` dans l'arbre (tout objet de base ou de serveur) | Supprimer l'objet (`DROP … [CASCADE]`) après confirmation du nom |
 | `n` / `N` dans l'arbre (autres nœuds) | Résultat suivant / précédent de la dernière recherche |
 | `v` dans les résultats | Ouvrir la visionneuse de cellule en grand (multi-ligne, JSON indenté, XML, `y` copier, `Échap` fermer) |
 | `[` / `]` dans les résultats (ou `Alt+PageUp` / `Alt+PageDown`) | Passer au résultat précédent / suivant (et au panneau Messages) d'un script multi-instructions |
@@ -508,11 +508,12 @@ Inspirés des boîtes de dialogue « Create / Properties / Drop » de pgAdmin4, 
   - sur le dossier **Colonnes** d'une table : **Ajouter une colonne** (`ALTER TABLE … ADD COLUMN`, nom, type + suggestions, `NOT NULL`, `DEFAULT`, commentaire).
   - Sur les autres nœuds de l'arbre, `n` continue de passer au résultat suivant de la dernière recherche `/`.
 - **Renommer (`F2` dans l'arbre)** : disponible sur une **table**, une **colonne de table** ou un **schéma** (`ALTER … RENAME`).
-- **Supprimer (`Suppr` dans l'arbre)** : disponible sur une **table**, **vue**, **vue matérialisée**, **colonne de table**, **index**, **schéma**, **fonction/procédure** (signature résolue dans `pg_proc`) ou **séquence**, avec case **CASCADE** et **confirmation obligatoire en saisissant exactement le nom de l'objet**.
+- **Supprimer (`Suppr` dans l'arbre)** : disponible sur une **table**, **vue**, **vue matérialisée**, **colonne de table**, **index**, **schéma**, **fonction/procédure** (signature résolue dans `pg_proc`), **séquence**, et sur tous les objets du lot 14 (trigger, contrainte, règle, politique, domaine, type, collation, FTS, table étrangère, extension, tablespace, FDW, serveur étranger, mappage, publication, abonnement, trigger d'événement), avec case **CASCADE** et **confirmation obligatoire en saisissant exactement le nom de l'objet**.
 - **Modifier les propriétés (`F4` dans l'arbre)**, comme la fenêtre « Properties » de pgAdmin4 :
   - **table** (`src/alter_table.rs`) : nom, propriétaire, schéma, tablespace, commentaire, fillfactor, autovacuum ; onglets Colonnes et Contraintes (ajout, modification, suppression) ;
   - **colonne de table** : nom, type (avec `USING` si besoin), `NOT NULL`, `DEFAULT`, commentaire, statistiques ;
   - **fonction, vue, vue matérialisée, séquence, index** (`src/alter_objects.rs`) : nom, schéma, propriétaire, commentaire, plus les options propres à chaque type (corps et options d'une fonction, définition d'une vue, paramètres d'une séquence, tablespace d'un index…) ;
+  - **trigger, contrainte, règle, politique RLS, domaine, type, collation, objets FTS, table étrangère, extension, tablespace, wrapper FDW, serveur étranger, mappage d'utilisateur, publication, abonnement, trigger d'événement** (`src/alter_misc.rs`) : nom, propriétaire, schéma, commentaire, et selon le type : état (`ENABLE`/`DISABLE`/`REPLICA`/`ALWAYS`), définition (supprime puis recrée), `VALIDATE CONSTRAINT`, rôles/`USING`/`WITH CHECK`, `DEFAULT`/`NOT NULL`/`CHECK` d'un domaine, valeurs d'une énumération (ajout, renommage), `OPTIONS (ADD/SET/DROP …)`, version d'une extension, tables et opérations publiées, connexion et publications d'un abonnement (hors transaction) ;
   - **rôle, base, schéma** (`src/alter_role.rs`) : attributs et appartenances d'un rôle, mot de passe (toujours masqué `********` dans l'aperçu), paramètres d'une base, propriétaire d'un schéma. `n` sur le dossier **Rôles** crée un rôle ; `Suppr` sur un rôle le supprime.
   - L'aperçu montre **uniquement le SQL des différences** (`-- Aucun changement` sinon). `Ctrl+S` l'exécute dans une transaction (`BEGIN`/`COMMIT`, `ROLLBACK` en cas d'erreur) ; `ALTER DATABASE` s'exécute hors transaction depuis la base de maintenance. L'arbre est ensuite rafraîchi. Les serveurs en lecture seule refusent ces modifications.
 - **Raccourcis dans les formulaires** :
@@ -721,6 +722,7 @@ Chaque ligne : **touche tapée** = **touche d'origine** qu'elle imite.
 | `src/backup.rs` | Sauvegarde et restauration (`b` / `R`, `pg_dump`, `pg_restore`, `psql`) |
 | `src/forms.rs` | Formulaires de création, renommage et suppression d'objets (`n`, `F2`, `Suppr`) avec aperçu SQL |
 | `src/alter_table.rs`, `src/alter_objects.rs`, `src/alter_role.rs` | Formulaires de modification `F4` (tables/colonnes ; fonctions/vues/séquences/index ; rôles/bases/schémas) |
+| `src/alter_misc.rs` | `F4` et `Suppr` des autres objets (triggers, contraintes, domaines, types, FTS, FDW, publications…) |
 | `src/app/alter.rs` | Branchement de `F4` dans l'application (chargement, exécution, rafraîchissement) |
 | `src/servers.rs` | Gestion des serveurs (`A`, `E`, `Suppr`), test de connexion (`Ctrl+T`) et persistance `toml_edit` (`.bak`) |
 | `src/server_meta.rs` | Parsing/validation de couleur serveur, habillage visuel (arbre, onglets, éditeur) et garde-fou lecture seule |

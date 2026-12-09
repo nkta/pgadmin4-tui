@@ -172,8 +172,34 @@ impl App {
                     Ok(Outcome::AlterSchemaBundle(Box::new(b)))
                 });
             }
-            _ => {
-                self.status = "F4 : modification disponible pour table, colonne, fonction, vue, vue matérialisée, séquence, index, rôle, base et schéma.".into();
+            kind => {
+                let Some(akind) = crate::alter_misc::AlterKind::from_node(kind) else {
+                    self.status = "F4 : modification non disponible pour ce nœud (sélectionnez un objet, pas un dossier).".into();
+                    return;
+                };
+                let (Some(oid), Some(parent_key)) = (node.oid, parent_key) else {
+                    self.status = "F4 : identifiant de l'objet introuvable (rafraîchissez avec F5).".into();
+                    return;
+                };
+                if !self.alter_preflight(server) {
+                    return;
+                }
+                // Objets globaux (tablespaces) : base de maintenance.
+                let db = node.db.clone().unwrap_or_else(|| self.servers[server].dbname.clone());
+                let mut ctx = crate::create_objects::CreateCtx {
+                    server,
+                    db: db.clone(),
+                    schema: node.schema.clone(),
+                    table: node.table.clone(),
+                    parent_key,
+                    version: 0,
+                };
+                let (what, _) = akind.label();
+                self.spawn(server, &db, format!("Propriétés : {what} « {} »…", node.label), move |conn, _| async move {
+                    ctx.version = conn.version_num;
+                    let l = crate::alter_misc::load(&conn, akind, oid, ctx).await?;
+                    Ok(Outcome::AlterMiscReady(Box::new(l)))
+                });
             }
         }
     }
@@ -221,9 +247,12 @@ impl App {
             return;
         }
         if self.create_obj.is_open() {
+            let alter = self.create_obj.is_alter();
             match self.create_obj.on_key(key) {
                 crate::create_objects::CreateAction::None => {}
-                crate::create_objects::CreateAction::Close => self.status = "Création annulée.".into(),
+                crate::create_objects::CreateAction::Close => {
+                    self.status = if alter { "Modification annulée." } else { "Création annulée." }.into()
+                }
                 crate::create_objects::CreateAction::Execute(req) => self.run_create_object(*req),
             }
         } else if self.alter_table.is_open() {

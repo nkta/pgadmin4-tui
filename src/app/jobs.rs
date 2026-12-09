@@ -389,6 +389,9 @@ impl App {
             Ok(Outcome::AlterRoleBundle(b)) => self.alter_role.finish_load_role(*b, &self.templates),
             Ok(Outcome::AlterDatabaseBundle(b)) => self.alter_role.finish_load_database(*b, &self.templates),
             Ok(Outcome::AlterSchemaBundle(b)) => self.alter_role.finish_load_schema(*b, &self.templates),
+            Ok(Outcome::AlterMiscReady(l)) => {
+                self.status = self.create_obj.open_form(crate::alter_misc::into_form(*l));
+            }
             Ok(Outcome::FormReady(init)) => {
                 self.status = self.forms.open(init);
             }

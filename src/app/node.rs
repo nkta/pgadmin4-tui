@@ -34,6 +34,8 @@ pub enum NodeKind {
     Subscription,
     ForeignServer,
     UserMapping,
+    Policy,
+    Rule,
 }
 
 /// Types de dossiers de l'arbre.
@@ -66,6 +68,8 @@ pub enum Coll {
     Subscriptions,
     ForeignServers,
     UserMappings,
+    Policies,
+    Rules,
 }
 
 impl Coll {
@@ -98,6 +102,8 @@ impl Coll {
             Coll::Subscriptions => "Abonnements",
             Coll::ForeignServers => "Serveurs étrangers",
             Coll::UserMappings => "Mappages utilisateurs",
+            Coll::Policies => "Politiques RLS",
+            Coll::Rules => "Règles",
         }
     }
 
@@ -131,6 +137,8 @@ impl Coll {
             Coll::Subscriptions => ("subscriptions.sql", NodeKind::Subscription),
             Coll::ForeignServers => ("foreign_servers.sql", NodeKind::ForeignServer),
             Coll::UserMappings => ("user_mappings.sql", NodeKind::UserMapping),
+            Coll::Policies => ("policies.sql", NodeKind::Policy),
+            Coll::Rules => ("rules.sql", NodeKind::Rule),
         }
     }
 }
@@ -154,7 +162,7 @@ impl NodeKind {
                 Coll::FtsParsers,
                 Coll::FtsTemplates,
             ],
-            NodeKind::Table => &[Coll::Columns, Coll::Indexes, Coll::Constraints, Coll::Triggers],
+            NodeKind::Table => &[Coll::Columns, Coll::Indexes, Coll::Constraints, Coll::Triggers, Coll::Rules, Coll::Policies],
             NodeKind::View | NodeKind::MatView | NodeKind::ForeignTable => &[Coll::Columns],
             NodeKind::ForeignDataWrapper => &[Coll::ForeignServers],
             NodeKind::ForeignServer => &[Coll::UserMappings],
@@ -210,6 +218,8 @@ impl NodeKind {
             NodeKind::Subscription => "subscription",
             NodeKind::ForeignServer => "foreign_server",
             NodeKind::UserMapping => "user_mapping",
+            NodeKind::Policy => "policy",
+            NodeKind::Rule => "rule",
             NodeKind::LoginRole | NodeKind::GroupRole | NodeKind::Folder(_) => return None,
         })
     }
@@ -223,6 +233,8 @@ impl NodeKind {
             NodeKind::Trigger => "trigger",
             NodeKind::View => "view",
             NodeKind::MatView => "mview",
+            NodeKind::Rule => "rule",
+            NodeKind::Policy => "policy",
             _ => return None,
         })
     }

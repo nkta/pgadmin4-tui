@@ -20,6 +20,8 @@ fn kind_for_folder(coll: Coll) -> Option<CreateKind> {
         Coll::Types => CreateKind::Type,
         Coll::Domains => CreateKind::Domain,
         Coll::Extensions => CreateKind::Extension,
+        Coll::Rules => CreateKind::Rule,
+        Coll::Policies => CreateKind::Policy,
         _ => return None,
     })
 }

@@ -236,6 +236,9 @@ impl DependsTarget {
                 };
                 Ok(Self::UserMapping { server, db, oid, label: node.label.clone() })
             }
+            NodeKind::Policy | NodeKind::Rule => {
+                Err("Dépendances (D) non disponibles pour les règles et politiques RLS.")
+            }
             NodeKind::Server | NodeKind::Folder(_) => Err(
                 "Sélectionne un objet (table, vue, fonction, séquence, type, domaine, extension, tablespace…) pour afficher ses dépendances (D).",
             ),

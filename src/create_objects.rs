@@ -42,6 +42,8 @@ pub enum CreateKind {
     Type,
     Domain,
     Extension,
+    Rule,
+    Policy,
 }
 
 impl CreateKind {
@@ -57,6 +59,8 @@ impl CreateKind {
             CreateKind::Type => "Nouveau type",
             CreateKind::Domain => "Nouveau domaine",
             CreateKind::Extension => "Nouvelle extension",
+            CreateKind::Rule => "Nouvelle règle",
+            CreateKind::Policy => "Nouvelle politique RLS",
         }
     }
 
@@ -73,12 +77,17 @@ impl CreateKind {
             CreateKind::Type => NodeKind::Type,
             CreateKind::Domain => NodeKind::Domain,
             CreateKind::Extension => NodeKind::Extension,
+            CreateKind::Rule => NodeKind::Rule,
+            CreateKind::Policy => NodeKind::Policy,
         }
     }
 
     /// Vrai si l'objet appartient à une table (index, contrainte, trigger).
     pub fn needs_table(self) -> bool {
-        matches!(self, CreateKind::Index | CreateKind::Constraint | CreateKind::Trigger)
+        matches!(
+            self,
+            CreateKind::Index | CreateKind::Constraint | CreateKind::Trigger | CreateKind::Rule | CreateKind::Policy
+        )
     }
 
     /// Vrai si l'objet appartient à un schéma.
@@ -100,21 +109,21 @@ pub struct CreateCtx {
 }
 
 impl CreateCtx {
-    fn schema(&self) -> &str {
+    pub(crate) fn schema(&self) -> &str {
         self.schema.as_deref().unwrap_or("public")
     }
 
-    fn table(&self) -> &str {
+    pub(crate) fn table(&self) -> &str {
         self.table.as_deref().unwrap_or_default()
     }
 
     /// `schema.nom` correctement quoté.
-    fn qualified(&self, name: &str) -> String {
+    pub(crate) fn qualified(&self, name: &str) -> String {
         format!("{}.{}", quote_ident(self.schema()), quote_ident(name))
     }
 
     /// Table parente (index, contrainte, trigger) correctement quotée.
-    fn qualified_table(&self) -> String {
+    pub(crate) fn qualified_table(&self) -> String {
         self.qualified(self.table())
     }
 }
@@ -137,7 +146,7 @@ pub struct Lookups {
     pub extensions: Vec<(String, String, String)>,
 }
 
-async fn first_column(conn: &Db, sql: &str) -> Result<Vec<String>> {
+pub(crate) async fn first_column(conn: &Db, sql: &str) -> Result<Vec<String>> {
     Ok(conn.run(sql).await?.rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect())
 }
 
@@ -256,24 +265,24 @@ fn format_pg_error(err: anyhow::Error) -> anyhow::Error {
 // ============================================================================
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FieldKind {
+pub(crate) enum FieldKind {
     Text,
     Choice,
     Check,
     Area,
 }
 
-struct Field {
-    key: &'static str,
-    label: &'static str,
-    kind: FieldKind,
-    input: TextInput,
-    choices: Vec<String>,
-    choice: usize,
-    checked: bool,
-    area: Option<TextArea<'static>>,
-    hint: &'static str,
-    suggestions: Vec<String>,
+pub(crate) struct Field {
+    pub(crate) key: &'static str,
+    pub(crate) label: &'static str,
+    pub(crate) kind: FieldKind,
+    pub(crate) input: TextInput,
+    pub(crate) choices: Vec<String>,
+    pub(crate) choice: usize,
+    pub(crate) checked: bool,
+    pub(crate) area: Option<TextArea<'static>>,
+    pub(crate) hint: &'static str,
+    pub(crate) suggestions: Vec<String>,
 }
 
 impl Field {
@@ -292,36 +301,36 @@ impl Field {
         }
     }
 
-    fn text(key: &'static str, label: &'static str, init: &str, hint: &'static str) -> Self {
+    pub(crate) fn text(key: &'static str, label: &'static str, init: &str, hint: &'static str) -> Self {
         let mut f = Field::base(key, label, FieldKind::Text, hint);
         f.input.set(init);
         f
     }
 
-    fn suggest(mut self, list: Vec<String>) -> Self {
+    pub(crate) fn suggest(mut self, list: Vec<String>) -> Self {
         self.suggestions = list;
         self
     }
 
-    fn choice(key: &'static str, label: &'static str, choices: &[&str], hint: &'static str) -> Self {
+    pub(crate) fn choice(key: &'static str, label: &'static str, choices: &[&str], hint: &'static str) -> Self {
         let mut f = Field::base(key, label, FieldKind::Choice, hint);
         f.choices = choices.iter().map(|s| s.to_string()).collect();
         f
     }
 
-    fn choice_owned(key: &'static str, label: &'static str, choices: Vec<String>, hint: &'static str) -> Self {
+    pub(crate) fn choice_owned(key: &'static str, label: &'static str, choices: Vec<String>, hint: &'static str) -> Self {
         let mut f = Field::base(key, label, FieldKind::Choice, hint);
         f.choices = choices;
         f
     }
 
-    fn check(key: &'static str, label: &'static str, init: bool, hint: &'static str) -> Self {
+    pub(crate) fn check(key: &'static str, label: &'static str, init: bool, hint: &'static str) -> Self {
         let mut f = Field::base(key, label, FieldKind::Check, hint);
         f.checked = init;
         f
     }
 
-    fn area(key: &'static str, label: &'static str, init: &str, placeholder: &'static str) -> Self {
+    pub(crate) fn area(key: &'static str, label: &'static str, init: &str, placeholder: &'static str) -> Self {
         let mut f = Field::base(key, label, FieldKind::Area, placeholder);
         let mut ta = if init.is_empty() {
             TextArea::default()
@@ -332,6 +341,28 @@ impl Field {
         ta.set_cursor_line_style(Style::default().add_modifier(Modifier::UNDERLINED));
         f.area = Some(ta);
         f
+    }
+
+    /// Valeur courante sous forme de texte (pour comparer avec la valeur initiale).
+    pub(crate) fn value(&self) -> String {
+        match self.kind {
+            FieldKind::Text => self.input.trimmed(),
+            FieldKind::Area => self.area.as_ref().map(|a| a.lines().join("\n")).unwrap_or_default().trim().to_string(),
+            FieldKind::Choice => self.choices.get(self.choice).cloned().unwrap_or_default(),
+            FieldKind::Check => if self.checked { "oui".into() } else { "non".into() },
+        }
+    }
+
+    /// Sélectionne `v` dans la liste de choix (ajouté en tête s'il n'y figure pas).
+    pub(crate) fn select(mut self, v: &str) -> Self {
+        match self.choices.iter().position(|c| c == v) {
+            Some(i) => self.choice = i,
+            None => {
+                self.choices.insert(0, v.to_string());
+                self.choice = 0;
+            }
+        }
+        self
     }
 
     fn height(&self) -> u16 {
@@ -501,6 +532,28 @@ fn build_fields(kind: CreateKind, ctx: &CreateCtx, lk: &Lookups) -> Vec<Field> {
             owner(),
             comment(),
         ],
+        CreateKind::Rule => vec![
+            Field::text("name", "Nom", "", "nom de la règle"),
+            Field::choice("event", "Événement", &["SELECT", "INSERT", "UPDATE", "DELETE"], "Espace / ←→"),
+            Field::text("where", "WHERE", "", "optionnel, ex. NEW.prix < 0"),
+            Field::choice("instead", "Action", &["ALSO", "INSTEAD"], "DO ALSO : en plus · DO INSTEAD : à la place"),
+            Field::area("commands", "Commandes (vide : NOTHING)", "", "INSERT INTO journal VALUES (NEW.id);"),
+            comment(),
+        ],
+        CreateKind::Policy => {
+            let mut roles = vec!["PUBLIC".to_string(), "CURRENT_USER".to_string()];
+            roles.extend(lk.owners.iter().cloned());
+            vec![
+                Field::text("name", "Nom", "", "nom de la politique"),
+                Field::choice("command", "Commande", &["ALL", "SELECT", "INSERT", "UPDATE", "DELETE"], "Espace / ←→"),
+                Field::choice("permissive", "Type", &["PERMISSIVE", "RESTRICTIVE"], "RESTRICTIVE : PG 10+"),
+                Field::text("roles", "Rôles", "PUBLIC", "liste séparée par des virgules").suggest(roles),
+                Field::text("using", "USING", "", "lignes visibles, ex. proprietaire = current_user"),
+                Field::text("with_check", "WITH CHECK", "", "lignes autorisées en écriture"),
+                Field::check("enable_rls", "Activer RLS", true, "ALTER TABLE … ENABLE ROW LEVEL SECURITY"),
+                comment(),
+            ]
+        }
         CreateKind::Extension => {
             let names: Vec<String> = lk.extensions.iter().map(|e| e.0.clone()).collect();
             vec![
@@ -520,7 +573,7 @@ fn build_fields(kind: CreateKind, ctx: &CreateCtx, lk: &Lookups) -> Vec<Field> {
 // ============================================================================
 
 /// Découpe sur `sep` hors parenthèses et hors guillemets.
-fn split_top_level(raw: &str, sep: char) -> Vec<String> {
+pub(crate) fn split_top_level(raw: &str, sep: char) -> Vec<String> {
     let mut out = Vec::new();
     let mut cur = String::new();
     let mut depth = 0i32;
@@ -549,7 +602,7 @@ fn split_top_level(raw: &str, sep: char) -> Vec<String> {
 }
 
 /// Liste de noms séparés par des virgules → identifiants quotés (déjà quotés : gardés tels quels).
-fn ident_list(raw: &str) -> Vec<String> {
+pub(crate) fn ident_list(raw: &str) -> Vec<String> {
     split_top_level(raw, ',')
         .into_iter()
         .map(|s| if s.starts_with('"') { s } else { quote_ident(&s) })
@@ -557,7 +610,7 @@ fn ident_list(raw: &str) -> Vec<String> {
 }
 
 /// Nom éventuellement qualifié (`schéma.nom` ou `nom`) → forme quotée ; `default_schema` si absent.
-fn qualified_name(raw: &str, default_schema: Option<&str>) -> String {
+pub(crate) fn qualified_name(raw: &str, default_schema: Option<&str>) -> String {
     let raw = raw.trim();
     if raw.contains('"') {
         return raw.to_string();
@@ -584,14 +637,30 @@ fn index_elements(raw: &str, columns: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// Liste de rôles : mots-clés (`PUBLIC`, `CURRENT_USER`, `SESSION_USER`, `CURRENT_ROLE`) gardés, autres noms quotés.
+pub(crate) fn role_list(raw: &str) -> String {
+    split_top_level(raw, ',')
+        .into_iter()
+        .map(|r| {
+            let up = r.to_uppercase();
+            if r.starts_with('"') || matches!(up.as_str(), "PUBLIC" | "CURRENT_USER" | "SESSION_USER" | "CURRENT_ROLE") {
+                if r.starts_with('"') { r } else { up }
+            } else {
+                quote_ident(&r)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 /// Supprime les espaces et `;` finaux d'une définition SQL.
-fn strip_sql(s: &str) -> String {
+pub(crate) fn strip_sql(s: &str) -> String {
     s.trim().trim_end_matches(';').trim_end().to_string()
 }
 
 /// Signature d'identité d'une liste d'arguments (sans les valeurs par défaut),
 /// pour `ALTER FUNCTION` / `COMMENT ON FUNCTION`.
-fn identity_args(args: &str) -> String {
+pub(crate) fn identity_args(args: &str) -> String {
     split_top_level(args, ',')
         .into_iter()
         .map(|a| {
@@ -618,11 +687,11 @@ fn dollar_tag(body: &str, base: &str) -> String {
     tag
 }
 
-fn required(v: String, what: &str) -> Result<String, String> {
+pub(crate) fn required(v: String, what: &str) -> Result<String, String> {
     if v.is_empty() { Err(format!("{what} : obligatoire.")) } else { Ok(v) }
 }
 
-fn optional_int(v: &str, what: &str) -> Result<Option<String>, String> {
+pub(crate) fn optional_int(v: &str, what: &str) -> Result<Option<String>, String> {
     if v.is_empty() {
         return Ok(None);
     }
@@ -675,9 +744,11 @@ pub struct BuiltSql {
 
 pub struct CreateForm {
     kind: CreateKind,
-    ctx: CreateCtx,
-    lk: Lookups,
-    fields: Vec<Field>,
+    pub(crate) ctx: CreateCtx,
+    pub(crate) lk: Lookups,
+    pub(crate) fields: Vec<Field>,
+    /// Mode « modification » (F4) : objet existant, SQL des différences.
+    pub(crate) alter: Option<Box<crate::alter_misc::AlterSpec>>,
     focus: usize,
     error: Option<String>,
     submitting: bool,
@@ -687,15 +758,30 @@ pub struct CreateForm {
 impl CreateForm {
     pub fn new(kind: CreateKind, ctx: CreateCtx, lk: Lookups) -> Self {
         let fields = build_fields(kind, &ctx, &lk);
-        CreateForm { kind, ctx, lk, fields, focus: 0, error: None, submitting: false, preview_scroll: 0 }
+        CreateForm { kind, ctx, lk, fields, alter: None, focus: 0, error: None, submitting: false, preview_scroll: 0 }
     }
 
-    fn field(&self, key: &str) -> Option<&Field> {
+    /// Formulaire de modification d'un objet existant (voir [`crate::alter_misc`]).
+    pub(crate) fn for_alter(ctx: CreateCtx, lk: Lookups, fields: Vec<Field>, spec: crate::alter_misc::AlterSpec) -> Self {
+        CreateForm {
+            kind: CreateKind::Extension,
+            ctx,
+            lk,
+            fields,
+            alter: Some(Box::new(spec)),
+            focus: 0,
+            error: None,
+            submitting: false,
+            preview_scroll: 0,
+        }
+    }
+
+    pub(crate) fn field(&self, key: &str) -> Option<&Field> {
         self.fields.iter().find(|f| f.key == key)
     }
 
     #[cfg(test)]
-    fn field_mut(&mut self, key: &str) -> Option<&mut Field> {
+    pub(crate) fn field_mut(&mut self, key: &str) -> Option<&mut Field> {
         self.fields.iter_mut().find(|f| f.key == key)
     }
 
@@ -719,7 +805,7 @@ impl CreateForm {
     }
 
     #[cfg(test)]
-    fn set_text(&mut self, key: &str, v: &str) {
+    pub(crate) fn set_text(&mut self, key: &str, v: &str) {
         let f = self.field_mut(key).expect(key);
         if f.kind == FieldKind::Area {
             f.area = Some(TextArea::from(v.split('\n').map(str::to_string).collect::<Vec<_>>()));
@@ -729,18 +815,21 @@ impl CreateForm {
     }
 
     #[cfg(test)]
-    fn set_choice(&mut self, key: &str, v: &str) {
+    pub(crate) fn set_choice(&mut self, key: &str, v: &str) {
         let f = self.field_mut(key).expect(key);
         f.choice = f.choices.iter().position(|c| c == v).expect(v);
     }
 
     #[cfg(test)]
-    fn set_check(&mut self, key: &str, v: bool) {
+    pub(crate) fn set_check(&mut self, key: &str, v: bool) {
         self.field_mut(key).expect(key).checked = v;
     }
 
     /// Visibilité d'un champ selon les autres valeurs du formulaire.
-    fn is_visible(&self, key: &str) -> bool {
+    pub(crate) fn is_visible(&self, key: &str) -> bool {
+        if let Some(a) = &self.alter {
+            return crate::alter_misc::is_visible(self, a, key);
+        }
         let v15 = self.ctx.version >= 150_000;
         match self.kind {
             CreateKind::Function => {
@@ -786,6 +875,15 @@ impl CreateForm {
                     _ => true,
                 }
             }
+            CreateKind::Policy => {
+                let c = self.ch("command");
+                match key {
+                    "using" => c != "INSERT",
+                    "with_check" => !matches!(c, "SELECT" | "DELETE"),
+                    "permissive" => self.ctx.version == 0 || self.ctx.version >= 100_000,
+                    _ => true,
+                }
+            }
             _ => true,
         }
     }
@@ -807,6 +905,9 @@ impl CreateForm {
 
     /// Génère les instructions SQL, ou un message expliquant ce qui manque.
     pub fn build_sql(&self) -> Result<BuiltSql, String> {
+        if let Some(a) = &self.alter {
+            return crate::alter_misc::build_sql(self, a);
+        }
         let kind = self.kind;
         let child = |name: &str| SelectAfter::Child { kind: kind.node_kind(), label: name.to_string() };
         let mut stmts = Vec::new();
@@ -1207,6 +1308,58 @@ impl CreateForm {
                 stmts.extend(self.comment_stmt("DOMAIN", &q));
                 (name.clone(), child(&name))
             }
+            CreateKind::Rule => {
+                let name = required(self.t("name"), "Nom")?;
+                let t = self.ctx.qualified_table();
+                let mut s = format!("CREATE RULE {}\n    AS ON {} TO {t}", quote_ident(&name), self.ch("event"));
+                let w = strip_sql(&self.t("where"));
+                if !w.is_empty() {
+                    s.push_str(&format!("\n    WHERE {w}"));
+                }
+                let cmds: Vec<String> = split_top_level(&self.t("commands"), ';')
+                    .into_iter()
+                    .map(|c| c.trim().to_string())
+                    .filter(|c| !c.is_empty())
+                    .collect();
+                let action = match cmds.len() {
+                    0 => "NOTHING".to_string(),
+                    1 => cmds[0].clone(),
+                    _ => format!("(\n        {}\n    )", cmds.join(";\n        ")),
+                };
+                s.push_str(&format!("\n    DO {} {action}", self.ch("instead")));
+                stmts.push(s);
+                stmts.extend(self.comment_stmt("RULE", &format!("{} ON {t}", quote_ident(&name))));
+                (name.clone(), child(&name))
+            }
+            CreateKind::Policy => {
+                let name = required(self.t("name"), "Nom")?;
+                let t = self.ctx.qualified_table();
+                if self.ck("enable_rls") {
+                    stmts.push(format!("ALTER TABLE {t} ENABLE ROW LEVEL SECURITY"));
+                }
+                let mut s = format!("CREATE POLICY {}\n    ON {t}", quote_ident(&name));
+                if self.is_visible("permissive") && self.ch("permissive") == "RESTRICTIVE" {
+                    s.push_str("\n    AS RESTRICTIVE");
+                }
+                if self.ch("command") != "ALL" {
+                    s.push_str(&format!("\n    FOR {}", self.ch("command")));
+                }
+                let roles = role_list(&self.t("roles"));
+                if !roles.is_empty() && roles != "PUBLIC" {
+                    s.push_str(&format!("\n    TO {roles}"));
+                }
+                let using = strip_sql(&self.t("using"));
+                if self.is_visible("using") && !using.is_empty() {
+                    s.push_str(&format!("\n    USING ({using})"));
+                }
+                let wc = strip_sql(&self.t("with_check"));
+                if self.is_visible("with_check") && !wc.is_empty() {
+                    s.push_str(&format!("\n    WITH CHECK ({wc})"));
+                }
+                stmts.push(s);
+                stmts.extend(self.comment_stmt("POLICY", &format!("{} ON {t}", quote_ident(&name))));
+                (name.clone(), child(&name))
+            }
             CreateKind::Extension => {
                 let name = required(self.t("name"), "Extension")?;
                 transactional = false;
@@ -1246,6 +1399,9 @@ impl CreateForm {
 
     /// Ligne d'information sous les champs (description de l'extension, colonnes de la table…).
     fn info_line(&self) -> Option<String> {
+        if let Some(a) = &self.alter {
+            return a.info.clone();
+        }
         match self.kind {
             CreateKind::Extension => {
                 if self.lk.extensions.is_empty() {
@@ -1258,7 +1414,11 @@ impl CreateForm {
                     .find(|e| e.0 == name)
                     .map(|(_, v, d)| format!("Version par défaut {v} · {d}"))
             }
-            CreateKind::Index | CreateKind::Constraint | CreateKind::Trigger => {
+            CreateKind::Index
+            | CreateKind::Constraint
+            | CreateKind::Trigger
+            | CreateKind::Rule
+            | CreateKind::Policy => {
                 Some(format!("Colonnes de {} : {}", self.ctx.table(), self.lk.columns.join(", ")))
             }
             _ => None,
@@ -1359,6 +1519,28 @@ impl CreateForm {
             Ok(b) => {
                 self.submitting = true;
                 self.error = None;
+                if let Some(a) = &self.alter {
+                    let (what, fem) = a.kind.label();
+                    let refresh = RefreshPlan {
+                        parent_key: self.ctx.parent_key.clone(),
+                        expand_schema_first: None,
+                        select_after: b.select,
+                        success_status: format!(
+                            "{} « {} » {}.",
+                            capitalize(what),
+                            b.name,
+                            if fem { "modifiée" } else { "modifié" }
+                        ),
+                    };
+                    return CreateAction::Execute(Box::new(CreateExec {
+                        server: self.ctx.server,
+                        db: self.ctx.db.clone(),
+                        stmts: b.stmts,
+                        transactional: b.transactional,
+                        label: format!("Modification : {} « {} »…", what, b.name),
+                        refresh,
+                    }));
+                }
                 let what = self.kind.title().split_once(' ').map_or("objet", |(_, w)| w);
                 let what = if self.kind == CreateKind::Function {
                     if self.ch("genre") == "Procédure" { "procédure" } else { "fonction" }
@@ -1367,7 +1549,13 @@ impl CreateForm {
                 };
                 let feminine = matches!(
                     self.kind,
-                    CreateKind::View | CreateKind::MatView | CreateKind::Sequence | CreateKind::Constraint | CreateKind::Extension
+                    CreateKind::View
+                        | CreateKind::MatView
+                        | CreateKind::Sequence
+                        | CreateKind::Constraint
+                        | CreateKind::Extension
+                        | CreateKind::Rule
+                        | CreateKind::Policy
                 ) || what == "fonction"
                     || what == "procédure";
                 let refresh = RefreshPlan {
@@ -1403,16 +1591,21 @@ impl CreateForm {
             height: h.min(area.height),
         };
         f.render_widget(Clear, popup);
-        let place = match (&self.ctx.schema, &self.ctx.table) {
-            (Some(s), Some(t)) if self.kind.needs_table() => format!("{s}.{t}"),
-            (Some(s), _) if self.kind.needs_schema() => s.clone(),
+        let place = match (&self.alter, &self.ctx.schema, &self.ctx.table) {
+            (Some(a), _, _) => a.place.clone(),
+            (None, Some(s), Some(t)) if self.kind.needs_table() => format!("{s}.{t}"),
+            (None, Some(s), _) if self.kind.needs_schema() => s.clone(),
             _ => self.ctx.db.clone(),
+        };
+        let title = match &self.alter {
+            Some(a) => a.title.clone(),
+            None => self.kind.title().to_string(),
         };
         let block = Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Thick)
             .border_style(Style::default().fg(Color::Cyan))
-            .title(format!(" {} · {place} ", self.kind.title()));
+            .title(format!(" {title} · {place} "));
         let inner = block.inner(popup);
         f.render_widget(block, popup);
 
@@ -1542,7 +1735,7 @@ impl CreateForm {
     }
 }
 
-fn capitalize(s: &str) -> String {
+pub(crate) fn capitalize(s: &str) -> String {
     let mut c = s.chars();
     match c.next() {
         Some(f) => f.to_uppercase().collect::<String>() + c.as_str(),
@@ -1571,6 +1764,21 @@ impl CreatePanel {
         }
         self.form = Some(CreateForm::new(kind, ctx, lk));
         format!("{} : remplissez puis Ctrl+S pour exécuter, Échap pour fermer.", kind.title())
+    }
+
+    /// Ouvre un formulaire déjà construit (modification d'un objet existant).
+    pub fn open_form(&mut self, form: CreateForm) -> String {
+        let msg = match &form.alter {
+            Some(a) => format!("{} : modifiez puis Ctrl+S pour exécuter, Échap pour fermer.", a.title),
+            None => "Ctrl+S pour exécuter, Échap pour fermer.".to_string(),
+        };
+        self.form = Some(form);
+        msg
+    }
+
+    /// Vrai si le formulaire ouvert modifie un objet existant (F4).
+    pub fn is_alter(&self) -> bool {
+        self.form.as_ref().is_some_and(|f| f.alter.is_some())
     }
 
     pub fn close(&mut self) {

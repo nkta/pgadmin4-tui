@@ -275,6 +275,8 @@ pub enum DropSpec {
     Schema { name: String, cascade: bool },
     Function { schema: String, name: String, args: String, is_procedure: bool, cascade: bool },
     Sequence { schema: String, name: String, cascade: bool },
+    /// Instruction `DROP …` déjà construite (objets sans template dédié) ; ` CASCADE` ajouté si demandé.
+    Raw { sql: String, cascade: bool },
 }
 
 /// Génère le SQL de création de table via `templates/forms/table/<version>/create.sql`.
@@ -430,6 +432,7 @@ pub fn render_drop(tpl: &Templates, version_num: u32, spec: &DropSpec) -> Result
             version_num,
             minijinja::context! { schema, name, cascade },
         )?,
+        DropSpec::Raw { sql, cascade } => format!("{sql}{};", if *cascade { " CASCADE" } else { "" }),
     };
     Ok(rendered.trim().to_string())
 }
@@ -912,10 +915,17 @@ pub fn resolve_drop(nodes: &[Node], selected: usize, version_num: u32) -> DropRe
                 kind: FormInitKind::Drop(DropTarget::Sequence { schema, name: node.label.clone() }),
             }))
         }
-        _ => DropResolution::Rejected(
-            "Suppression (Suppr) disponible sur une table, vue, colonne, index, schéma, fonction ou séquence."
-                .into(),
-        ),
+        _ => match crate::alter_misc::drop_target(nodes, selected) {
+            Some(target) => DropResolution::Open(Box::new(FormInit {
+                server: node.server,
+                db,
+                version_num,
+                refresh_parent: parent_key,
+                expand_schema_first: None,
+                kind: FormInitKind::Drop(target),
+            })),
+            None => DropResolution::Rejected(format!("Suppression (Suppr) non disponible sur « {} ».", node.label)),
+        },
     }
 }
 
@@ -1805,6 +1815,8 @@ pub enum DropTarget {
     Schema { name: String },
     Function { schema: String, name: String, args: String, is_procedure: bool },
     Sequence { schema: String, name: String },
+    /// Autre objet : `sql` = `DROP …` sans `CASCADE` ni `;`.
+    Raw { label: &'static str, name: String, display: String, sql: String, cascade_ok: bool },
 }
 
 impl DropTarget {
@@ -1818,7 +1830,8 @@ impl DropTarget {
             | DropTarget::Index { name, .. }
             | DropTarget::Schema { name }
             | DropTarget::Function { name, .. }
-            | DropTarget::Sequence { name, .. } => name,
+            | DropTarget::Sequence { name, .. }
+            | DropTarget::Raw { name, .. } => name,
         }
     }
 
@@ -1833,6 +1846,7 @@ impl DropTarget {
             DropTarget::Function { is_procedure: true, .. } => "Procédure",
             DropTarget::Function { is_procedure: false, .. } => "Fonction",
             DropTarget::Sequence { .. } => "Séquence",
+            DropTarget::Raw { label, .. } => label,
         }
     }
 
@@ -1846,6 +1860,7 @@ impl DropTarget {
             DropTarget::Column { schema, table, name } => format!("{schema}.{table}.{name}"),
             DropTarget::Schema { name } => name.clone(),
             DropTarget::Function { schema, name, args, .. } => format!("{schema}.{name}{args}"),
+            DropTarget::Raw { display, .. } => display.clone(),
         }
     }
 
@@ -1879,6 +1894,9 @@ impl DropTarget {
             },
             DropTarget::Sequence { schema, name } => {
                 DropSpec::Sequence { schema: schema.clone(), name: name.clone(), cascade }
+            }
+            DropTarget::Raw { sql, cascade_ok, .. } => {
+                DropSpec::Raw { sql: sql.clone(), cascade: cascade && *cascade_ok }
             }
         }
     }
