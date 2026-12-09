@@ -2654,7 +2654,7 @@ mod tests {
     use ratatui::backend::TestBackend;
 
     fn sample_server() -> Server {
-        Server {
+        Server { group: None,
             name: "prod".into(),
             host: "db.example.org".into(),
             port: 55432,
@@ -3218,7 +3218,7 @@ mod tests {
             std::env::var("PGTUI_E2E_BIN_DIR")
                 .expect("définis PGTUI_E2E_BIN_DIR vers le dossier des binaires pg_dump/pg_restore/psql"),
         );
-        let server = Server {
+        let server = Server { group: None,
             name: "test".into(),
             host: "localhost".into(),
             port: 55432,

@@ -1910,7 +1910,7 @@ mod tests {
     fn integration_postgres_search_objects_in_demo() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let server = crate::config::Server {
+            let server = crate::config::Server { group: None,
                 name: "test".into(),
                 host: "localhost".into(),
                 port: 55432,
@@ -1981,7 +1981,7 @@ mod tests {
     #[ignore = "nécessite PostgreSQL sur localhost:55432 (base demo, schéma ventes)"]
     fn integration_app_search_unfolds_tree_and_steps_next_prev() {
         let cfg = crate::config::Config {
-            servers: vec![crate::config::Server {
+            servers: vec![crate::config::Server { group: None,
                 name: "local".into(),
                 host: "localhost".into(),
                 port: 55432,

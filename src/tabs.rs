@@ -1332,7 +1332,7 @@ mod tests {
         use crate::history::{Entry, History};
 
         let cfg = Config {
-            servers: vec![Server {
+            servers: vec![Server { group: None,
                 name: "local".into(),
                 host: "localhost".into(),
                 port: 55432,
@@ -1486,7 +1486,7 @@ mod tests {
         use crate::config::{Config, Server};
 
         let cfg = Config {
-            servers: vec![Server {
+            servers: vec![Server { group: None,
                 name: "local".into(),
                 host: "localhost".into(),
                 port: 55432,

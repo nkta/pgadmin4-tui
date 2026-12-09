@@ -2479,7 +2479,7 @@ mod tests {
 
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let srv = Server {
+            let srv = Server { group: None,
                 name: "test".into(),
                 host: "localhost".into(),
                 port: 55432,

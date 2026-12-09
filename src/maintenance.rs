@@ -1955,7 +1955,7 @@ mod tests {
         use crate::config::Server;
         use crate::tls::SslMode;
 
-        let srv = Server {
+        let srv = Server { group: None,
             name: "test-local".into(),
             host: "localhost".into(),
             port: 55432,

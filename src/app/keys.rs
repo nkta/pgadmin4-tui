@@ -306,6 +306,29 @@ impl App {
     }
 
     pub(super) fn on_tree_key(&mut self, key: KeyEvent) -> Result<()> {
+        let on_group = self.nodes.get(self.selected).is_some_and(|n| n.kind == NodeKind::ServerGroup);
+        if on_group
+            && !matches!(
+                key.code,
+                KeyCode::Char('q' | 'k' | 'j' | 'h' | 'l' | 'A' | '/' | '?')
+                    | KeyCode::Up
+                    | KeyCode::Down
+                    | KeyCode::Left
+                    | KeyCode::Right
+                    | KeyCode::Enter
+                    | KeyCode::PageUp
+                    | KeyCode::PageDown
+                    | KeyCode::Home
+                    | KeyCode::End
+                    | KeyCode::Tab
+                    | KeyCode::BackTab
+                    | KeyCode::Esc
+                    | KeyCode::F(1 | 3 | 5..=12)
+            )
+        {
+            self.status = "Groupe de serveurs : → pour déplier, puis choisis un serveur.".into();
+            return Ok(());
+        }
         match key.code {
             KeyCode::Char('q') => self.request_quit(false),
             KeyCode::Up | KeyCode::Char('k') => self.selected = self.selected.saturating_sub(1),

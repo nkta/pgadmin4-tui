@@ -18,6 +18,12 @@ impl App {
         }
         let parent = node.key();
 
+        if node.kind == NodeKind::ServerGroup {
+            let members = node::group_members(&self.servers, &node.label, node.depth + 1);
+            self.insert_nodes(parent, |_| members);
+            return;
+        }
+
         // Dossiers fixes : rien à demander au serveur.
         let folders = node.kind.folders();
         if !folders.is_empty() {
@@ -367,6 +373,7 @@ impl App {
                         return;
                     }
                 }
+                Some(RevealAction::NotFound) if self.expand_collapsed_groups() => {}
                 Some(RevealAction::NotFound) => {
                     self.search.cancel_reveal();
                     self.status = "Objet introuvable dans l'arbre.".into();
@@ -375,6 +382,70 @@ impl App {
             }
         }
         self.search.cancel_reveal();
+    }
+
+    /// Déplie les groupes de serveurs repliés (pour révéler un objet). Vrai si l'un l'a été.
+    pub(super) fn expand_collapsed_groups(&mut self) -> bool {
+        let mut any = false;
+        while let Some(idx) = self.nodes.iter().position(|n| n.kind == NodeKind::ServerGroup && !n.expanded) {
+            self.expand_at(idx);
+            any = true;
+        }
+        any
+    }
+
+    /// Reconstruit les racines de l'arbre après un changement de la liste des serveurs.
+    /// `remap` donne le nouvel indice d'un ancien serveur (`None` : supprimé). Les sous-arbres
+    /// dépliés des serveurs et l'état replié des groupes sont conservés.
+    pub(super) fn rebuild_roots(&mut self, remap: impl Fn(usize) -> Option<usize>) {
+        let selected_key = self.nodes.get(self.selected).map(|n| {
+            let mut k = n.key();
+            k.1 = remap(k.1).unwrap_or(usize::MAX);
+            k
+        });
+        let collapsed: Vec<String> = self
+            .nodes
+            .iter()
+            .filter(|n| n.kind == NodeKind::ServerGroup && !n.expanded)
+            .map(|n| n.label.clone())
+            .collect();
+        // Sous-arbres des serveurs (nœud serveur + descendants), par nouvel indice.
+        let mut subtrees: HashMap<usize, Vec<Node>> = HashMap::new();
+        let old = std::mem::take(&mut self.nodes);
+        let mut i = 0;
+        while i < old.len() {
+            let n = &old[i];
+            if n.kind != NodeKind::Server {
+                i += 1;
+                continue;
+            }
+            let end = old[i + 1..].iter().position(|m| m.depth <= n.depth).map_or(old.len(), |p| i + 1 + p);
+            if let Some(new_idx) = remap(n.server) {
+                let base = n.depth;
+                let nodes = old[i..end]
+                    .iter()
+                    .map(|m| Node { server: new_idx, depth: m.depth - base, ..m.clone() })
+                    .collect();
+                subtrees.insert(new_idx, nodes);
+            }
+            i = end;
+        }
+        let mut nodes = Vec::new();
+        for root in node::root_nodes(&self.servers, &collapsed) {
+            if root.kind == NodeKind::Server
+                && let Some(sub) = subtrees.remove(&root.server)
+            {
+                let depth = root.depth;
+                nodes.extend(sub.into_iter().map(|m| Node { depth: m.depth + depth, label: if m.kind == NodeKind::Server { root.label.clone() } else { m.label.clone() }, ..m }));
+            } else {
+                nodes.push(root);
+            }
+        }
+        self.nodes = nodes;
+        self.selected = selected_key
+            .and_then(|k| self.nodes.iter().position(|n| n.key() == k))
+            .unwrap_or(0)
+            .min(self.nodes.len().saturating_sub(1));
     }
 
     pub(super) fn collapse_at(&mut self, idx: usize) {

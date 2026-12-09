@@ -2162,7 +2162,7 @@ mod tests {
         use crate::config::Server;
 
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let srv = Server {
+        let srv = Server { group: None,
             name: "test".into(),
             host: "localhost".into(),
             port: 55432,
@@ -2426,7 +2426,7 @@ mod tests {
         }
 
         let cfg = Config {
-            servers: vec![Server {
+            servers: vec![Server { group: None,
                 name: "local".into(),
                 host: "localhost".into(),
                 port: 55432,

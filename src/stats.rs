@@ -42,6 +42,7 @@ impl StatsTarget {
     pub fn from_node(node: &Node, default_db: &str) -> std::result::Result<Self, &'static str> {
         let missing_ctx = "Impossible de déterminer l'objet sélectionné.";
         match node.kind {
+            NodeKind::ServerGroup => Err("Pas de statistiques pour un groupe de serveurs."),
             NodeKind::Server => Ok(Self::Server {
                 db: default_db.to_string(),
                 label: node.label.clone(),
@@ -726,7 +727,7 @@ mod tests {
     // --- Tests d'intégration sur la base Docker `demo` (localhost:55432) ---
 
     fn demo_server() -> crate::config::Server {
-        crate::config::Server {
+        crate::config::Server { group: None,
             name: "demo-test".into(),
             host: "127.0.0.1".into(),
             port: 55432,

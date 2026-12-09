@@ -1473,7 +1473,7 @@ mod tests {
         use crate::config::{Config, Server};
         use crate::tls::SslMode;
 
-        let srv = Server {
+        let srv = Server { group: None,
             name: "docker-demo".into(),
             host: "localhost".into(),
             port: 55432,

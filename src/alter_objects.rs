@@ -4279,7 +4279,7 @@ mod tests {
         use crate::config::Server;
         use crate::tls::SslMode;
 
-        let srv = Server {
+        let srv = Server { group: None,
             name: "test-pg17".into(),
             host: "localhost".into(),
             port: 55432,

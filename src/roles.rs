@@ -1225,7 +1225,7 @@ mod tests {
             idx
         }
 
-        let server = Server {
+        let server = Server { group: None,
             name: "test".into(),
             host: "localhost".into(),
             port: 55432,

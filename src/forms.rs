@@ -3732,7 +3732,7 @@ mod tests {
 
         let rt = tokio::runtime::Runtime::new().unwrap();
         let t = tpl();
-        let srv = Server {
+        let srv = Server { group: None,
             name: "test".into(),
             host: "127.0.0.1".into(),
             port: 55432,
@@ -3996,7 +3996,7 @@ mod tests {
             }
         }
 
-        let srv = Server {
+        let srv = Server { group: None,
             name: "pg17".into(),
             host: "127.0.0.1".into(),
             port: 55432,

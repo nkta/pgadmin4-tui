@@ -73,7 +73,7 @@ mod tests {
     use crate::tls::SslMode;
 
     fn server() -> Server {
-        Server {
+        Server { group: None,
             name: "prod".into(),
             host: "db.example.org".into(),
             port: 5433,

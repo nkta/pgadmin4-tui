@@ -1138,7 +1138,7 @@ mod tests {
     use crate::tls::SslMode;
 
     fn sample_server(password: Option<&str>) -> Server {
-        Server {
+        Server { group: None,
             name: "test".into(),
             host: "localhost".into(),
             port: 55432,

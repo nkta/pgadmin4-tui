@@ -161,6 +161,7 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
                 return ListItem::new(Line::from(spans));
             }
             let (icon, color) = match n.kind {
+                NodeKind::ServerGroup => ("▣ ", Color::Yellow),
                 NodeKind::Server => ("🖧 ", Color::Yellow),
                 NodeKind::Database => ("🛢 ", Color::Green),
                 NodeKind::Schema => ("◆ ", Color::Magenta),

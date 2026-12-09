@@ -2,6 +2,8 @@
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeKind {
+    /// Groupe de serveurs (`group = "…"` dans config.toml).
+    ServerGroup,
     Server,
     Database,
     Schema,
@@ -171,7 +173,7 @@ impl NodeKind {
     }
 
     pub fn is_leaf(self) -> bool {
-        !matches!(self, NodeKind::Server | NodeKind::Database | NodeKind::Folder(_)) && self.folders().is_empty()
+        !matches!(self, NodeKind::ServerGroup | NodeKind::Server | NodeKind::Database | NodeKind::Folder(_)) && self.folders().is_empty()
     }
 
     /// Rôle serveur (Login ou Group).
@@ -190,6 +192,7 @@ impl NodeKind {
     /// Nom du template de `templates/properties/` (sans `.sql`).
     pub(super) fn properties_kind(self) -> Option<&'static str> {
         Some(match self {
+            NodeKind::ServerGroup => return None,
             NodeKind::Server => "server",
             NodeKind::Database => "database",
             NodeKind::Schema => "schema",
@@ -287,5 +290,97 @@ impl Node {
             oid,
             label,
         }
+    }
+}
+
+/// Nœud racine d'un serveur, à la profondeur donnée.
+fn server_node(servers: &[crate::config::Server], i: usize, depth: usize) -> Node {
+    Node {
+        kind: NodeKind::Server,
+        label: servers[i].name.clone(),
+        depth,
+        expanded: false,
+        server: i,
+        db: None,
+        schema: None,
+        table: None,
+        oid: None,
+    }
+}
+
+/// Nom de groupe d'un serveur (vide = pas de groupe).
+pub(crate) fn group_of(server: &crate::config::Server) -> Option<&str> {
+    server.group.as_deref().map(str::trim).filter(|g| !g.is_empty())
+}
+
+/// Racines de l'arbre : serveurs sans groupe, et groupes (à la place de leur premier
+/// serveur dans la config) avec leurs serveurs dessous. `collapsed` : groupes repliés.
+pub(crate) fn root_nodes(servers: &[crate::config::Server], collapsed: &[String]) -> Vec<Node> {
+    let mut out = Vec::new();
+    let mut seen: Vec<&str> = Vec::new();
+    for (i, s) in servers.iter().enumerate() {
+        let Some(g) = group_of(s) else {
+            out.push(server_node(servers, i, 0));
+            continue;
+        };
+        if seen.contains(&g) {
+            continue;
+        }
+        seen.push(g);
+        let expanded = !collapsed.iter().any(|c| c == g);
+        out.push(Node {
+            kind: NodeKind::ServerGroup,
+            label: g.to_string(),
+            depth: 0,
+            expanded,
+            // Premier serveur du groupe : un indice toujours valide.
+            server: i,
+            db: None,
+            schema: None,
+            table: None,
+            oid: None,
+        });
+        if expanded {
+            out.extend(group_members(servers, g, 1));
+        }
+    }
+    out
+}
+
+/// Serveurs d'un groupe, à la profondeur donnée.
+pub(crate) fn group_members(servers: &[crate::config::Server], group: &str, depth: usize) -> Vec<Node> {
+    (0..servers.len())
+        .filter(|&i| group_of(&servers[i]) == Some(group))
+        .map(|i| server_node(servers, i, depth))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn srv(name: &str, group: Option<&str>) -> crate::config::Server {
+        let mut s: crate::config::Server = toml::from_str(&format!(
+            "name = \"{name}\"\nhost = \"localhost\"\nuser = \"postgres\""
+        ))
+        .unwrap();
+        s.group = group.map(str::to_string);
+        s
+    }
+
+    #[test]
+    fn racines_avec_groupes() {
+        let servers = vec![
+            srv("local", None),
+            srv("prod1", Some("Production")),
+            srv("dev", Some(" ")),
+            srv("prod2", Some("Production")),
+        ];
+        let label = |n: &Node| format!("{}{}:{}", "  ".repeat(n.depth), n.label, n.server);
+        let roots: Vec<String> = root_nodes(&servers, &[]).iter().map(label).collect();
+        assert_eq!(roots, ["local:0", "Production:1", "  prod1:1", "  prod2:3", "dev:2"]);
+        let folded: Vec<String> = root_nodes(&servers, &["Production".into()]).iter().map(label).collect();
+        assert_eq!(folded, ["local:0", "Production:1", "dev:2"]);
+        assert_eq!(root_nodes(&servers, &[])[1].kind, NodeKind::ServerGroup);
     }
 }

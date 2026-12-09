@@ -920,7 +920,7 @@ mod tests {
     }
 
     fn make_server(name: &str, dbname: &str) -> Server {
-        Server {
+        Server { group: None,
             name: name.into(),
             host: "localhost".into(),
             port: 5432,

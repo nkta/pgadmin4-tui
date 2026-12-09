@@ -2208,7 +2208,7 @@ SELECT 2;";
         use crate::transaction::TxMode;
 
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let srv = Server {
+        let srv = Server { group: None,
             name: "test-multi".into(),
             host: "localhost".into(),
             port: 55432,

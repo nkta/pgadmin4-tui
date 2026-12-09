@@ -944,7 +944,7 @@ mod tests {
         use crate::config::{Config, Server};
         use crate::tls::SslMode;
 
-        let server = Server {
+        let server = Server { group: None,
             name: "test".into(),
             host: "localhost".into(),
             port: 55432,

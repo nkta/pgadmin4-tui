@@ -14,6 +14,7 @@ const EXAMPLE: &str = r#"# Liste des serveurs PostgreSQL affichés dans l'arbre.
 
 [[servers]]
 name = "local"
+# group = "Production"                      # groupe de serveurs dans l'arbre (facultatif)
 host = "localhost"
 port = 5432
 user = "postgres"
@@ -39,6 +40,9 @@ dbname = "postgres"
 #[derive(Debug, Clone, Deserialize)]
 pub struct Server {
     pub name: String,
+    /// Groupe de serveurs dans l'arbre (facultatif).
+    #[serde(default)]
+    pub group: Option<String>,
     pub host: String,
     #[serde(default = "default_port")]
     pub port: u16,

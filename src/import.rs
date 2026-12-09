@@ -2832,7 +2832,7 @@ mod tests {
         use crate::config::Server;
         use crate::db::Db;
 
-        let srv = Server {
+        let srv = Server { group: None,
             name: "local-test".into(),
             host: "localhost".into(),
             port: 55432,

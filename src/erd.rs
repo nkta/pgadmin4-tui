@@ -3329,7 +3329,7 @@ mod tests {
 
         let rt = tokio::runtime::Runtime::new().unwrap();
         let templates = Templates::new();
-        let server = Server {
+        let server = Server { group: None,
             name: "test-pg17".into(),
             host: "localhost".into(),
             port: 55432,

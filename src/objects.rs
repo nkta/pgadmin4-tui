@@ -1389,7 +1389,7 @@ mod tests {
 
         let rt = tokio::runtime::Runtime::new().unwrap();
         let tpl = Templates::new();
-        let srv = Server {
+        let srv = Server { group: None,
             name: "demo".into(),
             host: "localhost".into(),
             port: 55432,

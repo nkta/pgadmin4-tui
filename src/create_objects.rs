@@ -2105,7 +2105,7 @@ mod tests {
     async fn integration_creation_sur_demo() {
         use crate::config::Server;
         use crate::tls::SslMode;
-        let srv = Server {
+        let srv = Server { group: None,
             name: "test-local".into(),
             host: "localhost".into(),
             port: 55432,

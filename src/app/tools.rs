@@ -503,18 +503,11 @@ impl App {
                 let new_idx = self.servers.len();
                 let name = server.name.clone();
                 self.servers.push(server);
-                self.nodes.push(Node {
-                    kind: NodeKind::Server,
-                    label: name.clone(),
-                    depth: 0,
-                    expanded: false,
-                    server: new_idx,
-                    db: None,
-                    schema: None,
-                    table: None,
-                    oid: None,
-                });
-                self.selected = self.nodes.len() - 1;
+                self.rebuild_roots(Some);
+                self.expand_collapsed_groups();
+                if let Some(pos) = self.nodes.iter().position(|n| n.kind == NodeKind::Server && n.server == new_idx) {
+                    self.selected = pos;
+                }
                 self.focus = Focus::Tree;
                 self.status = format!("Serveur « {name} » ajouté dans config.toml.");
             }
@@ -525,7 +518,12 @@ impl App {
                 let conn_changed = servers::connection_changed(&old, &server);
                 let ep_changed = servers::endpoint_changed(&old, &server);
                 let name = server.name.clone();
+                let group_changed = old.group != server.group;
                 self.servers[index] = server;
+                if group_changed {
+                    self.rebuild_roots(Some);
+                    self.expand_collapsed_groups();
+                }
                 if ep_changed {
                     self.auth.clear_server(index);
                 }
@@ -564,12 +562,11 @@ impl App {
                     return;
                 }
                 self.servers.remove(index);
-                self.nodes.retain(|n| n.server != index);
-                for n in &mut self.nodes {
-                    if n.server > index {
-                        n.server -= 1;
-                    }
-                }
+                self.rebuild_roots(|s| match s.cmp(&index) {
+                    std::cmp::Ordering::Less => Some(s),
+                    std::cmp::Ordering::Equal => None,
+                    std::cmp::Ordering::Greater => Some(s - 1),
+                });
                 if self.nodes.is_empty() {
                     self.selected = 0;
                 } else {

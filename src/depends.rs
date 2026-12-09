@@ -239,7 +239,7 @@ impl DependsTarget {
             NodeKind::Policy | NodeKind::Rule => {
                 Err("Dépendances (D) non disponibles pour les règles et politiques RLS.")
             }
-            NodeKind::Server | NodeKind::Folder(_) => Err(
+            NodeKind::ServerGroup | NodeKind::Server | NodeKind::Folder(_) => Err(
                 "Sélectionne un objet (table, vue, fonction, séquence, type, domaine, extension, tablespace…) pour afficher ses dépendances (D).",
             ),
         }
@@ -1982,7 +1982,7 @@ mod tests {
         use ratatui::backend::TestBackend;
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-        let srv = Server {
+        let srv = Server { group: None,
             name: "local".into(),
             host: "127.0.0.1".into(),
             port: 55432,
@@ -2137,7 +2137,7 @@ mod tests {
     // --- Test d'intégration sur PostgreSQL 17 (base demo, schéma deps_test) ---
 
     fn demo_server() -> crate::config::Server {
-        crate::config::Server {
+        crate::config::Server { group: None,
             name: "demo-test".into(),
             host: "127.0.0.1".into(),
             port: 55432,

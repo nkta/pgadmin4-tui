@@ -289,22 +289,7 @@ pub struct App {
 
 impl App {
     pub fn new(config: Config) -> Result<Self> {
-        let nodes = config
-            .servers
-            .iter()
-            .enumerate()
-            .map(|(i, s)| Node {
-                kind: NodeKind::Server,
-                label: s.name.clone(),
-                depth: 0,
-                expanded: false,
-                server: i,
-                db: None,
-                schema: None,
-                table: None,
-                oid: None,
-            })
-            .collect();
+        let nodes = node::root_nodes(&config.servers, &[]);
 
         let mut status = if config.servers.is_empty() {
             format!(

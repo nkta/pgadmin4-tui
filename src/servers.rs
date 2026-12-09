@@ -52,6 +52,7 @@ pub fn sslmode_description(mode: SslMode) -> &'static str {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ServerField {
     Name,
+    Group,
     Host,
     Port,
     User,
@@ -70,8 +71,9 @@ pub enum ServerField {
 }
 
 impl ServerField {
-    const ALL: [ServerField; 16] = [
+    const ALL: [ServerField; 17] = [
         ServerField::Name,
+        ServerField::Group,
         ServerField::Host,
         ServerField::Port,
         ServerField::User,
@@ -106,6 +108,7 @@ impl ServerField {
     fn label(self) -> &'static str {
         match self {
             ServerField::Name => "Nom *",
+            ServerField::Group => "Groupe",
             ServerField::Host => "Hôte *",
             ServerField::Port => "Port *",
             ServerField::User => "Utilisateur *",
@@ -127,6 +130,7 @@ impl ServerField {
     fn placeholder(self) -> &'static str {
         match self {
             ServerField::Name => "ex. local, prod, staging…",
+            ServerField::Group => "optionnel, ex. Production (groupe dans l'arbre)",
             ServerField::Host => "localhost ou IP / socket",
             ServerField::Port => "5432",
             ServerField::User => "postgres",
@@ -150,6 +154,7 @@ impl ServerField {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerDraft {
     pub name: String,
+    pub group: String,
     pub host: String,
     pub port: String,
     pub user: String,
@@ -251,7 +256,7 @@ pub fn validate_server_draft(
         );
     }
 
-    Ok(Server {
+    Ok(Server { group: opt_str(&draft.group),
         name: name.to_string(),
         host: host.to_string(),
         port,
@@ -375,6 +380,7 @@ fn build_server_table(server: &Server, with_leading_blank: bool) -> Table {
         table.decor_mut().set_prefix("\n");
     }
     table.insert("name", toml_edit::value(server.name.as_str()));
+    set_optional_str(&mut table, "group", server.group.as_deref());
     table.insert("host", toml_edit::value(server.host.as_str()));
     table.insert("port", toml_edit::value(i64::from(server.port)));
     table.insert("user", toml_edit::value(server.user.as_str()));
@@ -401,6 +407,7 @@ fn build_server_table(server: &Server, with_leading_blank: bool) -> Table {
 
 fn apply_server_to_table(table: &mut Table, server: &Server) {
     set_value_preserving_decor(table, "name", Value::from(server.name.as_str()));
+    set_optional_str(table, "group", server.group.as_deref());
     set_value_preserving_decor(table, "host", Value::from(server.host.as_str()));
     set_value_preserving_decor(table, "port", Value::from(i64::from(server.port)));
     set_value_preserving_decor(table, "user", Value::from(server.user.as_str()));
@@ -869,6 +876,7 @@ struct ServerForm {
     mode: FormMode,
     focus: ServerField,
     name: FieldInput,
+    group: FieldInput,
     host: FieldInput,
     port: FieldInput,
     user: FieldInput,
@@ -903,6 +911,7 @@ impl ServerForm {
             mode: FormMode::Add,
             focus: ServerField::Name,
             name: FieldInput::new(""),
+            group: FieldInput::new(""),
             host: FieldInput::with_default("localhost"),
             port: FieldInput::with_default("5432"),
             user: FieldInput::with_default("postgres"),
@@ -952,6 +961,7 @@ impl ServerForm {
             mode: FormMode::Edit { index },
             focus: ServerField::Name,
             name: FieldInput::new(server.name.as_str()),
+            group: FieldInput::new(server.group.as_deref().unwrap_or("")),
             host: FieldInput::new(server.host.as_str()),
             port: FieldInput::new(port_str.as_str()),
             user: FieldInput::new(server.user.as_str()),
@@ -1023,6 +1033,7 @@ impl ServerForm {
     fn draft(&self) -> ServerDraft {
         ServerDraft {
             name: self.name.value(),
+            group: self.group.value(),
             host: self.host.value(),
             port: self.port.value(),
             user: self.user.value(),
@@ -1056,6 +1067,7 @@ impl ServerForm {
     fn input(&self, field: ServerField) -> Option<&FieldInput> {
         match field {
             ServerField::Name => Some(&self.name),
+            ServerField::Group => Some(&self.group),
             ServerField::Host => Some(&self.host),
             ServerField::Port => Some(&self.port),
             ServerField::User => Some(&self.user),
@@ -1076,6 +1088,7 @@ impl ServerForm {
     fn input_mut(&mut self, field: ServerField) -> Option<&mut FieldInput> {
         match field {
             ServerField::Name => Some(&mut self.name),
+            ServerField::Group => Some(&mut self.group),
             ServerField::Host => Some(&mut self.host),
             ServerField::Port => Some(&mut self.port),
             ServerField::User => Some(&mut self.user),
@@ -1916,6 +1929,7 @@ mod tests {
     fn sample_draft() -> ServerDraft {
         ServerDraft {
             name: "prod".into(),
+            group: String::new(),
             host: "db.exemple.fr".into(),
             port: "5432".into(),
             user: "admin".into(),
@@ -2049,7 +2063,7 @@ port = 5432 # port standard
 user = "postgres"
 dbname = "demo"
 "#;
-        let added = Server {
+        let added = Server { group: None,
             name: "staging".into(),
             host: "10.0.0.5".into(),
             port: 5433,
@@ -2124,7 +2138,7 @@ name = "gamma"
 host = "gamma.local"
 user = "postgres"
 "#;
-        let updated = Server {
+        let updated = Server { group: None,
             name: "beta-v2".into(),
             host: "new-host.lan".into(),
             port: 55432,
@@ -2213,7 +2227,7 @@ user = "u2"
     #[test]
     fn toml_edit_add_on_empty_or_comment_only_file() {
         let src = "# Fichier vide commenté\n";
-        let srv = Server {
+        let srv = Server { group: None,
             name: "premier".into(),
             host: "localhost".into(),
             port: 5432,
@@ -2259,7 +2273,7 @@ user = "u2"
         let initial = "# Mon fichier\n\n[[servers]]\nname = \"init\"\nhost = \"localhost\"\nport = 5432\nuser = \"postgres\"\n";
         fs::write(&cfg, initial).unwrap();
 
-        let srv = Server {
+        let srv = Server { group: None,
             name: "docker".into(),
             host: "localhost".into(),
             port: 55432,
@@ -2414,8 +2428,8 @@ user = "uc"
         let mut panel = ServerPanel::new();
         panel.open_add(&[]);
 
-        // Navigue jusqu'au champ Mode TLS (indice 5 : 5x Tab)
-        for _ in 0..5 {
+        // Navigue jusqu'au champ Mode TLS (indice 6 : 6x Tab)
+        for _ in 0..6 {
             panel.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &rt);
         }
         if let Some(ServerModal::Form(form)) = &panel.modal {
@@ -2595,7 +2609,8 @@ user = "uc"
             panel.on_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE), &rt);
         }
 
-        // Tab -> Hôte pré-rempli "localhost" doit être entièrement sélectionné
+        // Tab, Tab (Groupe) -> Hôte pré-rempli "localhost" doit être entièrement sélectionné
+        panel.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &rt);
         panel.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &rt);
         if let Some(ServerModal::Form(form)) = &panel.modal {
             assert_eq!(form.focus, ServerField::Host);
@@ -2684,8 +2699,8 @@ user = "uc"
         for ch in "prod".chars() {
             panel.on_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE), &rt);
         }
-        // Aller au champ Couleur (indice 10 : 10x Tab)
-        for _ in 0..10 {
+        // Aller au champ Couleur (indice 11 : 11x Tab)
+        for _ in 0..11 {
             panel.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &rt);
         }
         if let Some(ServerModal::Form(form)) = &panel.modal {
@@ -2727,7 +2742,7 @@ user = "uc"
 
         // Édition + Ctrl+U sur le champ Couleur + rendu sans panique
         panel.open_edit(0, std::slice::from_ref(&added), None);
-        for _ in 0..10 {
+        for _ in 0..11 {
             panel.on_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &rt);
         }
         panel.on_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL), &rt);
@@ -2750,7 +2765,7 @@ user = "uc"
         use std::time::Duration;
 
         let rt = Runtime::new().unwrap();
-        let docker_srv = Server {
+        let docker_srv = Server { group: None,
             name: "docker-demo".into(),
             host: "localhost".into(),
             port: 55432,

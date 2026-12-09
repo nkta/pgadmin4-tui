@@ -1293,7 +1293,7 @@ mod tests {
     fn make_test_app() -> crate::app::App {
         use crate::config::{Config, Server};
         let cfg = Config {
-            servers: vec![Server {
+            servers: vec![Server { group: None,
                 name: "local".into(),
                 host: "localhost".into(),
                 port: 55432,

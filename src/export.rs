@@ -1087,7 +1087,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "nécessite PostgreSQL sur localhost:55432 (base demo)"]
     async fn integration_postgres_export_all_formats() {
-        let srv = crate::config::Server {
+        let srv = crate::config::Server { group: None,
             name: "test".into(),
             host: "localhost".into(),
             port: 55432,

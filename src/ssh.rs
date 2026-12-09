@@ -1597,7 +1597,7 @@ mod tests {
         use ratatui::Terminal;
         use ratatui::backend::TestBackend;
 
-        let srv = Server {
+        let srv = Server { group: None,
             name: "prod".into(),
             host: "pg-interne".into(),
             port: 5432,
@@ -1677,7 +1677,7 @@ mod tests {
         fs::create_dir_all(&kh_dir).unwrap();
         let kh_path = kh_dir.join("known_hosts");
 
-        let server = Server {
+        let server = Server { group: None,
             name: "test-ssh".into(),
             host: "pgtui-test".into(),
             port: 5432,
