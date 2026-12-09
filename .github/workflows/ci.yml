@@ -1,0 +1,44 @@
+# Intégration continue : format, clippy, tests unitaires, puis tests
+# d'intégration sur PostgreSQL 12 à 18 (mêmes conteneurs qu'en local).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  qualite:
+    name: Format, clippy, tests unitaires
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo test
+
+  postgres:
+    name: Intégration PostgreSQL ${{ matrix.pg }}
+    needs: qualite
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        pg: [12, 13, 14, 15, 16, 17, 18]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: scripts/pg-matrix.sh up ${{ matrix.pg }}
+      - run: scripts/pg-matrix.sh test ${{ matrix.pg }}
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: journal-pg${{ matrix.pg }}
+          path: target/pg${{ matrix.pg }}.log

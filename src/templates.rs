@@ -5,11 +5,16 @@
 //! - Sélection par version : `<dossier>/<N>_plus/<fichier>` puis `<dossier>/default/<fichier>`,
 //!   comme `web/pgadmin/utils/versioned_template_loader.py`.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use anyhow::{Result, anyhow};
 use minijinja::value::{Rest, Value, ValueKind};
 use minijinja::{Environment, path_loader};
+
+mod embedded {
+    include!(concat!(env!("OUT_DIR"), "/templates_embedded.rs"));
+}
 
 /// Dossiers de version, du plus récent au plus ancien (repris de pgAdmin).
 const VERSIONS: &[(&str, u32)] = &[
@@ -43,27 +48,50 @@ const RESERVED: &[&str] = &[
     "verbose", "when", "where", "window", "with",
 ];
 
+/// Origine des templates : intégrés au binaire, ou dossier choisi par
+/// `PGADMIN4_TUI_TEMPLATES` (pratique pour modifier un template sans recompiler).
+enum Source {
+    Embedded(HashMap<&'static str, &'static str>),
+    Dir(PathBuf),
+}
+
+impl Source {
+    fn has(&self, path: &str) -> bool {
+        match self {
+            Source::Embedded(map) => map.contains_key(path),
+            Source::Dir(root) => root.join(path).exists(),
+        }
+    }
+}
+
 pub struct Templates {
     env: Environment<'static>,
-    root: PathBuf,
+    source: Source,
 }
 
 impl Templates {
     pub fn new() -> Self {
-        let root = std::env::var("PGADMIN4_TUI_TEMPLATES")
-            .map(PathBuf::from)
-            .unwrap_or_else(|_| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/templates")));
+        let source = match std::env::var_os("PGADMIN4_TUI_TEMPLATES") {
+            Some(dir) => Source::Dir(PathBuf::from(dir)),
+            None => Source::Embedded(embedded::EMBEDDED.iter().copied().collect()),
+        };
 
         let mut env = Environment::new();
         // comme pgAdmin : app.jinja_env.trim_blocks = True
         env.set_syntax(minijinja::syntax::SyntaxConfig::builder().trim_blocks(true).build().expect("syntaxe"));
-        env.set_loader(path_loader(&root));
+        match &source {
+            Source::Dir(root) => env.set_loader(path_loader(root)),
+            Source::Embedded(map) => {
+                let map = map.clone();
+                env.set_loader(move |name| Ok(map.get(name).map(|s| s.to_string())));
+            }
+        }
         env.add_filter("qtIdent", qt_ident);
         env.add_filter("qtTypeIdent", qt_type_ident);
         env.add_filter("qtLiteral", qt_literal);
         env.add_filter("hasAny", has_any);
         env.add_function("_", |s: String| s);
-        Self { env, root }
+        Self { env, source }
     }
 
     /// Rend `<dir>/<version>/<file>` pour la version de serveur donnée.
@@ -86,7 +114,7 @@ impl Templates {
             .iter()
             .filter(|(_, n)| *n <= version_num)
             .map(|(name, _)| format!("{dir}/{name}/{file}"))
-            .find(|p| self.root.join(p).exists())
+            .find(|p| self.source.has(p))
             .ok_or_else(|| anyhow!("template introuvable : {dir}/*/{file}"))
     }
 }
@@ -169,6 +197,23 @@ fn has_any(data: Value, keys: Value) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn tous_les_templates_sont_integres_au_binaire() {
+        fn walk(dir: &std::path::Path, n: &mut usize) {
+            for e in std::fs::read_dir(dir).unwrap().flatten() {
+                if e.path().is_dir() {
+                    walk(&e.path(), n);
+                } else {
+                    *n += 1;
+                }
+            }
+        }
+        let mut on_disk = 0;
+        walk(std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/templates")), &mut on_disk);
+        assert_eq!(super::embedded::EMBEDDED.len(), on_disk);
+        assert!(super::embedded::EMBEDDED.iter().any(|(p, _)| *p == "nodes/default/databases.sql"));
+    }
+
     use super::*;
 
     #[test]

@@ -70,7 +70,27 @@ use std::time::Duration;
 use anyhow::Result;
 use ratatui::crossterm::event::{self, Event, KeyEventKind};
 
+const HELP: &str = "\
+pgadmin4-tui — client PostgreSQL en mode terminal, inspiré de pgAdmin 4.
+
+Usage : pgadmin4-tui [--help | --version]
+
+Configuration : ~/.config/pgadmin4-tui/config.toml (créée au premier lancement).
+Dans l'application : F1 affiche l'aide, q quitte.
+";
+
 fn main() -> Result<()> {
+    if let Some(arg) = std::env::args().nth(1) {
+        match arg.as_str() {
+            "-V" | "--version" => println!("pgadmin4-tui {}", env!("CARGO_PKG_VERSION")),
+            "-h" | "--help" => print!("{HELP}"),
+            _ => {
+                eprint!("Option inconnue : {arg}\n\n{HELP}");
+                std::process::exit(2);
+            }
+        }
+        return Ok(());
+    }
     let config = config::load()?;
     let mut app = app::App::new(config)?;
 
