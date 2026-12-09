@@ -36,13 +36,15 @@ Fait : EXPLAIN (colonne « Part », onglet statistiques par nœud/table), cherch
 | B. Éditeur | Chercher / remplacer (regex), aller à la ligne, commenter/décommenter, requêtes favorites nommées |
 | C. Grille | Copier avec en-têtes, coller des lignes (insert multiple), visionneuse JSON indentée, géométrie en WKT, sauvegarde des modifs en lot |
 
-## Lot 16 : ERD et Schema Diff complets
+## Lot 16 — fait : ERD et Schema Diff complets
 
 | Tâche | Contenu |
 |---|---|
 | A. ERD modifiable | Ajouter / modifier tables et relations dans le diagramme, puis générer le SQL |
 | B. ERD export | Export SQL, Mermaid, Graphviz DOT ; ERD d'une sélection de tables |
 | C. Schema Diff complet | Tous les types d'objets (fonctions, vues, index, triggers, types…), script de synchronisation ordonné par dépendances |
+
+Fait : édition de l'ERD (`a` table, `c` colonne, `f` relation, `x` supprimer, `u` annuler, `g`/`s` SQL, `Espace`/`v`/`V` sélection) ; Schema Diff étendu aux types, domaines et politiques RLS, vues ordonnées par dépendances.
 
 ## Lot 17 : débogueur, pgAgent, outils serveur
 

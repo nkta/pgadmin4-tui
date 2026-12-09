@@ -14,6 +14,10 @@
 //! - `s` génère le script SQL de migration (cible → source) dans un nouvel onglet de requête,
 //!   sans jamais l'exécuter automatiquement.
 
+use crate::schema_diff_more::{
+    self, SimpleDef, compare_simple, dependency_order, policy_creates, policy_drops, sort_named,
+    type_domain_creates, type_domain_drops,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 use anyhow::{Context, Result, anyhow};
@@ -171,6 +175,10 @@ pub struct SchemaSnapshot {
     pub sequences: BTreeMap<String, SequenceDef>,
     pub functions: BTreeMap<String, FunctionDef>,
     pub triggers: BTreeMap<String, SchemaTriggerDef>,
+    pub types: BTreeMap<String, SimpleDef>,
+    pub domains: BTreeMap<String, SimpleDef>,
+    /// Politiques RLS (clé : `table.politique`).
+    pub policies: BTreeMap<String, SimpleDef>,
 }
 
 /// Catégorie d'objet affichée dans la grille Schema Diff.
@@ -183,6 +191,9 @@ pub enum DiffObjectKind {
     Function,
     Procedure,
     Trigger,
+    Type,
+    Domain,
+    Policy,
 }
 
 impl DiffObjectKind {
@@ -195,6 +206,9 @@ impl DiffObjectKind {
             Self::Function => "Fonction",
             Self::Procedure => "Procédure",
             Self::Trigger => "Trigger",
+            Self::Type => "Type",
+            Self::Domain => "Domaine",
+            Self::Policy => "Politique",
         }
     }
 }
@@ -1019,6 +1033,12 @@ pub fn compare_schemas(
         }
     }
 
+    // 7. Types, domaines, politiques RLS
+    let (ss, ts) = (&source.schema, &target.schema);
+    compare_simple(DiffObjectKind::Type, &source.types, ss, &target.types, ts, &mut items);
+    compare_simple(DiffObjectKind::Domain, &source.domains, ss, &target.domains, ts, &mut items);
+    compare_simple(DiffObjectKind::Policy, &source.policies, ss, &target.policies, ts, &mut items);
+
     let migration_sql = generate_migration_script(source, target, &src_ep, &tgt_ep);
     SchemaDiffReport { source: src_ep, target: tgt_ep, items, migration_sql }
 }
@@ -1058,6 +1078,12 @@ pub fn generate_migration_script(
 
     let mut sections: Vec<(&str, Vec<String>)> = Vec::new();
 
+    // 0. Politiques RLS supprimées ou modifiées (elles peuvent viser des colonnes modifiées)
+    let drop_policies = policy_drops(&source.policies, src_s, &target.policies, tgt_s);
+    if !drop_policies.is_empty() {
+        sections.push(("Suppression des politiques RLS obsolètes ou à recréer", drop_policies));
+    }
+
     // 1. Suppression des triggers obsolètes ou modifiés (hors relations elles-mêmes supprimées)
     let mut drop_triggers = Vec::new();
     for (key, t_trig) in &target.triggers {
@@ -1096,14 +1122,19 @@ pub fn generate_migration_script(
             }
         };
         if needs_drop {
-            drop_views.push(format!("DROP MATERIALIZED VIEW IF EXISTS {q_tgt}.{};", quote_ident(name)));
+            drop_views.push((
+                name.clone(),
+                format!("DROP MATERIALIZED VIEW IF EXISTS {q_tgt}.{};", quote_ident(name)),
+            ));
         }
     }
     for name in target.views.keys() {
         if !source.views.contains_key(name) {
-            drop_views.push(format!("DROP VIEW IF EXISTS {q_tgt}.{};", quote_ident(name)));
+            drop_views.push((name.clone(), format!("DROP VIEW IF EXISTS {q_tgt}.{};", quote_ident(name))));
         }
     }
+    // Les vues dépendantes tombent en premier.
+    let drop_views = sort_named(drop_views, &dependency_order(&view_defs(target)), true);
     if !drop_views.is_empty() {
         sections.push(("Suppression des vues obsolètes ou à recréer", drop_views));
     }
@@ -1205,6 +1236,19 @@ pub fn generate_migration_script(
     }
     if !drop_funcs.is_empty() {
         sections.push(("Suppression des fonctions et procédures absentes de la source", drop_funcs));
+    }
+
+    // 5b. Types et domaines (avant séquences, fonctions et tables qui les utilisent)
+    let types_domains = type_domain_creates(
+        &source.types,
+        &target.types,
+        &source.domains,
+        &target.domains,
+        src_s,
+        tgt_s,
+    );
+    if !types_domains.is_empty() {
+        sections.push(("Création et mise à jour des types et domaines", types_domains));
     }
 
     // 6. Séquences : créations, modifications et suppressions (créations avant tables pour DEFAULT nextval)
@@ -1369,9 +1413,19 @@ pub fn generate_migration_script(
         sections.push(("Suppression des séquences absentes de la source", drop_seqs));
     }
 
+    // 10b. Types et domaines absents de la source (après les tables qui les utilisaient)
+    let drop_types =
+        type_domain_drops(&source.types, &target.types, &source.domains, &target.domains, tgt_s);
+    if !drop_types.is_empty() {
+        sections.push(("Suppression des types et domaines absents de la source", drop_types));
+    }
+
     // 11. Création / mise à jour des vues et vues matérialisées
     let mut create_views = Vec::new();
+    // (premier indice d'instruction, vue) : pour regrouper puis ordonner par dépendances.
+    let mut owners: Vec<(usize, String)> = Vec::new();
     for (name, s_view) in &source.views {
+        owners.push((create_views.len(), name.clone()));
         let needs_create = match target.views.get(name) {
             None => true,
             Some(t_view) => {
@@ -1388,6 +1442,7 @@ pub fn generate_migration_script(
         }
     }
     for (name, s_mv) in &source.mviews {
+        owners.push((create_views.len(), name.clone()));
         match target.mviews.get(name) {
             None => {
                 let body =
@@ -1458,6 +1513,15 @@ pub fn generate_migration_script(
             }
         }
     }
+    let named: Vec<(String, String)> = create_views
+        .into_iter()
+        .enumerate()
+        .map(|(i, stmt)| {
+            let owner = owners.iter().rev().find(|(start, _)| *start <= i).map(|(_, n)| n.clone());
+            (owner.unwrap_or_default(), stmt)
+        })
+        .collect();
+    let create_views = sort_named(named, &dependency_order(&view_defs(source)), false);
     if !create_views.is_empty() {
         sections.push(("Création et mise à jour des vues et vues matérialisées", create_views));
     }
@@ -1518,6 +1582,12 @@ pub fn generate_migration_script(
         sections.push(("Création et mise à jour des triggers", create_triggers));
     }
 
+    // 13. Politiques RLS nouvelles ou modifiées (après les tables)
+    let create_policies = policy_creates(&source.policies, src_s, &target.policies, tgt_s);
+    if !create_policies.is_empty() {
+        sections.push(("Création des politiques RLS", create_policies));
+    }
+
     // Assemblage final
     let mut out = String::new();
     out.push_str("-- Script de migration Schema Diff (cible → source)\n");
@@ -1540,6 +1610,15 @@ pub fn generate_migration_script(
         }
     }
     out.trim_end().to_string() + "\n"
+}
+
+/// Définitions des vues et vues matérialisées (pour l'ordre des dépendances).
+fn view_defs(snap: &SchemaSnapshot) -> BTreeMap<String, String> {
+    snap.views
+        .iter()
+        .map(|(n, v)| (n.clone(), v.definition.clone()))
+        .chain(snap.mviews.iter().map(|(n, m)| (n.clone(), m.definition.clone())))
+        .collect()
 }
 
 /// Génère le `CREATE TABLE` d'une table nouvelle dans `tgt_schema`, en réutilisant
@@ -1934,9 +2013,27 @@ pub async fn fetch_schema_snapshot(
     }
 
     // 5. Fonctions et procédures (signature = `proname(identity_args)`)
+    // Exclut les fonctions créées par PostgreSQL (constructeurs range/multirange, PG14+)
+    // ou par une extension : elles suivent leur type ou leur extension.
+    let generated: std::collections::HashSet<u32> = db
+        .list(&format!(
+            "SELECT p.proname, p.oid FROM pg_catalog.pg_proc p \
+             JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace \
+             WHERE n.nspname = {} AND EXISTS (SELECT 1 FROM pg_catalog.pg_depend d \
+               WHERE d.classid = 'pg_catalog.pg_proc'::regclass AND d.objid = p.oid \
+               AND d.deptype IN ('i', 'e'))",
+            crate::templates::quote_literal(schema)
+        ))
+        .await?
+        .into_iter()
+        .filter_map(|(_, oid)| oid)
+        .collect();
     let sql = tpl.render("nodes", "functions.sql", db.version_num, ctx)?;
     for (sig, oid) in db.list(&sql).await.with_context(|| format!("fonctions de {schema}"))? {
         let Some(oid) = oid else { continue };
+        if generated.contains(&oid) {
+            continue;
+        }
         let def_sql = tpl.render(
             "nodes",
             "definition.sql",
@@ -1954,6 +2051,11 @@ pub async fn fetch_schema_snapshot(
         snap.functions
             .insert(sig.clone(), FunctionDef { signature: sig, is_procedure, definition });
     }
+
+    // 6. Types, domaines, politiques RLS
+    snap.types = schema_diff_more::fetch_types(db, schema).await?;
+    snap.domains = schema_diff_more::fetch_domains(db, schema).await?;
+    snap.policies = schema_diff_more::fetch_policies(db, schema).await?;
 
     Ok(snap)
 }
@@ -3100,7 +3202,16 @@ mod tests {
                          SELECT id, prix FROM {src_schema}.produits;
                      CREATE MATERIALIZED VIEW {src_schema}.mv_nb_produits AS
                          SELECT count(*) AS total FROM {src_schema}.produits;
-                     CREATE INDEX idx_mv_total ON {src_schema}.mv_nb_produits (total);"
+                     CREATE INDEX idx_mv_total ON {src_schema}.mv_nb_produits (total);
+                     CREATE TYPE {src_schema}.humeur AS ENUM ('triste', 'ok', 'joyeux');
+                     CREATE TYPE {src_schema}.paire AS (a integer, b text);
+                     CREATE TYPE {src_schema}.plage AS RANGE (SUBTYPE = integer);
+                     CREATE DOMAIN {src_schema}.courriel AS text CHECK (VALUE ~ '@');
+                     ALTER TABLE {src_schema}.produits ADD COLUMN contact {src_schema}.courriel;
+                     ALTER TABLE {src_schema}.produits ENABLE ROW LEVEL SECURITY;
+                     CREATE POLICY p_prix ON {src_schema}.produits FOR SELECT USING (prix >= 0);
+                     CREATE VIEW {src_schema}.z_base AS SELECT id, prix FROM {src_schema}.produits;
+                     CREATE VIEW {src_schema}.a_total AS SELECT count(*) AS n FROM {src_schema}.z_base;"
                 ))
                 .await?;
 
@@ -3126,7 +3237,14 @@ mod tests {
                          SELECT n + 1;
                      $$;
                      CREATE VIEW {tgt_schema}.v_produits AS
-                         SELECT id FROM {tgt_schema}.produits;"
+                         SELECT id FROM {tgt_schema}.produits;
+                     CREATE TYPE {tgt_schema}.humeur AS ENUM ('triste', 'joyeux');
+                     CREATE TYPE {tgt_schema}.paire AS (a bigint);
+                     CREATE TYPE {tgt_schema}.vieux AS ENUM ('x');
+                     CREATE DOMAIN {tgt_schema}.vieux_dom AS integer NOT NULL;
+                     CREATE POLICY p_old ON {tgt_schema}.produits USING (true);
+                     CREATE VIEW {tgt_schema}.b_old AS SELECT id FROM {tgt_schema}.produits;
+                     CREATE VIEW {tgt_schema}.c_old_dep AS SELECT id FROM {tgt_schema}.b_old;"
                 ))
                 .await?;
 
@@ -3155,6 +3273,15 @@ mod tests {
                 assert_eq!(status_of(DiffObjectKind::View, "v_produits"), Some(DiffStatus::Different));
                 assert_eq!(status_of(DiffObjectKind::MaterializedView, "mv_nb_produits"), Some(DiffStatus::SourceOnly));
                 assert_eq!(status_of(DiffObjectKind::Trigger, "produits.trg_produits_noop"), Some(DiffStatus::SourceOnly));
+                assert_eq!(status_of(DiffObjectKind::Type, "humeur"), Some(DiffStatus::Different));
+                assert_eq!(status_of(DiffObjectKind::Type, "paire"), Some(DiffStatus::Different));
+                assert_eq!(status_of(DiffObjectKind::Type, "plage"), Some(DiffStatus::SourceOnly));
+                assert_eq!(status_of(DiffObjectKind::Type, "vieux"), Some(DiffStatus::TargetOnly));
+                assert_eq!(status_of(DiffObjectKind::Domain, "courriel"), Some(DiffStatus::SourceOnly));
+                assert_eq!(status_of(DiffObjectKind::Domain, "vieux_dom"), Some(DiffStatus::TargetOnly));
+                assert_eq!(status_of(DiffObjectKind::Policy, "produits.p_prix"), Some(DiffStatus::SourceOnly));
+                assert_eq!(status_of(DiffObjectKind::Policy, "produits.p_old"), Some(DiffStatus::TargetOnly));
+                assert!(report.migration_sql.contains("ADD VALUE IF NOT EXISTS 'ok' AFTER 'triste'"));
 
                 // Exécute le script de migration généré sur la cible puis recompare !
                 db.run(&report.migration_sql)

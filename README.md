@@ -616,10 +616,13 @@ Inspiré de l'outil **Schema Diff** de pgAdmin4, il permet de comparer la struct
   - **Séquences** autonomes (type, début, incrément, min/max, cache, cyclique ; les séquences internes `SERIAL`/`IDENTITY` sont comparées avec leurs colonnes).
   - **Fonctions et procédures** (rapprochées par signature `nom(args)` et comparées sur leur corps complet).
   - **Triggers** (sur tables et vues, y compris leur état d'activation).
+  - **Types** (énumérations, composites, intervalles) et **domaines** : une énumération dont seules des valeurs ont été ajoutées est migrée par `ALTER TYPE … ADD VALUE` ; les autres changements passent par `DROP` + `CREATE`, signalés par un avertissement dans le script.
+  - **Politiques RLS** (rapprochées par `table.politique`) ; la sécurité niveau ligne est activée sur la table cible si besoin.
+  - Les fonctions générées par PostgreSQL (constructeurs multirange) ou par une extension sont ignorées.
   - Les références au nom du schéma sont normalisées afin que deux schémas de noms différents à structure égale apparaissent bien **Identique**.
 - **Grille de résultats** : une ligne par objet avec les colonnes **Type**, **Nom**, **Statut** (`Identique` en gris, `Différent` en jaune, `Seulement source` en vert, `Seulement cible` en rouge) et **Détails** (résumé des écarts) ; tri (`o`) et filtre (`f`) fonctionnent normalement.
 - **Inspection du diff (`Entrée` sur une ligne)** : ouvre dans l'éditeur SQL un diff unifié texte (`--- cible` / `+++ source`, blocs `@@ … @@`) pour les objets différents, ou le DDL complet pour les objets présents d'un seul côté ou identiques.
-- **Script de migration (`s` dans la grille)** : génère le script SQL de migration (`cible → source`) ordonné selon les dépendances PostgreSQL (suppressions de triggers/vues/contraintes/tables, séquences, fonctions, `CREATE TABLE` / `ALTER TABLE`, contraintes FK et index, vues, triggers) dans un **nouvel onglet de requête** ciblant la base cible. Le script n'est **jamais exécuté automatiquement** : relisez-le puis lancez-le manuellement avec `F5` (idéalement avec `Ctrl+K` pour exécuter en transaction).
+- **Script de migration (`s` dans la grille)** : génère le script SQL de migration (`cible → source`) ordonné selon les dépendances PostgreSQL (suppressions de politiques/triggers/vues/contraintes/tables/types, types et domaines, séquences, fonctions, `CREATE TABLE` / `ALTER TABLE`, contraintes FK et index, vues, triggers, politiques). Les vues sont créées après celles dont elles dépendent, et supprimées dans l'ordre inverse dans un **nouvel onglet de requête** ciblant la base cible. Le script n'est **jamais exécuté automatiquement** : relisez-le puis lancez-le manuellement avec `F5` (idéalement avec `Ctrl+K` pour exécuter en transaction).
 
 ## Diagramme ERD
 
@@ -753,6 +756,7 @@ Chaque ligne : **touche tapée** = **touche d'origine** qu'elle imite.
 | `src/objects2.rs` | Objets avancés de l'arbre (collations, configurations/dictionnaires/analyseurs/modèles FTS, publications, abonnements, serveurs étrangers, mappages utilisateurs) : requêtes et génération DDL avec masquage des mots de passe |
 | `src/pager.rs` | Chargement progressif des résultats par curseur serveur (`DECLARE … NO SCROLL CURSOR`, `FETCH 1000`, `Ctrl+End`, limite `max_rows`, détection de requêtes et modale d'avertissement tri/filtre/export) |
 | `src/schema_diff.rs` | Outil Schema Diff (`Ctrl+D`, modale de sélection cible, comparaison multi-catégories, diff unifié et génération du script de migration `s`) |
+| `src/schema_diff_more.rs` | Schema Diff : types, domaines, politiques RLS et ordre des vues par dépendances |
 | `src/script.rs` | Découpage SQL PostgreSQL (`;` hors chaînes/commentaires/dollar-quoting), exécution partielle (`Ctrl+Entrée` / sélection), résultats multiples (`[`/`]`, `Alt+PageUp`/`Alt+PageDown`) et panneau Messages (`m`) |
 | `src/search.rs` | Recherche d'objets dans l'arbre (`/` et `n` / `N`) |
 | `src/tabs.rs` | Onglets de requête (`QueryTab`, `TabManager`, raccourcis, barre d'onglets, routage) |

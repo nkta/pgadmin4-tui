@@ -42,6 +42,7 @@ mod paste;
 mod psql;
 mod roles;
 mod schema_diff;
+mod schema_diff_more;
 mod script;
 mod search;
 mod server_meta;
