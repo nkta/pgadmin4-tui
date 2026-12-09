@@ -6,10 +6,39 @@ Client PostgreSQL en mode terminal (TUI), écrit en Rust, inspiré de pgAdmin4.
 Chaque version est testée (voir « Tests » plus bas).
 Les versions plus anciennes peuvent fonctionner en partie, sans garantie.
 
+## Installation
+
+**Prérequis** : Rust 1.88 ou plus récent (`rustup`), un compilateur C et `cmake`
+(pour la bibliothèque TLS `aws-lc-rs`).
+
+**Option 1 : depuis les sources**
+
+```bash
+cargo install --path .        # installe ~/.cargo/bin/pgadmin4-tui
+pgadmin4-tui --version
+```
+
+**Option 2 : archive précompilée**
+
+1. Construire l'archive : `scripts/release.sh` (ou la prendre dans une release GitHub).
+2. Décompresser `dist/pgadmin4-tui-<version>-<cible>.tar.gz`.
+3. Copier le binaire `pgadmin4-tui` dans un dossier du `PATH` (ex. `~/.local/bin`).
+
+Le binaire est autonome : les templates SQL sont intégrés.
+Pour tester un template modifié sans recompiler : `PGADMIN4_TUI_TEMPLATES=/chemin/templates pgadmin4-tui`.
+
+**Outils externes facultatifs**
+
+| Outil | Utilisé pour |
+|---|---|
+| `pg_dump`, `pg_restore`, `pg_dumpall` | sauvegarde et restauration |
+| `psql` | console `P` |
+| `wl-copy` ou `xclip` | presse-papier (sinon séquence OSC 52 du terminal) |
+
 ## Lancer
 
 ```bash
-cargo run
+pgadmin4-tui          # ou, depuis les sources : cargo run
 ```
 
 Au premier lancement, un fichier de config d'exemple est créé :
@@ -776,6 +805,7 @@ Chaque ligne : **touche tapée** = **touche d'origine** qu'elle imite.
 ## Tests
 
 1. Tests unitaires : `cargo test` (aucun serveur nécessaire).
+   Avant de commiter : `cargo fmt` et `cargo clippy --all-targets -- -D warnings`.
 2. Tests d'intégration sur les 7 versions de PostgreSQL (Docker) :
 
 ```bash
@@ -790,6 +820,9 @@ scripts/pg-matrix.sh down    # supprime les conteneurs
 - Le test `integration_parcours_complet_arbre` déplie tout l'arbre de la base `demo`.
   Il demande les propriétés et la définition de chaque objet, puis ouvre le tableau de bord.
 - Pour un serveur unique : `PGTUI_TEST_PORT=<port> PGTUI_DOCKER_CONTAINER=<conteneur> cargo test -- --ignored --test-threads=1`.
+
+**Intégration continue** : `.github/workflows/ci.yml` lance format, clippy, tests unitaires,
+puis la matrice PG 12 à 18. Un tag `v*` déclenche `release.yml` (binaires Linux x86_64, Linux arm64, macOS arm64).
 
 **Mesures de performance (10 000 tables)**
 

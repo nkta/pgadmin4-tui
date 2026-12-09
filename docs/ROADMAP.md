@@ -59,8 +59,8 @@ Fait : édition de l'ERD (`a` table, `c` colonne, `f` relation, `x` supprimer, `
 | Tâche | Contenu |
 |---|---|
 | A. Compatibilité — fait | Matrice Docker PG 12 à 18 (`scripts/pg-matrix.sh`), parcours complet de l'arbre sur chaque version ; minimum annoncé : PG 12 |
-| B. Qualité | Relecture des gros modules écrits par les agents (alter_*, forms, schema_diff), découpage, tests manquants, performances sur une base à 10 000 tables |
-| C. Livraison | Binaire release, `cargo install`, intégration continue (clippy + tests), documentation utilisateur complète |
+| B. Qualité — fait | Tests ajoutés à alter_table et alter_role ; 8 gros modules découpés en sous-modules ; 10 000 tables mesurées (bug de limite de lignes corrigé) ; `cargo fmt` appliqué |
+| C. Livraison — fait | Templates intégrés au binaire, `--version`/`--help`, `scripts/release.sh`, `cargo install`, CI GitHub Actions (fmt, clippy, tests, PG 12 à 18) et release sur tag, section Installation |
 
 ## Hors périmètre (pas de sens dans un terminal)
 
