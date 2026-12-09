@@ -18,6 +18,10 @@ impl App {
             self.help.on_key(key);
             return;
         }
+        if self.prefs.is_open() {
+            self.on_prefs_key(key);
+            return;
+        }
         if self.paste.is_some() {
             self.on_paste_dialog_key(key);
             return;
@@ -203,6 +207,11 @@ impl App {
                 self.theme.name.label(),
                 crate::theme::default_path().display()
             );
+            return;
+        }
+        if key.code == KeyCode::F(11) {
+            self.complete.close();
+            self.open_prefs();
             return;
         }
         if key.code == KeyCode::F(1) {

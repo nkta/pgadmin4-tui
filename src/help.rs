@@ -108,6 +108,11 @@ pub const SHORTCUTS: &[Shortcut] = &[
     },
     Shortcut {
         group: HelpGroup::Global,
+        keys: "F11",
+        description: "Préférences : thème, lignes max., délais des requêtes et des verrous",
+    },
+    Shortcut {
+        group: HelpGroup::Global,
         keys: "F12",
         description: "Changer de thème de couleurs (sombre → clair → contraste)",
     },

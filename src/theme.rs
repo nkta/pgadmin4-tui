@@ -47,7 +47,7 @@ impl ThemeName {
         }
     }
 
-    fn parse(s: &str) -> Result<Self> {
+    pub fn parse(s: &str) -> Result<Self> {
         let s = s.trim().to_lowercase();
         Self::ALL
             .into_iter()
@@ -165,6 +165,12 @@ impl Theme {
             },
             Err(_) => (Self::default(), None),
         }
+    }
+
+    /// Choisit un thème prédéfini (les remplacements de l'utilisateur sont conservés).
+    pub fn set_name(&mut self, name: ThemeName) {
+        self.name = name;
+        self.rebuild();
     }
 
     /// Passe au thème prédéfini suivant (les remplacements de l'utilisateur sont conservés).

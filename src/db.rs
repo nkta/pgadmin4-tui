@@ -125,8 +125,12 @@ impl Db {
         if let Some(pw) = crate::auth::resolve_password(server, dbname, session_password).password {
             cfg.password(pw);
         }
+        let mut options = crate::prefs::session_timeout_options();
         if server.read_only {
-            cfg.options("-c default_transaction_read_only=on");
+            options.insert(0, "-c default_transaction_read_only=on".to_string());
+        }
+        if !options.is_empty() {
+            cfg.options(options.join(" "));
         }
         cfg.ssl_mode(server.sslmode.postgres());
         let tls = crate::tls::connector(server).context("configuration TLS")?;

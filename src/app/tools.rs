@@ -939,3 +939,38 @@ impl App {
         }
     }
 }
+
+impl App {
+    /// F11 : écran de préférences.
+    pub(super) fn open_prefs(&mut self) {
+        let config = std::fs::read_to_string(crate::config::path()).unwrap_or_default();
+        let (statement_timeout_s, lock_timeout_s) = crate::prefs::parse_timeouts(&config);
+        self.prefs.open(&crate::prefs::Prefs {
+            theme: self.theme.name,
+            max_rows: self.max_rows,
+            statement_timeout_s,
+            lock_timeout_s,
+        });
+    }
+
+    pub(super) fn on_prefs_key(&mut self, key: ratatui::crossterm::event::KeyEvent) {
+        use crate::prefs::PrefsAction;
+        match self.prefs.on_key(key) {
+            PrefsAction::None => {}
+            PrefsAction::PreviewTheme(t) => self.theme.set_name(t),
+            PrefsAction::Cancelled(t) => {
+                self.theme.set_name(t);
+                self.status = "Préférences inchangées.".into();
+            }
+            PrefsAction::Save(p) => {
+                self.theme.set_name(p.theme);
+                self.max_rows = p.max_rows;
+                crate::prefs::set_session_timeouts(p.statement_timeout_s, p.lock_timeout_s);
+                self.status = match crate::prefs::save(&p, &crate::config::path(), &crate::theme::default_path()) {
+                    Ok(()) => "Préférences enregistrées (délais : nouvelles connexions).".into(),
+                    Err(e) => format!("Préférences appliquées, mais non enregistrées : {e:#}"),
+                };
+            }
+        }
+    }
+}

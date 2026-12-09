@@ -262,6 +262,8 @@ pub struct App {
     pub schema_diff: SchemaDiffModal,
     pub complete: CompletionState,
     pub help: HelpPanel,
+    /// Écran de préférences (F11).
+    pub prefs: crate::prefs::PrefsPanel,
     pub viewer: CellViewer,
     pub transactions: TxManager,
     pub pager_prompt: PagerPrompt,
@@ -347,10 +349,14 @@ impl App {
             schema_diff: SchemaDiffModal::default(),
             complete: CompletionState::new(),
             help: HelpPanel::default(),
+            prefs: crate::prefs::PrefsPanel::default(),
             viewer: CellViewer::default(),
             transactions: TxManager::new(),
             pager_prompt: PagerPrompt::default(),
-            max_rows: pager::load_max_rows(),
+            max_rows: {
+                crate::prefs::load_session_timeouts(&crate::config::path());
+                pager::load_max_rows()
+            },
             pager_cancel: None,
             macros: MacroManager::load_or_default(),
             editor_tools: Default::default(),

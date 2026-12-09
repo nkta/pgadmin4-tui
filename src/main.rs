@@ -39,6 +39,7 @@ mod objects2;
 mod pager;
 mod pending;
 mod paste;
+mod prefs;
 mod psql;
 mod roles;
 mod schema_diff;

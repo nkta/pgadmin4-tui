@@ -113,6 +113,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.help.open {
         crate::help::draw(f, &mut app.help, main);
     }
+    if app.prefs.is_open() {
+        app.prefs.draw(f, main);
+    }
 
     let text = match &app.busy {
         Some(b) => {

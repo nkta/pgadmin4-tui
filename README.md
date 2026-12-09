@@ -103,6 +103,7 @@ ssh_key = "~/.ssh/id_ed25519"
 | Touche | Action |
 |---|---|
 | `F1` | Ouvrir / fermer l'aide intégrée plein écran (positionnée sur le contexte courant, `/` pour filtrer) |
+| `F11` | Préférences (thème, lignes max., délais) |
 | `F12` | Changer de thème de couleurs (sombre → clair → contraste) |
 | `Tab` | Changer de zone (arbre → requête → résultats) |
 | `→` / `←` | Déplier / replier un nœud (arbre) · déplacer le curseur de cellule (résultats) |
@@ -485,7 +486,9 @@ Comme les outils « Backup » et « Restore » de pgAdmin4, `pgadmin4-tui` pilot
   - le **chemin cible** (défaut `~/<base>-AAAAMMJJ-HHMMSS.dump`, expansion de `~`, confirmation `o`/`n` avant écrasement d'un fichier existant),
   - le **format** : `Custom (.dump)`, `Plain (.sql)`, `Directory` (dossier) ou `Tar (.tar)` — choisi à la touche (`←`/`→`, `Espace` ou `c`/`p`/`d`/`t`) ou déduit automatiquement de l'extension,
   - les **options cochables** : schéma seul (`--schema-only`), données seules (`--data-only`), sans propriétaire (`--no-owner`), sans privilèges (`--no-privileges`), et nettoyage avant création (`--clean --if-exists`, format `plain` uniquement).
+- **Sauvegarde du serveur (`b` sur un serveur)** : lance `pg_dumpall` (format SQL, fichier `.sql`). Le champ **Contenu** (`←`/`→`) choisit : serveur entier, globals seuls (`--globals-only`), rôles seuls ou tablespaces seuls.
 - **Restauration (`R` dans l'arbre)** : disponible sur une **base**. Choisit automatiquement `pg_restore` (archives `custom`, `tar`, `directory` — y compris détection par en-tête `PGDMP`) ou `psql -f` (scripts `.sql`), avec sélection manuelle possible, options (`--clean --if-exists` et `--no-owner` pour `pg_restore`, `--single-transaction` pour `pg_restore` et `psql`), et **confirmation explicite (`o` / `n`)** avant toute exécution.
+  - **Options avancées** : sans privilèges (`--no-privileges`), schéma seul, données seules, arrêt à la première erreur (`--exit-on-error`, ou `ON_ERROR_STOP=1` avec `psql`), processus parallèles `--jobs` 1/2/4/8 (archives custom ou directory, sans transaction unique).
 - **Sécurité et suivi en direct** :
   - tous les paramètres de connexion sont transmis exclusivement par variables d'environnement libpq (`PGHOST`, `PGPORT`, `PGUSER`, `PGPASSWORD`, `PGSSLMODE`, `PGSSLROOTCERT`, `PGSSLCERT`, `PGSSLKEY` — jamais le mot de passe en argument),
   - la sortie `--verbose` défile en temps réel dans un panneau défilable (`↑`/`↓`, `PageUp`/`PageDown`, `Home`/`End`),
@@ -580,6 +583,7 @@ Comme les actions « Register > Server », « Properties » et « Delete/Drop se
 
 - **Ajouter un serveur (`A`)** : disponible depuis un nœud serveur ou la racine (y compris lorsque aucun serveur n'est encore configuré). Ouvre un formulaire comprenant : **nom**, **hôte**, **port**, **utilisateur**, **base par défaut**, **mode TLS** (`disable`, `prefer`, `require`, `verify-ca`, `verify-full`, sélectionnable par `←` / `→` / `Espace`), **certificat CA** (`sslrootcert`), **certificat client** (`sslcert`), **clé client** (`sslkey`), **dossier des binaires PG** (`pg_bin_dir`), **couleur** (`color`, nom ou `#RRGGBB`) et **lecture seule** (`read_only`).
 - **Saisie fluide des valeurs par défaut** : dans la modale d'ajout, les champs pré-remplis par défaut (`localhost`, `5432`, `postgres`) sont signalés par `(défaut)` et automatiquement **sélectionnés en entier** lorsqu'ils reçoivent le focus : la première frappe remplace directement la valeur par défaut au lieu de la rallonger (`←`/`→` désélectionne pour l'ajuster). Dans tous les champs texte (ajout comme modification), `Ctrl+U` vide le champ et `Ctrl+A` sélectionne tout son contenu.
+- **Groupes de serveurs** : le champ **Groupe** (clé `group` dans `config.toml`) range le serveur sous un nœud `▣ <groupe>` dans l'arbre. `→`/`←` déplie ou replie le groupe.
 - **Modifier un serveur (`E`)** : disponible sur un nœud **Serveur** ; pré-remplit le formulaire avec les valeurs actuelles et invalide automatiquement les connexions en cache si les paramètres réseau, TLS ou `read_only` changent.
 - **Couleur visuelle par serveur (`color`)** : comme les couleurs de propriété serveur de pgAdmin4, chaque serveur peut recevoir un nom de couleur (`red`/`rouge`, `orange`/`amber`, `yellow`/`jaune`, `green`/`vert`, `cyan`, `blue`/`bleu`, `magenta`/`violet`, `pink`/`rose`, `teal`…) ou un code hexadécimal (`#RGB` ou `#RRGGBB`), avec préréglages cyclables via `Alt+←` / `Alt+→` et aperçu en direct dans la modale. La couleur s'affiche sur le nœud serveur dans l'arbre, sur la pastille d'onglet dans la barre d'onglets et sur la bordure/le titre de l'éditeur SQL (repère visuel immédiat « prod en rouge »).
 - **Mode lecture seule (`read_only = true`)** :
@@ -665,6 +669,18 @@ Le SQL s'ouvre dans un onglet ; on le relit puis on l'exécute (`F5`).
 - `f` sans colonne locale : crée `<cible>_id` du type de la clé primaire cible.
 - Ordre du script : relations supprimées, colonnes supprimées, tables supprimées, nouvelles tables, colonnes, relations.
 
+## Préférences (`F11`)
+
+| Réglage | Fichier et clé |
+|---|---|
+| Thème (aperçu immédiat) | `theme.toml` : `theme` |
+| Lignes max. par résultat | `config.toml` : `max_rows` |
+| Délai des requêtes, en secondes | `config.toml` : `statement_timeout` |
+| Délai des verrous, en secondes | `config.toml` : `lock_timeout` |
+
+- Les délais s'appliquent aux **nouvelles connexions** (`0` = aucun).
+- `Entrée` enregistre, `Échap` annule (le thème d'origine revient).
+
 ## Thèmes de couleurs
 
 **Changer de thème :** `F12` passe de « sombre » à « clair » puis « contraste ».
@@ -748,6 +764,7 @@ Chaque ligne : **touche tapée** = **touche d'origine** qu'elle imite.
 | `src/explain.rs` | Plan d'exécution PostgreSQL (`F7` / `F8`, parsing JSON, temps exclusifs, panneau arborescent) |
 | `src/history.rs` | Historique des requêtes (persistance JSONL et panneau `F3`) |
 | `src/theme.rs` | Thèmes de couleurs (`theme.toml`, `F12`, table de correspondance appliquée au tampon avant affichage) |
+| `src/prefs.rs` | Écran de préférences `F11` (thème, `max_rows`, `statement_timeout`, `lock_timeout`, écriture `toml_edit`) |
 | `src/keymap.rs` | Raccourcis personnalisés (`keys.toml`, traduction touche tapée → touche d'origine) |
 | `src/psql.rs` | Console `psql` (`P`, interface suspendue, connexion par variables `PG*`) |
 | `src/macros.rs` | Macros SQL (`macros.toml`, substitution `$SELECTION$`, `Alt+M`+`1..9` / `Ctrl+Alt+1..9`, modale `Alt+0`) |
