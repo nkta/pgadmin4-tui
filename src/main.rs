@@ -1,5 +1,6 @@
 mod app;
 mod alter_table;
+mod alter_objects;
 mod auth;
 mod backup;
 mod charts;
