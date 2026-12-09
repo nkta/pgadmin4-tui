@@ -75,6 +75,8 @@ mod query;
 mod session;
 mod tools;
 mod tree;
+#[cfg(test)]
+mod walk_tests;
 
 pub use node::*;
 

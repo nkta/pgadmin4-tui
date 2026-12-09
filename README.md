@@ -2,6 +2,10 @@
 
 Client PostgreSQL en mode terminal (TUI), écrit en Rust, inspiré de pgAdmin4.
 
+**Versions prises en charge : PostgreSQL 12 à 18.**
+Chaque version est testée (voir « Tests » plus bas).
+Les versions plus anciennes peuvent fonctionner en partie, sans garantie.
+
 ## Lancer
 
 ```bash
@@ -768,6 +772,24 @@ Chaque ligne : **touche tapée** = **touche d'origine** qu'elle imite.
 - Tunnel SSH : passe par le tunnel ouvert (se connecter au serveur d'abord).
 - Serveur en lecture seule : `default_transaction_read_only=on`.
 - `psql` est cherché dans `pg_bin_dir`, puis dans le `PATH`.
+
+## Tests
+
+1. Tests unitaires : `cargo test` (aucun serveur nécessaire).
+2. Tests d'intégration sur les 7 versions de PostgreSQL (Docker) :
+
+```bash
+scripts/pg-matrix.sh up      # démarre pgtui-pg12 … pgtui-pg18 (ports 15412 … 15418)
+scripts/pg-matrix.sh test    # lance les tests d'intégration sur chaque version
+scripts/pg-matrix.sh down    # supprime les conteneurs
+```
+
+- On peut viser des versions : `scripts/pg-matrix.sh test 12 18`.
+- Les journaux sont écrits dans `target/pgNN.log`.
+- Données de test : `tests/fixtures/demo.sql`.
+- Le test `integration_parcours_complet_arbre` déplie tout l'arbre de la base `demo`.
+  Il demande les propriétés et la définition de chaque objet, puis ouvre le tableau de bord.
+- Pour un serveur unique : `PGTUI_TEST_PORT=<port> PGTUI_DOCKER_CONTAINER=<conteneur> cargo test -- --ignored --test-threads=1`.
 
 ## Structure
 

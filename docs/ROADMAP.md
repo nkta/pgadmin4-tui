@@ -58,7 +58,7 @@ Fait : édition de l'ERD (`a` table, `c` colonne, `f` relation, `x` supprimer, `
 
 | Tâche | Contenu |
 |---|---|
-| A. Compatibilité | Matrice Docker PG 12 à 18 : tests d'intégration sur chaque version, correction des templates ; version minimale annoncée |
+| A. Compatibilité — fait | Matrice Docker PG 12 à 18 (`scripts/pg-matrix.sh`), parcours complet de l'arbre sur chaque version ; minimum annoncé : PG 12 |
 | B. Qualité | Relecture des gros modules écrits par les agents (alter_*, forms, schema_diff), découpage, tests manquants, performances sur une base à 10 000 tables |
 | C. Livraison | Binaire release, `cargo install`, intégration continue (clippy + tests), documentation utilisateur complète |
 
