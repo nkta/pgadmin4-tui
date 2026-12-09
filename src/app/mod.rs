@@ -227,6 +227,7 @@ pub struct App {
     /// Débogueur ouvert ; déclaré avant `rt` pour être libéré avant le runtime
     /// (sa fermeture annule une attente côté serveur).
     pub debugger: Option<crate::debug_panel::DebugPanel>,
+    pub pgagent: Option<crate::pgagent_panel::PgAgentPanel>,
     rt: Runtime,
     tx: Sender<Done>,
     rx: Receiver<Done>,
@@ -355,6 +356,7 @@ impl App {
             help: HelpPanel::default(),
             prefs: crate::prefs::PrefsPanel::default(),
             debugger: None,
+            pgagent: None,
             viewer: CellViewer::default(),
             transactions: TxManager::new(),
             pager_prompt: PagerPrompt::default(),

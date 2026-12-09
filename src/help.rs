@@ -214,6 +214,16 @@ pub const SHORTCUTS: &[Shortcut] = &[
     },
     Shortcut {
         group: HelpGroup::Tree,
+        keys: "J",
+        description: "pgAgent : tâches planifiées du serveur (créer, modifier, activer, lancer, historique)",
+    },
+    Shortcut {
+        group: HelpGroup::Tree,
+        keys: "pgAgent",
+        description: "n nouveau · F4/Entrée modifier · Espace activer · r lancer maintenant · Suppr supprimer · →/← liste/détail · 1-4 onglet · i installer l'extension",
+    },
+    Shortcut {
+        group: HelpGroup::Tree,
         keys: "Suppr",
         description: "Retirer le serveur de config.toml ou supprimer l'objet (DROP … [CASCADE])",
     },

@@ -22,6 +22,12 @@ impl App {
             self.on_prefs_key(key);
             return;
         }
+        if let Some(p) = &mut self.pgagent {
+            if p.on_key(key) {
+                self.pgagent = None;
+            }
+            return;
+        }
         if let Some(d) = &mut self.debugger {
             if d.on_key(key) {
                 self.debugger = None;
@@ -387,6 +393,7 @@ impl App {
             KeyCode::Char('E') => self.open_edit_server(),
             KeyCode::Char('X') => self.disconnect_selected_server(),
             KeyCode::Char('B') => self.open_debugger(),
+            KeyCode::Char('J') => self.open_pgagent(),
             KeyCode::F(2) => self.open_rename_form(),
             KeyCode::F(4) => self.open_alter_form(),
             KeyCode::Delete => self.on_tree_delete(),

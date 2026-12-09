@@ -38,6 +38,8 @@ mod objects;
 mod objects2;
 mod pager;
 mod pending;
+mod pgagent;
+mod pgagent_panel;
 mod paste;
 mod prefs;
 mod debugger;

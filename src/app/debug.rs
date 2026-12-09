@@ -20,4 +20,22 @@ impl App {
         let title = format!("{}.{}", node.schema.clone().unwrap_or_default(), node.label);
         self.debugger = Some(crate::debug_panel::DebugPanel::open(self.rt.handle(), server, db, oid, title));
     }
+
+    /// `J` : écran pgAgent du serveur sélectionné (base de maintenance).
+    pub(super) fn open_pgagent(&mut self) {
+        let Some(node) = self.nodes.get(self.selected).cloned() else { return };
+        if node.kind == NodeKind::ServerGroup {
+            self.status = "pgAgent : sélectionner un serveur.".into();
+            return;
+        }
+        let server = match self.server_with_session_password(node.server) {
+            Ok(s) => s,
+            Err(e) => {
+                self.status = e;
+                return;
+            }
+        };
+        let default_db = node.db.clone().unwrap_or_else(|| server.dbname.clone());
+        self.pgagent = Some(crate::pgagent_panel::PgAgentPanel::open(self.rt.handle(), server, default_db));
+    }
 }

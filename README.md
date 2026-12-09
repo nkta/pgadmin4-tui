@@ -669,6 +669,45 @@ Le SQL s'ouvre dans un onglet ; on le relit puis on l'exécute (`F5`).
 - `f` sans colonne locale : crée `<cible>_id` du type de la clé primaire cible.
 - Ordre du script : relations supprimées, colonnes supprimées, tables supprimées, nouvelles tables, colonnes, relations.
 
+## Débogueur PL/pgSQL (`B`)
+
+Sur une fonction ou procédure PL/pgSQL de l'arbre, `B` ouvre le débogueur.
+Il faut l'extension `pldbgapi` (paquet `postgresql-NN-pldebugger`, `shared_preload_libraries = 'plugin_debugger'`).
+
+1. **Direct** : saisir les arguments (vide = NULL, `=expr` = expression SQL), puis Entrée.
+2. **Indirect** : attendre qu'une autre session appelle la fonction (obligatoire pour un trigger).
+
+| Touche | Action |
+|---|---|
+| `F7` / `i` | Entrer dans l'appel |
+| `F8` / `o` | Passer à la ligne suivante |
+| `F5` / `c` | Continuer jusqu'au point d'arrêt |
+| `F9` / `b` | Point d'arrêt sur la ligne |
+| `Entrée` | Modifier une variable ou choisir un cadre |
+| `r` | Relancer (points d'arrêt conservés) |
+| `Échap` | Arrêter |
+
+## pgAgent (`J`)
+
+`J` ouvre l'écran des tâches planifiées du serveur sélectionné.
+Il se connecte à la base de maintenance (`dbname` du serveur).
+
+- Extension absente : `i` la crée (`CREATE EXTENSION pgagent`).
+- Le démon `pgagent` doit tourner pour que les tâches s'exécutent ; les agents connectés sont affichés en haut.
+- Liste des tâches à gauche ; à droite 4 onglets : Étapes, Planifications, Historique, Propriétés.
+
+| Touche | Action |
+|---|---|
+| `n` | Nouvelle tâche (avec 1re étape et planification facultatives) ; à droite : nouvelle étape / planification |
+| `F4` / `Entrée` | Modifier (seules les différences sont envoyées) |
+| `Espace` | Activer / désactiver |
+| `r` | Lancer maintenant |
+| `Suppr` | Supprimer (confirmation `o`) |
+| `Entrée` sur l'historique | Détail des étapes avec leur sortie |
+
+Les planifications s'écrivent en cron : `minutes heures jours mois jours-semaine`.
+Exemples : `0 3 * * *`, `*/15 8-18 * * 1-5`, `0 0 L * *` (dernier jour du mois).
+
 ## Préférences (`F11`)
 
 | Réglage | Fichier et clé |

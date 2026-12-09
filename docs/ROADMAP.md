@@ -46,7 +46,7 @@ Fait : EXPLAIN (colonne « Part », onglet statistiques par nœud/table), cherch
 
 Fait : édition de l'ERD (`a` table, `c` colonne, `f` relation, `x` supprimer, `u` annuler, `g`/`s` SQL, `Espace`/`v`/`V` sélection) ; Schema Diff étendu aux types, domaines et politiques RLS, vues ordonnées par dépendances.
 
-## Lot 17 : débogueur, pgAgent, outils serveur
+## Lot 17 — fait : débogueur, pgAgent, outils serveur
 
 | Tâche | Contenu |
 |---|---|

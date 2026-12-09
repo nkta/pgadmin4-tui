@@ -22,6 +22,9 @@ impl App {
         if let Some(d) = &mut self.debugger {
             d.tick();
         }
+        if let Some(p) = &mut self.pgagent {
+            p.tick();
+        }
         self.complete.tick();
         if !self.auth.is_open() {
             self.tick_search();

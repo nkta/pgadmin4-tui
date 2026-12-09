@@ -110,6 +110,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if let Some(d) = &mut app.debugger {
         d.draw(f, main);
     }
+    if let Some(p) = &mut app.pgagent {
+        p.draw(f, main);
+    }
     if app.macros.is_open() {
         crate::macros::draw(f, &mut app.macros, main);
     }
