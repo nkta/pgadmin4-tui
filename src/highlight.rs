@@ -943,7 +943,6 @@ pub fn tokenize_line(line: &str, state: &mut LexerState) -> Vec<Token> {
 }
 
 /// Analyse un texte SQL complet (multi-ligne) et renvoie les jetons de chaque ligne.
-#[cfg(test)]
 pub fn tokenize_sql(sql: &str) -> Vec<Vec<Token>> {
     let mut state = LexerState::Normal;
     sql.split('\n').map(|line| tokenize_line(line, &mut state)).collect()
