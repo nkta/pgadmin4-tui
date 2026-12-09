@@ -204,6 +204,16 @@ pub const SHORTCUTS: &[Shortcut] = &[
     },
     Shortcut {
         group: HelpGroup::Tree,
+        keys: "B",
+        description: "Déboguer la fonction PL/pgSQL sélectionnée (pldbgapi) : direct ou indirect",
+    },
+    Shortcut {
+        group: HelpGroup::Tree,
+        keys: "Débogueur",
+        description: "F7/i entrer · F8/o passer · F5/c continuer · F9/b point d'arrêt · Tab panneau · Entrée modifier une variable / choisir un cadre · Échap arrêter · r relancer",
+    },
+    Shortcut {
+        group: HelpGroup::Tree,
         keys: "Suppr",
         description: "Retirer le serveur de config.toml ou supprimer l'objet (DROP … [CASCADE])",
     },

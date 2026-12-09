@@ -19,6 +19,9 @@ impl App {
             b.label = label;
         }
         self.servers_panel.tick();
+        if let Some(d) = &mut self.debugger {
+            d.tick();
+        }
         self.complete.tick();
         if !self.auth.is_open() {
             self.tick_search();

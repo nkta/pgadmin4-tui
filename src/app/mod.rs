@@ -66,6 +66,7 @@ use crate::transaction::{
 };
 
 mod alter;
+mod debug;
 mod create_objects;
 mod jobs;
 mod keys;
@@ -223,6 +224,9 @@ pub struct Busy {
 }
 
 pub struct App {
+    /// Débogueur ouvert ; déclaré avant `rt` pour être libéré avant le runtime
+    /// (sa fermeture annule une attente côté serveur).
+    pub debugger: Option<crate::debug_panel::DebugPanel>,
     rt: Runtime,
     tx: Sender<Done>,
     rx: Receiver<Done>,
@@ -350,6 +354,7 @@ impl App {
             complete: CompletionState::new(),
             help: HelpPanel::default(),
             prefs: crate::prefs::PrefsPanel::default(),
+            debugger: None,
             viewer: CellViewer::default(),
             transactions: TxManager::new(),
             pager_prompt: PagerPrompt::default(),

@@ -184,6 +184,20 @@ impl Db {
         Canceller { token: self.client.cancel_token(), tls: self.tls.clone() }
     }
 
+    /// Active (ou coupe) la collecte des `NOTICE` en continu, hors `run_with_notices`
+    /// (débogueur : attente du message `PLDBGBREAK` pendant l'appel de la fonction).
+    pub(crate) fn set_notice_capture(&self, on: bool) {
+        if on && let Ok(mut buf) = self.notices.lock() {
+            buf.clear();
+        }
+        self.capturing_notices.store(on, Ordering::Release);
+    }
+
+    /// Retire et renvoie les `NOTICE` collectées depuis le dernier appel.
+    pub(crate) fn take_notices(&self) -> Vec<PgNotice> {
+        self.notices.lock().map(|mut b| std::mem::take(&mut *b)).unwrap_or_default()
+    }
+
     /// Accès interne au client `tokio-postgres` (utilisé notamment pour `COPY ... FROM STDIN`).
     pub(crate) fn client(&self) -> &Client {
         &self.client

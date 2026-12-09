@@ -40,6 +40,8 @@ mod pager;
 mod pending;
 mod paste;
 mod prefs;
+mod debugger;
+mod debug_panel;
 mod psql;
 mod roles;
 mod schema_diff;

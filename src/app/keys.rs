@@ -22,6 +22,12 @@ impl App {
             self.on_prefs_key(key);
             return;
         }
+        if let Some(d) = &mut self.debugger {
+            if d.on_key(key) {
+                self.debugger = None;
+            }
+            return;
+        }
         if self.paste.is_some() {
             self.on_paste_dialog_key(key);
             return;
@@ -380,6 +386,7 @@ impl App {
             KeyCode::Char('A') => self.open_add_server(),
             KeyCode::Char('E') => self.open_edit_server(),
             KeyCode::Char('X') => self.disconnect_selected_server(),
+            KeyCode::Char('B') => self.open_debugger(),
             KeyCode::F(2) => self.open_rename_form(),
             KeyCode::F(4) => self.open_alter_form(),
             KeyCode::Delete => self.on_tree_delete(),
