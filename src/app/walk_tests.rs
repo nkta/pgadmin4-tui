@@ -203,6 +203,17 @@ fn perf_dix_mille_tables_catalogue() {
         let t = Instant::now();
         let cat = crate::complete::fetch_catalog(&db, &tpl).await.unwrap();
         eprintln!("catalogue           {:>6} ms ({} relations, {} colonnes)", t.elapsed().as_millis(), cat.relations.len(), cat.columns.len());
+        let t = Instant::now();
+        let snap = crate::schema_diff::fetch_schema_snapshot(&db, &tpl, "perf").await.unwrap();
+        eprintln!("instantané diff     {:>6} ms ({} tables)", t.elapsed().as_millis(), snap.tables.len());
+        let t = Instant::now();
+        let erd = crate::erd::fetch_erd(&db, &tpl, "t".into(), "demo".into(), crate::erd::ErdScope::Schema { schema: "perf".into() })
+            .await
+            .unwrap();
+        eprintln!("ERD chargement      {:>6} ms ({} tables)", t.elapsed().as_millis(), erd.tables.len());
+        let t = Instant::now();
+        let _ = crate::erd::compute_layout(&erd, false);
+        eprintln!("ERD mise en page    {:>6} ms", t.elapsed().as_millis());
         for line in ["SELECT * FROM perf.", "SELECT * FROM t99", "SELECT  FROM perf.t5000", "SELECT * FROM perf.t1 WHERE "] {
             let lines = vec![line.to_string()];
             let cur = if line.contains("SELECT  ") { (0, 7) } else { (0, line.len()) };
