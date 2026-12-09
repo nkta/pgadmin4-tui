@@ -18,12 +18,15 @@ use crate::app::{App, Focus, NodeKind, View};
 use crate::dashboard::Tab;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
-    let [main, status] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(f.area());
-    let [left, right] = Layout::horizontal([Constraint::Percentage(25), Constraint::Min(1)]).areas(main);
+    let [main, status] =
+        Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(f.area());
+    let [left, right] =
+        Layout::horizontal([Constraint::Percentage(25), Constraint::Min(1)]).areas(main);
     // En mode tableau de bord, l'éditeur rétrécit pour laisser la place aux statistiques.
     let editor_size = if app.view == View::Dashboard { 20 } else { 35 };
     let [tabbar, rest] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(right);
-    let [top, bottom] = Layout::vertical([Constraint::Percentage(editor_size), Constraint::Min(1)]).areas(rest);
+    let [top, bottom] =
+        Layout::vertical([Constraint::Percentage(editor_size), Constraint::Min(1)]).areas(rest);
 
     draw_tree(f, app, left);
     crate::tabs::draw_tab_bar_with_servers(f, &app.tabs, app.servers(), tabbar);
@@ -127,7 +130,12 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Some(b) => {
             const SPIN: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
             let ms = b.started.elapsed().as_millis();
-            format!("{} {} · {:.1} s · Échap pour annuler", SPIN[(ms / 100) as usize % 10], b.label, ms as f64 / 1000.0)
+            format!(
+                "{} {} · {:.1} s · Échap pour annuler",
+                SPIN[(ms / 100) as usize % 10],
+                b.label,
+                ms as f64 / 1000.0
+            )
         }
         None => app.status.clone(),
     };
@@ -212,7 +220,10 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
             ];
             if let Some((primary, secondary)) = crate::objects::split_secondary_label(n) {
                 spans.push(Span::raw(primary.to_string()));
-                spans.push(Span::styled(secondary.to_string(), Style::default().fg(Color::DarkGray)));
+                spans.push(Span::styled(
+                    secondary.to_string(),
+                    Style::default().fg(Color::DarkGray),
+                ));
             } else {
                 spans.push(Span::raw(n.label.clone()));
             }
@@ -274,10 +285,8 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
     let dashboard_scope = (view == View::Dashboard)
         .then(|| app.dashboard.charts.scope.as_ref().map(|s| s.badge()))
         .flatten();
-    let active_read_only = app
-        .current()
-        .and_then(|(srv, _)| app.servers().get(*srv))
-        .is_some_and(|s| s.read_only);
+    let active_read_only =
+        app.current().and_then(|(srv, _)| app.servers().get(*srv)).is_some_and(|s| s.read_only);
     let tab = app.tabs.active_mut();
     let mut vis = crate::edit::compute_visible_columns(
         &tab.result,
@@ -299,7 +308,9 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
         if n == 0 {
             format!("{counts} · ✎ MODE LOT (L quitter)")
         } else {
-            format!("{counts} · ✎ MODE LOT : {n} en attente · Ctrl+S enregistrer · u annuler · U abandonner")
+            format!(
+                "{counts} · ✎ MODE LOT : {n} en attente · Ctrl+S enregistrer · u annuler · U abandonner"
+            )
         }
     } else {
         counts
@@ -326,7 +337,12 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
     let mut area_table = outer.inner(area);
     f.render_widget(outer, area);
     if view == View::Dashboard {
-        area_table = crate::charts::draw_dashboard_header(f, &app.dashboard.charts, dashboard_tab, area_table);
+        area_table = crate::charts::draw_dashboard_header(
+            f,
+            &app.dashboard.charts,
+            dashboard_tab,
+            area_table,
+        );
     } else {
         area_table = crate::script::draw_result_bar(f, &tab.script_results, area_table);
     }

@@ -12,8 +12,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result};
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -112,7 +112,8 @@ pub fn save(prefs: &Prefs, config_path: &Path, theme_path: &Path) -> Result<()> 
     let cfg = std::fs::read_to_string(config_path).unwrap_or_default();
     let new_cfg = update_config_text(&cfg, prefs)?;
     if new_cfg != cfg {
-        std::fs::write(config_path, new_cfg).with_context(|| format!("écriture de {}", config_path.display()))?;
+        std::fs::write(config_path, new_cfg)
+            .with_context(|| format!("écriture de {}", config_path.display()))?;
     }
     let thm = std::fs::read_to_string(theme_path).unwrap_or_default();
     let new_thm = update_theme_text(&thm, prefs.theme)?;
@@ -120,7 +121,8 @@ pub fn save(prefs: &Prefs, config_path: &Path, theme_path: &Path) -> Result<()> 
         if let Some(dir) = theme_path.parent() {
             std::fs::create_dir_all(dir).ok();
         }
-        std::fs::write(theme_path, new_thm).with_context(|| format!("écriture de {}", theme_path.display()))?;
+        std::fs::write(theme_path, new_thm)
+            .with_context(|| format!("écriture de {}", theme_path.display()))?;
     }
     Ok(())
 }
@@ -138,7 +140,8 @@ enum Field {
 }
 
 impl Field {
-    const ALL: [Field; 4] = [Field::Theme, Field::MaxRows, Field::StatementTimeout, Field::LockTimeout];
+    const ALL: [Field; 4] =
+        [Field::Theme, Field::MaxRows, Field::StatementTimeout, Field::LockTimeout];
 
     fn label(self) -> &'static str {
         match self {
@@ -213,15 +216,20 @@ impl PrefsPanel {
                 self.state = None;
                 return PrefsAction::Cancelled(t);
             }
-            KeyCode::Up | KeyCode::BackTab => st.focus = (st.focus + Field::ALL.len() - 1) % Field::ALL.len(),
+            KeyCode::Up | KeyCode::BackTab => {
+                st.focus = (st.focus + Field::ALL.len() - 1) % Field::ALL.len()
+            }
             KeyCode::Down | KeyCode::Tab => st.focus = (st.focus + 1) % Field::ALL.len(),
             KeyCode::Enter => return self.submit(),
-            KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => return self.submit(),
+            KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                return self.submit();
+            }
             KeyCode::Left | KeyCode::Right if field == Field::Theme => {
                 let all = ThemeName::ALL;
                 let i = all.iter().position(|t| *t == st.theme).unwrap_or(0);
                 let n = all.len();
-                st.theme = all[if key.code == KeyCode::Right { (i + 1) % n } else { (i + n - 1) % n }];
+                st.theme =
+                    all[if key.code == KeyCode::Right { (i + 1) % n } else { (i + n - 1) % n }];
                 return PrefsAction::PreviewTheme(st.theme);
             }
             KeyCode::Char(c) if c.is_ascii_digit() && field != Field::Theme => {
@@ -238,7 +246,9 @@ impl PrefsPanel {
                 st.numbers[st.focus - 1].pop();
                 st.error = None;
             }
-            KeyCode::Char('u') if key.modifiers.contains(KeyModifiers::CONTROL) && field != Field::Theme => {
+            KeyCode::Char('u')
+                if key.modifiers.contains(KeyModifiers::CONTROL) && field != Field::Theme =>
+            {
                 st.numbers[st.focus - 1].clear();
             }
             _ => {}
@@ -257,9 +267,10 @@ impl PrefsPanel {
                 return PrefsAction::None;
             }
         };
-        let (Some(statement_timeout_s), Some(lock_timeout_s)) =
-            (num(&st.numbers[1]).or(st.numbers[1].is_empty().then_some(0)), num(&st.numbers[2]).or(st.numbers[2].is_empty().then_some(0)))
-        else {
+        let (Some(statement_timeout_s), Some(lock_timeout_s)) = (
+            num(&st.numbers[1]).or(st.numbers[1].is_empty().then_some(0)),
+            num(&st.numbers[2]).or(st.numbers[2].is_empty().then_some(0)),
+        ) else {
             st.error = Some("Les délais doivent être des entiers (secondes).".into());
             return PrefsAction::None;
         };
@@ -272,7 +283,12 @@ impl PrefsPanel {
         let Some(st) = &self.state else { return };
         let w = 76.min(area.width);
         let h = 14.min(area.height);
-        let popup = Rect { x: area.x + (area.width - w) / 2, y: area.y + (area.height - h) / 2, width: w, height: h };
+        let popup = Rect {
+            x: area.x + (area.width - w) / 2,
+            y: area.y + (area.height - h) / 2,
+            width: w,
+            height: h,
+        };
         f.render_widget(Clear, popup);
         let block = Block::default()
             .borders(Borders::ALL)
@@ -297,7 +313,10 @@ impl PrefsPanel {
                     .flat_map(|t| {
                         let sel = *t == st.theme;
                         let style = match (sel, focused) {
-                            (true, true) => Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD),
+                            (true, true) => Style::default()
+                                .fg(Color::Black)
+                                .bg(Color::Cyan)
+                                .add_modifier(Modifier::BOLD),
                             (true, false) => Style::default().fg(Color::Black).bg(Color::Green),
                             _ => Style::default().fg(Color::DarkGray),
                         };
@@ -320,7 +339,10 @@ impl PrefsPanel {
             ];
             spans.extend(value);
             lines.push(Line::from(spans));
-            lines.push(Line::styled(format!("    {}", field.hint()), Style::default().fg(Color::DarkGray)));
+            lines.push(Line::styled(
+                format!("    {}", field.hint()),
+                Style::default().fg(Color::DarkGray),
+            ));
         }
         lines.push(Line::raw(""));
         if let Some(err) = &st.error {
@@ -328,7 +350,8 @@ impl PrefsPanel {
         } else {
             lines.push(Line::raw(""));
         }
-        let [body, help] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
+        let [body, help] =
+            Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
         f.render_widget(Paragraph::new(lines), body);
         f.render_widget(
             Paragraph::new("↑/↓ champ · ←/→ thème · Entrée enregistrer · Échap annuler")
@@ -349,17 +372,37 @@ mod tests {
     #[test]
     fn ecriture_config_et_theme() {
         let cfg = "# mes serveurs\nmax_rows = 500\n\n[[servers]]\nname = \"local\"\n";
-        let prefs = Prefs { theme: ThemeName::Clair, max_rows: 1234, statement_timeout_s: 30, lock_timeout_s: 0 };
+        let prefs = Prefs {
+            theme: ThemeName::Clair,
+            max_rows: 1234,
+            statement_timeout_s: 30,
+            lock_timeout_s: 0,
+        };
         let out = update_config_text(cfg, &prefs).unwrap();
-        assert!(out.starts_with("# mes serveurs\nmax_rows = 1234\nstatement_timeout = 30\n"), "{out}");
+        assert!(
+            out.starts_with("# mes serveurs\nmax_rows = 1234\nstatement_timeout = 30\n"),
+            "{out}"
+        );
         assert!(out.contains("[[servers]]\nname = \"local\""));
         assert!(!out.contains("lock_timeout"));
         assert_eq!(parse_timeouts(&out), (30, 0));
         // Valeur par défaut : la clé disparaît.
-        let back = update_config_text(&out, &Prefs { max_rows: crate::pager::DEFAULT_MAX_ROWS, statement_timeout_s: 0, ..prefs.clone() }).unwrap();
+        let back = update_config_text(
+            &out,
+            &Prefs {
+                max_rows: crate::pager::DEFAULT_MAX_ROWS,
+                statement_timeout_s: 0,
+                ..prefs.clone()
+            },
+        )
+        .unwrap();
         assert!(!back.contains("max_rows") && !back.contains("statement_timeout"), "{back}");
 
-        let thm = update_theme_text("theme = \"sombre\"\n[couleurs]\ncyan = \"#00ffff\"\n", ThemeName::Contraste).unwrap();
+        let thm = update_theme_text(
+            "theme = \"sombre\"\n[couleurs]\ncyan = \"#00ffff\"\n",
+            ThemeName::Contraste,
+        )
+        .unwrap();
         assert!(thm.contains("theme = \"contraste\""), "{thm}");
         assert!(thm.contains("cyan = \"#00ffff\""));
         assert!(ThemeName::parse("contraste").is_ok());
@@ -368,7 +411,10 @@ mod tests {
     #[test]
     fn options_de_session() {
         set_session_timeouts(30, 5);
-        assert_eq!(session_timeout_options(), ["-c statement_timeout=30000", "-c lock_timeout=5000"]);
+        assert_eq!(
+            session_timeout_options(),
+            ["-c statement_timeout=30000", "-c lock_timeout=5000"]
+        );
         set_session_timeouts(0, 0);
         assert!(session_timeout_options().is_empty());
     }
@@ -376,7 +422,12 @@ mod tests {
     #[test]
     fn saisie_dans_l_ecran() {
         let mut p = PrefsPanel::default();
-        p.open(&Prefs { theme: ThemeName::Sombre, max_rows: 200_000, statement_timeout_s: 0, lock_timeout_s: 0 });
+        p.open(&Prefs {
+            theme: ThemeName::Sombre,
+            max_rows: 200_000,
+            statement_timeout_s: 0,
+            lock_timeout_s: 0,
+        });
         assert_eq!(p.on_key(key(KeyCode::Right)), PrefsAction::PreviewTheme(ThemeName::Clair));
         p.on_key(key(KeyCode::Down));
         for _ in 0..6 {
@@ -392,10 +443,20 @@ mod tests {
         p.on_key(key(KeyCode::Char('5')));
         assert_eq!(
             p.on_key(key(KeyCode::Enter)),
-            PrefsAction::Save(Prefs { theme: ThemeName::Clair, max_rows: 50, statement_timeout_s: 15, lock_timeout_s: 0 })
+            PrefsAction::Save(Prefs {
+                theme: ThemeName::Clair,
+                max_rows: 50,
+                statement_timeout_s: 15,
+                lock_timeout_s: 0
+            })
         );
         assert!(!p.is_open());
-        p.open(&Prefs { theme: ThemeName::Clair, max_rows: 1, statement_timeout_s: 0, lock_timeout_s: 0 });
+        p.open(&Prefs {
+            theme: ThemeName::Clair,
+            max_rows: 1,
+            statement_timeout_s: 0,
+            lock_timeout_s: 0,
+        });
         p.on_key(key(KeyCode::Left));
         assert_eq!(p.on_key(key(KeyCode::Esc)), PrefsAction::Cancelled(ThemeName::Clair));
     }

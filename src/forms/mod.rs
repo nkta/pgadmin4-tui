@@ -154,11 +154,7 @@ pub fn format_type_sql(raw: &str) -> String {
             .join(".");
     }
     let lower = s.to_ascii_lowercase();
-    if STANDARD_SQL_TYPES.contains(&lower.as_str()) {
-        lower
-    } else {
-        quote_ident(s)
-    }
+    if STANDARD_SQL_TYPES.contains(&lower.as_str()) { lower } else { quote_ident(s) }
 }
 
 /// Filtre les suggestions correspondant au texte saisi (préfixe prioritaire, sinon sous-chaîne).
@@ -167,18 +163,12 @@ pub fn matching_suggestions<'a>(current: &str, list: &'a [&'a str]) -> Vec<&'a s
     if q.is_empty() || list.iter().any(|s| s.eq_ignore_ascii_case(&q)) {
         return list.to_vec();
     }
-    let prefixes: Vec<&str> = list
-        .iter()
-        .copied()
-        .filter(|s| s.to_ascii_lowercase().starts_with(&q))
-        .collect();
+    let prefixes: Vec<&str> =
+        list.iter().copied().filter(|s| s.to_ascii_lowercase().starts_with(&q)).collect();
     if !prefixes.is_empty() {
         return prefixes;
     }
-    list.iter()
-        .copied()
-        .filter(|s| s.to_ascii_lowercase().contains(&q))
-        .collect()
+    list.iter().copied().filter(|s| s.to_ascii_lowercase().contains(&q)).collect()
 }
 
 /// Fait défiler une liste de suggestions (`forward = true` pour suivante, `false` pour précédente).
@@ -188,22 +178,15 @@ pub fn cycle_suggestion(current: &str, list: &[&str], forward: bool) -> String {
     }
     let trimmed = current.trim();
     if let Some(pos) = list.iter().position(|s| s.eq_ignore_ascii_case(trimmed)) {
-        let next = if forward {
-            (pos + 1) % list.len()
-        } else {
-            (pos + list.len() - 1) % list.len()
-        };
+        let next =
+            if forward { (pos + 1) % list.len() } else { (pos + list.len() - 1) % list.len() };
         return list[next].to_string();
     }
     let matches = matching_suggestions(trimmed, list);
     if matches.is_empty() {
         return list[0].to_string();
     }
-    if forward {
-        matches[0].to_string()
-    } else {
-        matches[matches.len() - 1].to_string()
-    }
+    if forward { matches[0].to_string() } else { matches[matches.len() - 1].to_string() }
 }
 
 // ---------- Spécifications et génération SQL (logique pure) ----------
@@ -267,20 +250,61 @@ pub enum RenameSpec {
 /// Paramètres de génération de `DROP … [CASCADE]`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum DropSpec {
-    Table { schema: String, name: String, cascade: bool },
-    View { schema: String, name: String, cascade: bool },
-    MatView { schema: String, name: String, cascade: bool },
-    Column { schema: String, table: String, name: String, cascade: bool },
-    Index { schema: String, name: String, cascade: bool },
-    Schema { name: String, cascade: bool },
-    Function { schema: String, name: String, args: String, is_procedure: bool, cascade: bool },
-    Sequence { schema: String, name: String, cascade: bool },
+    Table {
+        schema: String,
+        name: String,
+        cascade: bool,
+    },
+    View {
+        schema: String,
+        name: String,
+        cascade: bool,
+    },
+    MatView {
+        schema: String,
+        name: String,
+        cascade: bool,
+    },
+    Column {
+        schema: String,
+        table: String,
+        name: String,
+        cascade: bool,
+    },
+    Index {
+        schema: String,
+        name: String,
+        cascade: bool,
+    },
+    Schema {
+        name: String,
+        cascade: bool,
+    },
+    Function {
+        schema: String,
+        name: String,
+        args: String,
+        is_procedure: bool,
+        cascade: bool,
+    },
+    Sequence {
+        schema: String,
+        name: String,
+        cascade: bool,
+    },
     /// Instruction `DROP …` déjà construite (objets sans template dédié) ; ` CASCADE` ajouté si demandé.
-    Raw { sql: String, cascade: bool },
+    Raw {
+        sql: String,
+        cascade: bool,
+    },
 }
 
 /// Génère le SQL de création de table via `templates/forms/table/<version>/create.sql`.
-pub fn render_create_table(tpl: &Templates, version_num: u32, spec: &CreateTableSpec) -> Result<String> {
+pub fn render_create_table(
+    tpl: &Templates,
+    version_num: u32,
+    spec: &CreateTableSpec,
+) -> Result<String> {
     let columns: Vec<minijinja::Value> = spec
         .columns
         .iter()
@@ -293,12 +317,8 @@ pub fn render_create_table(tpl: &Templates, version_num: u32, spec: &CreateTable
             }
         })
         .collect();
-    let primary_key: Vec<String> = spec
-        .columns
-        .iter()
-        .filter(|c| c.primary_key)
-        .map(|c| c.name.clone())
-        .collect();
+    let primary_key: Vec<String> =
+        spec.columns.iter().filter(|c| c.primary_key).map(|c| c.name.clone()).collect();
     let comment = spec.comment.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let ctx = minijinja::context! {
         schema => &spec.schema,
@@ -311,7 +331,11 @@ pub fn render_create_table(tpl: &Templates, version_num: u32, spec: &CreateTable
 }
 
 /// Génère le SQL d'ajout de colonne via `templates/forms/column/<version>/create.sql`.
-pub fn render_add_column(tpl: &Templates, version_num: u32, spec: &AddColumnSpec) -> Result<String> {
+pub fn render_add_column(
+    tpl: &Templates,
+    version_num: u32,
+    spec: &AddColumnSpec,
+) -> Result<String> {
     let default_expr = spec.default_expr.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let comment = spec.comment.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let ctx = minijinja::context! {
@@ -327,7 +351,11 @@ pub fn render_add_column(tpl: &Templates, version_num: u32, spec: &AddColumnSpec
 }
 
 /// Génère le SQL de création de schéma via `templates/forms/schema/<version>/create.sql`.
-pub fn render_create_schema(tpl: &Templates, version_num: u32, spec: &CreateSchemaSpec) -> Result<String> {
+pub fn render_create_schema(
+    tpl: &Templates,
+    version_num: u32,
+    spec: &CreateSchemaSpec,
+) -> Result<String> {
     let owner = spec.owner.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let comment = spec.comment.as_deref().map(str::trim).filter(|s| !s.is_empty());
     let ctx = minijinja::context! {
@@ -432,7 +460,9 @@ pub fn render_drop(tpl: &Templates, version_num: u32, spec: &DropSpec) -> Result
             version_num,
             minijinja::context! { schema, name, cascade },
         )?,
-        DropSpec::Raw { sql, cascade } => format!("{sql}{};", if *cascade { " CASCADE" } else { "" }),
+        DropSpec::Raw { sql, cascade } => {
+            format!("{sql}{};", if *cascade { " CASCADE" } else { "" })
+        }
     };
     Ok(rendered.trim().to_string())
 }
@@ -445,9 +475,15 @@ pub async fn fetch_function_signature(
     tpl: &Templates,
     oid: u32,
 ) -> Result<(String, String, bool)> {
-    let sql = tpl.render("forms/function", "signature.sql", conn.version_num, minijinja::context! { oid })?;
+    let sql = tpl.render(
+        "forms/function",
+        "signature.sql",
+        conn.version_num,
+        minijinja::context! { oid },
+    )?;
     let res = conn.run(&sql).await.map_err(format_pg_error)?;
-    let row = res.rows.into_iter().next().ok_or_else(|| anyhow!("Fonction introuvable (OID {oid})."))?;
+    let row =
+        res.rows.into_iter().next().ok_or_else(|| anyhow!("Fonction introuvable (OID {oid})."))?;
     let name = row.first().and_then(|c| c.clone()).unwrap_or_default();
     let args = row.get(1).and_then(|c| c.clone()).unwrap_or_else(|| "()".into());
     let is_procedure = row.get(2).and_then(|c| c.as_deref()) == Some("p");
@@ -524,7 +560,9 @@ impl RefreshPlan {
             let matched = match &self.select_after {
                 SelectAfter::Parent => false,
                 SelectAfter::Child { kind, label } => n.kind == *kind && n.label == *label,
-                SelectAfter::ChildPrefix { kind, prefix } => n.kind == *kind && n.label.starts_with(prefix.as_str()),
+                SelectAfter::ChildPrefix { kind, prefix } => {
+                    n.kind == *kind && n.label.starts_with(prefix.as_str())
+                }
                 SelectAfter::Column { name } => {
                     n.kind == NodeKind::Column && extract_column_name(&n.label) == name
                 }
@@ -632,9 +670,7 @@ pub fn resolve_create(
             version_num,
             refresh_parent: node.key(),
             expand_schema_first: None,
-            kind: FormInitKind::CreateDatabase {
-                default_owner_hint: server_user.to_string(),
-            },
+            kind: FormInitKind::CreateDatabase { default_owner_hint: server_user.to_string() },
         })),
         NodeKind::Database => CreateResolution::Open(Box::new(FormInit {
             server: node.server,
@@ -642,13 +678,13 @@ pub fn resolve_create(
             version_num,
             refresh_parent: node.key(),
             expand_schema_first: None,
-            kind: FormInitKind::CreateSchema {
-                default_owner_hint: server_user.to_string(),
-            },
+            kind: FormInitKind::CreateSchema { default_owner_hint: server_user.to_string() },
         })),
         NodeKind::Schema => {
             let Some(db) = node.db.clone() else {
-                return CreateResolution::Rejected("Impossible de déterminer la base du schéma.".into());
+                return CreateResolution::Rejected(
+                    "Impossible de déterminer la base du schéma.".into(),
+                );
             };
             let schema = node.label.clone();
             let tables_folder_key: NodeKey = (
@@ -670,7 +706,9 @@ pub fn resolve_create(
         }
         NodeKind::Folder(Coll::Tables) => {
             let (Some(db), Some(schema)) = (node.db.clone(), node.schema.clone()) else {
-                return CreateResolution::Rejected("Impossible de déterminer le schéma cible.".into());
+                return CreateResolution::Rejected(
+                    "Impossible de déterminer le schéma cible.".into(),
+                );
             };
             CreateResolution::Open(Box::new(FormInit {
                 server: node.server,
@@ -690,7 +728,9 @@ pub fn resolve_create(
             let (Some(db), Some(schema), Some(table)) =
                 (node.db.clone(), node.schema.clone(), node.table.clone())
             else {
-                return CreateResolution::Rejected("Impossible de déterminer la table cible.".into());
+                return CreateResolution::Rejected(
+                    "Impossible de déterminer la table cible.".into(),
+                );
             };
             CreateResolution::Open(Box::new(FormInit {
                 server: node.server,
@@ -706,14 +746,19 @@ pub fn resolve_create(
 }
 
 /// Détermine quel formulaire de renommage ouvrir pour le nœud sélectionné (`F2`).
-pub fn resolve_rename(nodes: &[Node], selected: usize, version_num: u32) -> std::result::Result<FormInit, String> {
+pub fn resolve_rename(
+    nodes: &[Node],
+    selected: usize,
+    version_num: u32,
+) -> std::result::Result<FormInit, String> {
     let Some(node) = nodes.get(selected) else {
         return Err("Aucun objet sélectionné.".into());
     };
-    let parent_key = parent_node_index(nodes, selected)
-        .and_then(|p| nodes.get(p))
-        .map(Node::key)
-        .ok_or_else(|| "Impossible de déterminer le parent dans l'arbre.".to_string())?;
+    let parent_key =
+        parent_node_index(nodes, selected)
+            .and_then(|p| nodes.get(p))
+            .map(Node::key)
+            .ok_or_else(|| "Impossible de déterminer le parent dans l'arbre.".to_string())?;
     match node.kind {
         NodeKind::Table => {
             let (Some(db), Some(schema)) = (node.db.clone(), node.schema.clone()) else {
@@ -733,7 +778,10 @@ pub fn resolve_rename(nodes: &[Node], selected: usize, version_num: u32) -> std:
         }
         NodeKind::Column => {
             if !belongs_to_table(nodes, selected) {
-                return Err("Impossible de renommer une colonne de vue : sélectionne une colonne de table.".into());
+                return Err(
+                    "Impossible de renommer une colonne de vue : sélectionne une colonne de table."
+                        .into(),
+                );
             }
             let (Some(db), Some(schema), Some(table)) =
                 (node.db.clone(), node.schema.clone(), node.table.clone())
@@ -763,12 +811,13 @@ pub fn resolve_rename(nodes: &[Node], selected: usize, version_num: u32) -> std:
                 version_num,
                 refresh_parent: parent_key,
                 expand_schema_first: None,
-                kind: FormInitKind::Rename(RenameTarget::Schema {
-                    old_name: node.label.clone(),
-                }),
+                kind: FormInitKind::Rename(RenameTarget::Schema { old_name: node.label.clone() }),
             })
         }
-        _ => Err("Renommage (F2) disponible sur une table, une colonne de table ou un schéma.".into()),
+        _ => {
+            Err("Renommage (F2) disponible sur une table, une colonne de table ou un schéma."
+                .into())
+        }
     }
 }
 
@@ -777,7 +826,9 @@ pub fn resolve_drop(nodes: &[Node], selected: usize, version_num: u32) -> DropRe
     let Some(node) = nodes.get(selected) else {
         return DropResolution::Rejected("Aucun objet sélectionné.".into());
     };
-    let Some(parent_key) = parent_node_index(nodes, selected).and_then(|p| nodes.get(p)).map(Node::key) else {
+    let Some(parent_key) =
+        parent_node_index(nodes, selected).and_then(|p| nodes.get(p)).map(Node::key)
+    else {
         return DropResolution::Rejected(
             "Suppression (Suppr) disponible sur une table, vue, colonne, index, schéma, fonction ou séquence."
                 .into(),
@@ -924,23 +975,26 @@ pub fn resolve_drop(nodes: &[Node], selected: usize, version_num: u32) -> DropRe
                 expand_schema_first: None,
                 kind: FormInitKind::Drop(target),
             })),
-            None => DropResolution::Rejected(format!("Suppression (Suppr) non disponible sur « {} ».", node.label)),
+            None => DropResolution::Rejected(format!(
+                "Suppression (Suppr) non disponible sur « {} ».",
+                node.label
+            )),
         },
     }
 }
 
-mod text_input;
-mod states;
-mod panel;
 mod draw;
+mod panel;
+mod states;
 #[cfg(test)]
 mod tests;
+mod text_input;
 
 #[allow(unused_imports)]
-pub use text_input::*;
-#[allow(unused_imports)]
-pub use states::*;
+pub use draw::*;
 #[allow(unused_imports)]
 pub use panel::*;
 #[allow(unused_imports)]
-pub use draw::*;
+pub use states::*;
+#[allow(unused_imports)]
+pub use text_input::*;

@@ -51,7 +51,11 @@ impl ThemeName {
         let s = s.trim().to_lowercase();
         Self::ALL
             .into_iter()
-            .find(|t| t.label() == s || (s == "dark" && *t == Self::Sombre) || (s == "light" && *t == Self::Clair))
+            .find(|t| {
+                t.label() == s
+                    || (s == "dark" && *t == Self::Sombre)
+                    || (s == "light" && *t == Self::Clair)
+            })
             .ok_or_else(|| anyhow!("thème inconnu « {s} » (attendu : sombre, clair ou contraste)"))
     }
 

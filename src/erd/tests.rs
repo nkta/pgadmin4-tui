@@ -3,22 +3,14 @@
 use super::*;
 
 fn col(name: &str, data_type: &str, not_null: bool, is_pk: bool, is_fk: bool) -> ErdColumn {
-    ErdColumn {
-        name: name.to_string(),
-        data_type: data_type.to_string(),
-        not_null,
-        is_pk,
-        is_fk,
-    }
+    ErdColumn { name: name.to_string(), data_type: data_type.to_string(), not_null, is_pk, is_fk }
 }
 
 fn sample_diagram() -> ErdDiagram {
     ErdDiagram {
         server: "local".into(),
         db: "demo".into(),
-        scope: ErdScope::Schema {
-            schema: "erd_test".into(),
-        },
+        scope: ErdScope::Schema { schema: "erd_test".into() },
         tables: vec![
             ErdTable {
                 oid: 1,
@@ -167,11 +159,7 @@ fn assert_no_box_overlap(layout: &ErdLayout) {
 
 fn assert_all_edges_orthogonal(layout: &ErdLayout) {
     for edge in &layout.edges {
-        assert!(
-            edge.points.len() >= 2,
-            "Lien {} doit avoir au moins 2 points",
-            edge.fk_idx
-        );
+        assert!(edge.points.len() >= 2, "Lien {} doit avoir au moins 2 points", edge.fk_idx);
         for seg in edge.points.windows(2) {
             let a = seg[0];
             let b = seg[1];
@@ -194,10 +182,7 @@ fn abbreviate_common_pg_types() {
     assert_eq!(abbreviate_type("character(3)"), "char(3)");
     assert_eq!(abbreviate_type("timestamp without time zone"), "timestamp");
     assert_eq!(abbreviate_type("timestamp with time zone"), "timestamptz");
-    assert_eq!(
-        abbreviate_type("timestamp(6) with time zone"),
-        "timestamptz(6)"
-    );
+    assert_eq!(abbreviate_type("timestamp(6) with time zone"), "timestamptz(6)");
     assert_eq!(abbreviate_type("double precision"), "float8");
     assert_eq!(abbreviate_type("boolean"), "bool");
     assert_eq!(abbreviate_type("integer[]"), "int[]");
@@ -237,9 +222,7 @@ fn layout_handles_cycles_without_overlap_or_infinite_loop() {
     let diag = ErdDiagram {
         server: "s".into(),
         db: "d".into(),
-        scope: ErdScope::Schema {
-            schema: "cyc".into(),
-        },
+        scope: ErdScope::Schema { schema: "cyc".into() },
         tables: vec![
             ErdTable {
                 oid: 1,
@@ -299,9 +282,7 @@ fn layout_only_isolated_tables_forms_non_overlapping_grid() {
     let diag = ErdDiagram {
         server: "s".into(),
         db: "d".into(),
-        scope: ErdScope::Schema {
-            schema: "iso".into(),
-        },
+        scope: ErdScope::Schema { schema: "iso".into() },
         tables: (1..=6)
             .map(|i| ErdTable {
                 oid: i,
@@ -368,9 +349,9 @@ fn export_mermaid_covers_pk_fk_not_null_multi_col_and_self_ref() {
     assert!(mmd.contains(
         "departements ||--o{ employes : \"employes_departement_id_fkey (departement_id -> id)\""
     ));
-    assert!(mmd.contains(
-        "employes |o--o{ employes : \"employes_manager_id_fkey (manager_id -> id)\""
-    ));
+    assert!(
+        mmd.contains("employes |o--o{ employes : \"employes_manager_id_fkey (manager_id -> id)\"")
+    );
     assert!(mmd.contains(
         "employes ||--o| profils_employes : \"profils_employes_employe_id_fkey (employe_id -> id)\""
     ));
@@ -491,13 +472,7 @@ fn app_erd_exports_to_new_editor_tabs_and_renders_overlay() {
 
     let mut terminal = Terminal::new(TestBackend::new(110, 34)).unwrap();
     terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
-    let screen: String = terminal
-        .backend()
-        .buffer()
-        .content()
-        .iter()
-        .map(|c| c.symbol())
-        .collect();
+    let screen: String = terminal.backend().buffer().content().iter().map(|c| c.symbol()).collect();
     assert!(screen.contains("Diagramme ERD"));
     assert!(screen.contains("departements"));
 
@@ -507,28 +482,14 @@ fn app_erd_exports_to_new_editor_tabs_and_renders_overlay() {
     assert_eq!(app.tabs.len(), tabs_before + 1);
     assert_eq!(app.view, View::Query);
     assert_eq!(app.focus, Focus::Editor);
-    assert!(
-        app.tabs
-            .active()
-            .editor
-            .lines()
-            .join("\n")
-            .contains("erDiagram")
-    );
+    assert!(app.tabs.active().editor.lines().join("\n").contains("erDiagram"));
 
     // `t` ouvre un nouvel onglet DOT Graphviz dans l'éditeur.
     app.erd.show(sample_diagram());
     app.on_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::NONE));
     assert!(!app.erd.open);
     assert_eq!(app.tabs.len(), tabs_before + 2);
-    assert!(
-        app.tabs
-            .active()
-            .editor
-            .lines()
-            .join("\n")
-            .contains("digraph erd")
-    );
+    assert!(app.tabs.active().editor.lines().join("\n").contains("digraph erd"));
 }
 
 /// Test d'intégration contre PostgreSQL 17 Docker (`localhost:55432`, base `demo`, schéma `erd_test`).
@@ -543,7 +504,8 @@ fn integration_erd_schema_and_table_on_demo() {
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     let templates = Templates::new();
-    let server = Server { group: None,
+    let server = Server {
+        group: None,
         name: "test-pg17".into(),
         host: "localhost".into(),
         port: crate::testenv::port(),
@@ -574,9 +536,7 @@ fn integration_erd_schema_and_table_on_demo() {
             &templates,
             server.name.clone(),
             "demo".into(),
-            ErdScope::Schema {
-                schema: "erd_test".into(),
-            },
+            ErdScope::Schema { schema: "erd_test".into() },
         )
         .await
         .unwrap();
@@ -590,10 +550,7 @@ fn integration_erd_schema_and_table_on_demo() {
             .iter()
             .find(|fk| fk.name == "fk_taches_projet")
             .expect("FK multi-colonnes fk_taches_projet introuvable");
-        assert_eq!(
-            multi_fk.from_cols,
-            vec!["projet_tenant_id", "projet_code"]
-        );
+        assert_eq!(multi_fk.from_cols, vec!["projet_tenant_id", "projet_code"]);
         assert_eq!(multi_fk.to_cols, vec!["tenant_id", "code"]);
         assert!(!multi_fk.is_nullable);
         assert!(!multi_fk.is_unique);

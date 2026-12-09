@@ -27,7 +27,9 @@ use ratatui_textarea::{CursorMove, TextArea};
 
 use crate::db::{Db, PgNotice, QueryResult};
 use crate::format::extract_selection;
-use crate::transaction::{PgErrorInfo, TxState, TxStatus, format_query_status, probe_server_tx_status};
+use crate::transaction::{
+    PgErrorInfo, TxState, TxStatus, format_query_status, probe_server_tx_status,
+};
 
 // ---------- Découpage SQL et localisation ----------
 
@@ -380,11 +382,8 @@ pub fn cursor_to_byte_offset(lines: &[String], cursor: (usize, usize)) -> usize 
     for line in &lines[..row] {
         offset += line.len() + 1; // +1 pour '\n'
     }
-    let col_bytes = lines[row]
-        .char_indices()
-        .nth(cursor.1)
-        .map(|(b, _)| b)
-        .unwrap_or(lines[row].len());
+    let col_bytes =
+        lines[row].char_indices().nth(cursor.1).map(|(b, _)| b).unwrap_or(lines[row].len());
     offset + col_bytes
 }
 
@@ -466,11 +465,9 @@ pub fn resolve_execution_target(
     }
 
     match mode {
-        ExecutionMode::AllOrSelection => Ok(ExecutionTarget {
-            statements: stmts,
-            executed_sql: full,
-            from_selection: false,
-        }),
+        ExecutionMode::AllOrSelection => {
+            Ok(ExecutionTarget { statements: stmts, executed_sql: full, from_selection: false })
+        }
         ExecutionMode::CurrentOrSelection => {
             let cursor_byte = cursor_to_byte_offset(lines, cursor);
             let mut stmt = statement_at_cursor(&stmts, &full, cursor_byte)
@@ -478,11 +475,7 @@ pub fn resolve_execution_target(
                 .ok_or("Aucune requête dans l'éditeur.")?;
             stmt.index = 1;
             let executed_sql = stmt.sql.clone();
-            Ok(ExecutionTarget {
-                statements: vec![stmt],
-                executed_sql,
-                from_selection: false,
-            })
+            Ok(ExecutionTarget { statements: vec![stmt], executed_sql, from_selection: false })
         }
     }
 }
@@ -511,8 +504,8 @@ pub fn resolve_explain_target(
         return Err("Aucune requête dans l'éditeur.");
     }
     let cursor_byte = cursor_to_byte_offset(lines, cursor);
-    let stmt = statement_at_cursor(&stmts, &full, cursor_byte)
-        .ok_or("Aucune requête dans l'éditeur.")?;
+    let stmt =
+        statement_at_cursor(&stmts, &full, cursor_byte).ok_or("Aucune requête dans l'éditeur.")?;
     Ok(stmt.sql.clone())
 }
 
@@ -706,7 +699,10 @@ fn find_cte_main_verb(sql: &str) -> Option<String> {
             }
             continue;
         }
-        if b == b'$' && !prev_is_ident_char(bytes, i) && let Some(tlen) = parse_dollar_tag(&bytes[i..]) {
+        if b == b'$'
+            && !prev_is_ident_char(bytes, i)
+            && let Some(tlen) = parse_dollar_tag(&bytes[i..])
+        {
             let tag = &bytes[i..i + tlen];
             i += tlen;
             while i < len {
@@ -943,11 +939,8 @@ impl ScriptOutcome {
     /// Libellé de succès formaté pour la barre d'état.
     pub fn format_ok_status(&self, total_ms: u64) -> String {
         let notices = self.notice_count();
-        let notice_suffix = if notices > 0 {
-            format!(" · {notices} NOTICE")
-        } else {
-            String::new()
-        };
+        let notice_suffix =
+            if notices > 0 { format!(" · {notices} NOTICE") } else { String::new() };
 
         let base = if self.total_statements == 1 {
             if let Some(set) = self.result_sets.first() {
@@ -956,10 +949,7 @@ impl ScriptOutcome {
                 } else {
                     String::new()
                 };
-                format!(
-                    "{} ligne(s){extra}{notice_suffix} · {total_ms} ms",
-                    set.result.rows.len()
-                )
+                format!("{} ligne(s){extra}{notice_suffix} · {total_ms} ms", set.result.rows.len())
             } else {
                 let tag = self
                     .messages
@@ -1052,10 +1042,7 @@ pub async fn execute_script(
             }
             Err(err) => {
                 connection_closed = err.connection_closed;
-                let info = PgErrorInfo {
-                    sqlstate: err.sqlstate.clone(),
-                    connection_closed,
-                };
+                let info = PgErrorInfo { sqlstate: err.sqlstate.clone(), connection_closed };
                 cur_state = cur_state.after_err(false, "BEGIN", &info);
                 messages.push(ScriptMessage {
                     stmt_index: Some(first.index),
@@ -1152,10 +1139,7 @@ pub async fn execute_script(
                     });
                 }
                 connection_closed = err.connection_closed;
-                let info = PgErrorInfo {
-                    sqlstate: err.sqlstate.clone(),
-                    connection_closed,
-                };
+                let info = PgErrorInfo { sqlstate: err.sqlstate.clone(), connection_closed };
                 cur_state = cur_state.after_err(false, &stmt.sql, &info);
                 let (err_line, err_col) = error_editor_position(stmt, err.position);
 
@@ -1383,11 +1367,9 @@ impl ScriptResults {
 
     fn current_query_result(&self) -> QueryResult {
         match self.active {
-            ActivePane::Grid(idx) => self
-                .sets
-                .get(idx)
-                .map(|s| s.result.clone())
-                .unwrap_or_default(),
+            ActivePane::Grid(idx) => {
+                self.sets.get(idx).map(|s| s.result.clone()).unwrap_or_default()
+            }
             ActivePane::Messages => messages_as_query_result(&self.messages),
         }
     }
@@ -1411,13 +1393,7 @@ pub fn messages_as_query_result(messages: &[ScriptMessage]) -> QueryResult {
         .collect();
 
     QueryResult {
-        columns: vec![
-            "#".into(),
-            "Ligne".into(),
-            "Type".into(),
-            "Message".into(),
-            "Durée".into(),
-        ],
+        columns: vec!["#".into(), "Ligne".into(), "Type".into(), "Message".into(), "Durée".into()],
         rows,
         message: format!("{} message(s)", messages.len()),
         truncated: false,
@@ -1475,7 +1451,8 @@ pub fn draw_result_bar(f: &mut Frame, results: &ScriptResults, area: Rect) -> Re
         return area;
     }
 
-    let [bar_area, rest] = Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
+    let [bar_area, rest] =
+        Layout::vertical([Constraint::Length(1), Constraint::Min(0)]).areas(area);
 
     let mut spans: Vec<Span<'static>> = Vec::new();
     let total_sets = results.sets.len();
@@ -1494,10 +1471,7 @@ pub fn draw_result_bar(f: &mut Frame, results: &ScriptResults, area: Rect) -> Re
 
         let badge = format!(" Résultat {}/{} ", shown_idx + 1, total_sets);
         let badge_style = if active_idx.is_some() {
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::Cyan)
-                .add_modifier(Modifier::BOLD)
+            Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
         } else {
             Style::default().fg(Color::Gray)
         };
@@ -1508,10 +1482,7 @@ pub fn draw_result_bar(f: &mut Frame, results: &ScriptResults, area: Rect) -> Re
         }
 
         if active_idx.is_some() {
-            let info = format!(
-                " l.{} · {} ({}) ",
-                set.start_line, set.tag, set.sql_preview
-            );
+            let info = format!(" l.{} · {} ({}) ", set.start_line, set.tag, set.sql_preview);
             spans.push(Span::styled(info, Style::default().fg(Color::DarkGray)));
         } else {
             spans.push(Span::raw(" "));
@@ -1532,16 +1503,8 @@ pub fn draw_result_bar(f: &mut Frame, results: &ScriptResults, area: Rect) -> Re
         };
 
         let msg_style = if results.active == ActivePane::Messages {
-            let bg = if results.error.is_some() {
-                Color::Red
-            } else {
-                Color::Cyan
-            };
-            let fg = if results.error.is_some() {
-                Color::White
-            } else {
-                Color::Black
-            };
+            let bg = if results.error.is_some() { Color::Red } else { Color::Cyan };
+            let fg = if results.error.is_some() { Color::White } else { Color::Black };
             Style::default().fg(fg).bg(bg).add_modifier(Modifier::BOLD)
         } else if results.error.is_some() {
             Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)
@@ -1839,8 +1802,8 @@ SELECT 2;";
         let lines = to_lines("SELECT 1;\nSELECT 2;\nSELECT 3;");
         let sel = Some(((1, 0), (1, 9))); // "SELECT 2;"
 
-        let t_f5 = resolve_execution_target(&lines, (0, 0), sel, ExecutionMode::AllOrSelection)
-            .unwrap();
+        let t_f5 =
+            resolve_execution_target(&lines, (0, 0), sel, ExecutionMode::AllOrSelection).unwrap();
         assert!(t_f5.from_selection);
         assert_eq!(t_f5.statements.len(), 1);
         assert_eq!(t_f5.statements[0].sql, "SELECT 2");
@@ -1859,8 +1822,8 @@ SELECT 2;";
         let lines = to_lines("-- entête\nSELECT 1;\nSELECT 2;\nSELECT 3;");
         // Sélectionne lignes 2 et 3 (indices 1..=2)
         let sel = Some(((1, 0), (2, 9)));
-        let t = resolve_execution_target(&lines, (0, 0), sel, ExecutionMode::AllOrSelection)
-            .unwrap();
+        let t =
+            resolve_execution_target(&lines, (0, 0), sel, ExecutionMode::AllOrSelection).unwrap();
         assert_eq!(t.statements.len(), 2);
         assert_eq!(t.statements[0].start_line, 2);
         assert_eq!(t.statements[1].start_line, 3);
@@ -1918,17 +1881,51 @@ SELECT 2;";
     #[test]
     fn infer_command_tags_for_common_statements() {
         assert_eq!(infer_command_tag("SELECT * FROM t", Some(5), 5, true), "SELECT 5");
-        assert_eq!(infer_command_tag("INSERT INTO t VALUES (1),(2),(3)", Some(3), 0, false), "INSERT 0 3");
+        assert_eq!(
+            infer_command_tag("INSERT INTO t VALUES (1),(2),(3)", Some(3), 0, false),
+            "INSERT 0 3"
+        );
         assert_eq!(infer_command_tag("UPDATE t SET a = 1", Some(2), 0, false), "UPDATE 2");
         assert_eq!(infer_command_tag("DELETE FROM t", Some(1), 0, false), "DELETE 1");
-        assert_eq!(infer_command_tag("CREATE TEMP TABLE x (id int)", Some(0), 0, false), "CREATE TABLE");
-        assert_eq!(infer_command_tag("CREATE OR REPLACE FUNCTION f() RETURNS void AS $$ $$ LANGUAGE sql", Some(0), 0, false), "CREATE FUNCTION");
-        assert_eq!(infer_command_tag("CREATE MATERIALIZED VIEW mv AS SELECT 1", Some(0), 0, false), "CREATE MATERIALIZED VIEW");
+        assert_eq!(
+            infer_command_tag("CREATE TEMP TABLE x (id int)", Some(0), 0, false),
+            "CREATE TABLE"
+        );
+        assert_eq!(
+            infer_command_tag(
+                "CREATE OR REPLACE FUNCTION f() RETURNS void AS $$ $$ LANGUAGE sql",
+                Some(0),
+                0,
+                false
+            ),
+            "CREATE FUNCTION"
+        );
+        assert_eq!(
+            infer_command_tag("CREATE MATERIALIZED VIEW mv AS SELECT 1", Some(0), 0, false),
+            "CREATE MATERIALIZED VIEW"
+        );
         assert_eq!(infer_command_tag("DROP TABLE IF EXISTS x", Some(0), 0, false), "DROP TABLE");
-        assert_eq!(infer_command_tag("DO $$ BEGIN RAISE NOTICE 'hi'; END $$", Some(0), 0, false), "DO");
-        assert_eq!(infer_command_tag("WITH cte AS (SELECT 1) INSERT INTO t SELECT * FROM cte", Some(4), 0, false), "INSERT 0 4");
-        assert_eq!(infer_command_tag("WITH cte AS (SELECT 1) SELECT * FROM cte", Some(1), 1, true), "SELECT 1");
-        assert_eq!(infer_command_tag("ROLLBACK TO SAVEPOINT sp1", Some(0), 0, false), "ROLLBACK TO SAVEPOINT");
+        assert_eq!(
+            infer_command_tag("DO $$ BEGIN RAISE NOTICE 'hi'; END $$", Some(0), 0, false),
+            "DO"
+        );
+        assert_eq!(
+            infer_command_tag(
+                "WITH cte AS (SELECT 1) INSERT INTO t SELECT * FROM cte",
+                Some(4),
+                0,
+                false
+            ),
+            "INSERT 0 4"
+        );
+        assert_eq!(
+            infer_command_tag("WITH cte AS (SELECT 1) SELECT * FROM cte", Some(1), 1, true),
+            "SELECT 1"
+        );
+        assert_eq!(
+            infer_command_tag("ROLLBACK TO SAVEPOINT sp1", Some(0), 0, false),
+            "ROLLBACK TO SAVEPOINT"
+        );
     }
 
     // --- Navigation multi-résultats ---
@@ -2136,9 +2133,7 @@ SELECT 2;";
             assert_eq!(rest.height, 3);
         })
         .unwrap();
-        let line0: String = (0..100)
-            .map(|x| term.backend().buffer()[(x, 0)].symbol())
-            .collect();
+        let line0: String = (0..100).map(|x| term.backend().buffer()[(x, 0)].symbol()).collect();
         assert!(line0.contains("Résultat 1/3"), "barre inattendue : {line0}");
         assert!(line0.contains("Messages (1)"), "barre inattendue : {line0}");
 
@@ -2148,9 +2143,7 @@ SELECT 2;";
             draw_result_bar(f, &sr, f.area());
         })
         .unwrap();
-        let line0_b: String = (0..100)
-            .map(|x| term.backend().buffer()[(x, 0)].symbol())
-            .collect();
+        let line0_b: String = (0..100).map(|x| term.backend().buffer()[(x, 0)].symbol()).collect();
         assert!(line0_b.contains("Résultat 2/3"), "barre inattendue : {line0_b}");
 
         // Zone minuscule (hauteur 1) : ne consomme pas la ligne et ne panique pas
@@ -2172,10 +2165,7 @@ SELECT 2;";
             match_global_shortcut(KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT)),
             Some(ScriptShortcut::ExecCurrentOrSelection)
         );
-        assert_eq!(
-            match_global_shortcut(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
-            None
-        );
+        assert_eq!(match_global_shortcut(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)), None);
         assert_eq!(
             match_global_shortcut(KeyEvent::new(KeyCode::PageUp, KeyModifiers::ALT)),
             Some(ScriptShortcut::PrevResult)
@@ -2208,7 +2198,8 @@ SELECT 2;";
         use crate::transaction::TxMode;
 
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let srv = Server { group: None,
+        let srv = Server {
+            group: None,
             name: "test-multi".into(),
             host: "localhost".into(),
             port: crate::testenv::port(),

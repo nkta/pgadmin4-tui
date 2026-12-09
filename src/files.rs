@@ -139,30 +139,18 @@ pub fn complete_path(input: &str, base_dir: &Path) -> CompletionOutcome {
     let input = restart_from_last_root(input);
     if input == "~" {
         if dirs::home_dir().is_some() {
-            return CompletionOutcome {
-                updated_input: Some("~/".into()),
-                candidates: Vec::new(),
-            };
+            return CompletionOutcome { updated_input: Some("~/".into()), candidates: Vec::new() };
         }
-        return CompletionOutcome {
-            updated_input: None,
-            candidates: Vec::new(),
-        };
+        return CompletionOutcome { updated_input: None, candidates: Vec::new() };
     }
 
     let (display_dir, prefix, search_dir) = split_for_completion(input, base_dir);
     let Ok(search_dir) = search_dir else {
-        return CompletionOutcome {
-            updated_input: None,
-            candidates: Vec::new(),
-        };
+        return CompletionOutcome { updated_input: None, candidates: Vec::new() };
     };
 
     let Ok(entries) = fs::read_dir(&search_dir) else {
-        return CompletionOutcome {
-            updated_input: None,
-            candidates: Vec::new(),
-        };
+        return CompletionOutcome { updated_input: None, candidates: Vec::new() };
     };
 
     let show_hidden = prefix.starts_with('.');
@@ -179,23 +167,14 @@ pub fn complete_path(input: &str, base_dir: &Path) -> CompletionOutcome {
             continue;
         }
         let is_dir = entry.path().is_dir();
-        let shown = if is_dir {
-            format!("{name}/")
-        } else {
-            name.to_string()
-        };
+        let shown = if is_dir { format!("{name}/") } else { name.to_string() };
         let is_sql = !is_dir
             && Path::new(name)
                 .extension()
                 .and_then(|e| e.to_str())
                 .is_some_and(|e| e.eq_ignore_ascii_case("sql"));
         let full_input = format!("{display_dir}{shown}");
-        candidates.push(CompletionCandidate {
-            name: shown,
-            full_input,
-            is_dir,
-            is_sql,
-        });
+        candidates.push(CompletionCandidate { name: shown, full_input, is_dir, is_sql });
     }
 
     // Trie : dossiers d'abord, puis fichiers .sql, puis autres fichiers (ordre alphabétique).
@@ -213,18 +192,11 @@ pub fn complete_path(input: &str, base_dir: &Path) -> CompletionOutcome {
         _ => {
             let names: Vec<&str> = candidates.iter().map(|c| c.name.as_str()).collect();
             let lcp = longest_common_prefix(&names);
-            if lcp.len() > prefix.len() {
-                Some(format!("{display_dir}{lcp}"))
-            } else {
-                None
-            }
+            if lcp.len() > prefix.len() { Some(format!("{display_dir}{lcp}")) } else { None }
         }
     };
 
-    CompletionOutcome {
-        updated_input,
-        candidates,
-    }
+    CompletionOutcome { updated_input, candidates }
 }
 
 fn split_for_completion<'a>(
@@ -252,11 +224,7 @@ fn resolve_dir_prefix(dir_prefix: &str, base_dir: &Path) -> Result<PathBuf> {
         return Ok(home.join(rest));
     }
     let path = Path::new(dir_prefix);
-    if path.is_absolute() {
-        Ok(path.to_path_buf())
-    } else {
-        Ok(base_dir.join(path))
-    }
+    if path.is_absolute() { Ok(path.to_path_buf()) } else { Ok(base_dir.join(path)) }
 }
 
 /// Plus long préfixe commun (en caractères Unicode) d'une tranche de chaînes.
@@ -312,11 +280,7 @@ pub fn resolve_path(raw: &str, base_dir: &Path) -> Result<PathBuf> {
         return Ok(home.join(rest));
     }
     let path = Path::new(trimmed);
-    if path.is_absolute() {
-        Ok(path.to_path_buf())
-    } else {
-        Ok(base_dir.join(path))
-    }
+    if path.is_absolute() { Ok(path.to_path_buf()) } else { Ok(base_dir.join(path)) }
 }
 
 /// Formate un répertoire par défaut avec séparateur final pour pré-remplir l'invite.
@@ -374,21 +338,13 @@ enum FileMode {
     #[default]
     Idle,
     /// Confirmation o/n avant d'ouvrir un fichier dans un onglet modifié.
-    ConfirmDiscardBeforeOpen {
-        tab_title: String,
-        base_dir: PathBuf,
-    },
+    ConfirmDiscardBeforeOpen { tab_title: String, base_dir: PathBuf },
     /// Invite de chemin avec complétion Tab.
     Prompt(Box<PathPrompt>),
     /// Confirmation o/n avant d'écraser un fichier existant.
-    ConfirmOverwrite {
-        display_path: String,
-        resolved_path: PathBuf,
-    },
+    ConfirmOverwrite { display_path: String, resolved_path: PathBuf },
     /// Confirmation o/n avant de quitter alors que des onglets sont modifiés.
-    ConfirmQuit {
-        modified_tabs: Vec<String>,
-    },
+    ConfirmQuit { modified_tabs: Vec<String> },
 }
 
 /// Action renvoyée par [`FilePanel`] à l'application principale.
@@ -399,17 +355,9 @@ pub enum FileAction {
     /// Nouveau message à afficher dans la barre d'état.
     Status(String),
     /// Un fichier SQL a été lu et doit être chargé dans l'onglet courant.
-    Opened {
-        path: PathBuf,
-        content: String,
-        status: String,
-    },
+    Opened { path: PathBuf, content: String, status: String },
     /// Le tampon courant a été enregistré dans ce fichier.
-    Saved {
-        path: PathBuf,
-        content: String,
-        status: String,
-    },
+    Saved { path: PathBuf, content: String, status: String },
     /// L'utilisateur a confirmé la sortie malgré des modifications non enregistrées.
     Quit,
 }
@@ -556,10 +504,7 @@ impl FilePanel {
                     FileAction::Consumed
                 }
             },
-            FileMode::ConfirmOverwrite {
-                display_path,
-                resolved_path,
-            } => match key.code {
+            FileMode::ConfirmOverwrite { display_path, resolved_path } => match key.code {
                 KeyCode::Char('o' | 'O') => match write_sql_file(&resolved_path, current_sql) {
                     Ok(()) => {
                         let status = format_saved_status(&resolved_path, current_sql);
@@ -575,10 +520,7 @@ impl FilePanel {
                     FileAction::Status("Enregistrement annulé.".into())
                 }
                 _ => {
-                    self.mode = FileMode::ConfirmOverwrite {
-                        display_path,
-                        resolved_path,
-                    };
+                    self.mode = FileMode::ConfirmOverwrite { display_path, resolved_path };
                     FileAction::Consumed
                 }
             },
@@ -605,8 +547,8 @@ impl FilePanel {
                     && !key.modifiers.contains(KeyModifiers::ALT))
                     || key.code == KeyCode::BackTab
                 {
-                    let backward = key.code == KeyCode::BackTab
-                        || key.modifiers.contains(KeyModifiers::SHIFT);
+                    let backward =
+                        key.code == KeyCode::BackTab || key.modifiers.contains(KeyModifiers::SHIFT);
                     handle_tab_completion(&mut prompt, backward);
                     self.mode = FileMode::Prompt(prompt);
                     return FileAction::Consumed;
@@ -671,11 +613,7 @@ impl FilePanel {
                 match read_sql_file(&resolved_path) {
                     Ok(content) => {
                         let status = format_opened_status(&resolved_path, &content);
-                        FileAction::Opened {
-                            path: resolved_path,
-                            content,
-                            status,
-                        }
+                        FileAction::Opened { path: resolved_path, content, status }
                     }
                     Err(e) => {
                         prompt.error = Some(format!("{e:#}"));
@@ -693,13 +631,8 @@ impl FilePanel {
                     return FileAction::Consumed;
                 }
                 if resolved_path.exists() {
-                    let msg = format!(
-                        "Le fichier « {display_path} » existe déjà. Écraser ? (o/n)"
-                    );
-                    self.mode = FileMode::ConfirmOverwrite {
-                        display_path,
-                        resolved_path,
-                    };
+                    let msg = format!("Le fichier « {display_path} » existe déjà. Écraser ? (o/n)");
+                    self.mode = FileMode::ConfirmOverwrite { display_path, resolved_path };
                     return FileAction::Status(msg);
                 }
                 match write_sql_file(&resolved_path, current_sql) {
@@ -819,11 +752,7 @@ fn draw_prompt(f: &mut Frame, prompt: &mut PathPrompt, area: Rect) {
         PromptKind::Save => " Enregistrer le fichier SQL ",
         PromptKind::SaveAs => " Enregistrer le fichier SQL sous ",
     };
-    let border_color = if prompt.error.is_some() {
-        Color::Yellow
-    } else {
-        Color::Cyan
-    };
+    let border_color = if prompt.error.is_some() { Color::Yellow } else { Color::Cyan };
     let block = Block::bordered()
         .border_type(BorderType::Thick)
         .border_style(Style::default().fg(border_color))
@@ -878,8 +807,8 @@ fn draw_prompt(f: &mut Frame, prompt: &mut PathPrompt, area: Rect) {
                 ]))
             })
             .collect();
-        let list = List::new(items)
-            .highlight_style(Style::default().add_modifier(Modifier::REVERSED));
+        let list =
+            List::new(items).highlight_style(Style::default().add_modifier(Modifier::REVERSED));
         let mut state = ListState::default().with_selected(prompt.selected_candidate);
         f.render_stateful_widget(list, chunks[idx], &mut state);
         idx += 1;
@@ -944,16 +873,8 @@ fn centered_rect(area: Rect, max_width: u16, height: u16) -> Rect {
 }
 
 fn line_count_label(content: &str) -> String {
-    let lines = if content.is_empty() {
-        0
-    } else {
-        content.lines().count()
-    };
-    if lines <= 1 {
-        format!("{lines} ligne")
-    } else {
-        format!("{lines} lignes")
-    }
+    let lines = if content.is_empty() { 0 } else { content.lines().count() };
+    if lines <= 1 { format!("{lines} ligne") } else { format!("{lines} lignes") }
 }
 
 fn format_opened_status(path: &Path, content: &str) -> String {
@@ -966,11 +887,7 @@ fn format_opened_status(path: &Path, content: &str) -> String {
 }
 
 fn format_saved_status(path: &Path, content: &str) -> String {
-    format!(
-        "Enregistré : {} ({})",
-        path.display(),
-        line_count_label(content)
-    )
+    format!("Enregistré : {} ({})", path.display(), line_count_label(content))
 }
 
 fn format_quit_question(modified_tabs: &[String]) -> String {
@@ -991,9 +908,7 @@ fn format_quit_question(modified_tabs: &[String]) -> String {
 
 fn format_quit_status(modified_tabs: &[String]) -> String {
     match modified_tabs {
-        [only] => format!(
-            "Modifications non enregistrées dans « {only} » : quitter ? (o/n)"
-        ),
+        [only] => format!("Modifications non enregistrées dans « {only} » : quitter ? (o/n)"),
         many => format!(
             "{} onglets ont des modifications non enregistrées : quitter ? (o/n)",
             many.len()
@@ -1017,8 +932,12 @@ mod tests {
     impl TempDir {
         fn new(tag: &str) -> Self {
             let n = TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir()
-                .join(format!("pgadmin4_tui_files_{}_{}_{}", std::process::id(), tag, n));
+            let path = std::env::temp_dir().join(format!(
+                "pgadmin4_tui_files_{}_{}_{}",
+                std::process::id(),
+                tag,
+                n
+            ));
             let _ = fs::remove_dir_all(&path);
             fs::create_dir_all(&path).unwrap();
             Self { path }
@@ -1293,7 +1212,8 @@ mod tests {
     fn make_test_app() -> crate::app::App {
         use crate::config::{Config, Server};
         let cfg = Config {
-            servers: vec![Server { group: None,
+            servers: vec![Server {
+                group: None,
                 name: "local".into(),
                 host: "localhost".into(),
                 port: crate::testenv::port(),
@@ -1454,9 +1374,7 @@ mod tests {
             version_num: 170000,
             refresh_parent: app.nodes[0].key(),
             expand_schema_first: None,
-            kind: FormInitKind::CreateSchema {
-                default_owner_hint: "postgres".into(),
-            },
+            kind: FormInitKind::CreateSchema { default_owner_hint: "postgres".into() },
         });
         assert!(app.forms.is_open());
         app.on_key(key_mod(KeyCode::Char('s'), KeyModifiers::CONTROL));
@@ -1477,8 +1395,8 @@ mod tests {
     #[test]
     #[ignore = "nécessite PostgreSQL sur localhost:55432 (base demo, schéma ventes)"]
     fn integration_open_sql_file_and_execute_on_demo() {
-        use std::time::{Duration, Instant};
         use crate::app::NodeKind;
+        use std::time::{Duration, Instant};
 
         let tmp = TempDir::new("pg_exec");
         let sql_file = tmp.path.join("clients_count.sql");

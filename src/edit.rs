@@ -231,7 +231,11 @@ impl GridEdit {
         self.editable_target_for("Édition", in_dashboard)
     }
 
-    fn editable_target_for(&self, action: &str, in_dashboard: bool) -> std::result::Result<&EditTarget, String> {
+    fn editable_target_for(
+        &self,
+        action: &str,
+        in_dashboard: bool,
+    ) -> std::result::Result<&EditTarget, String> {
         if in_dashboard {
             return Err(format!("{action} impossible dans le tableau de bord."));
         }
@@ -307,7 +311,9 @@ impl GridEdit {
             all_cols: res.columns.clone(),
             pk_values,
         }));
-        Ok(format!("Édition de « {col_name} » · Entrée : valider · Ctrl+N : NULL · Échap : annuler"))
+        Ok(format!(
+            "Édition de « {col_name} » · Entrée : valider · Ctrl+N : NULL · Échap : annuler"
+        ))
     }
 
     /// Mode lot : l'éditeur ouvert part de la valeur en attente plutôt que de la valeur en base.
@@ -357,11 +363,7 @@ impl GridEdit {
                     return ModalAction::Consumed;
                 }
                 if key.code == KeyCode::Enter {
-                    let new_val = if ed.is_null {
-                        None
-                    } else {
-                        Some(ed.input.lines().join("\n"))
-                    };
+                    let new_val = if ed.is_null { None } else { Some(ed.input.lines().join("\n")) };
                     if new_val == ed.original {
                         self.mode = EditMode::Idle;
                         return ModalAction::Cancel("Aucune modification.".into());
@@ -590,7 +592,11 @@ pub fn compute_visible_columns(
     }
 }
 
-fn layout_from(widths_all: &[usize], start: usize, available: usize) -> (Vec<usize>, Vec<Constraint>, bool) {
+fn layout_from(
+    widths_all: &[usize],
+    start: usize,
+    available: usize,
+) -> (Vec<usize>, Vec<Constraint>, bool) {
     let mut used = 0usize;
     let mut cols = Vec::new();
     let mut widths = Vec::new();
@@ -629,7 +635,10 @@ pub fn resolve_pk_indices(pk_cols: &[String], result_cols: &[String]) -> Option<
 }
 
 /// Extrait les valeurs de clé primaire d'une ligne. Échoue si une valeur est absente ou `NULL`.
-pub fn extract_pk_values(row: &[Option<String>], pk_indices: &[usize]) -> Result<Vec<Option<String>>> {
+pub fn extract_pk_values(
+    row: &[Option<String>],
+    pk_indices: &[usize],
+) -> Result<Vec<Option<String>>> {
     if pk_indices.is_empty() {
         return Err(anyhow!("aucune colonne de clé primaire"));
     }
@@ -728,7 +737,8 @@ pub async fn fetch_primary_key(db: &Db, schema: &str, table: &str) -> Result<Vec
 
 /// Exécute la mise à jour d'une cellule et renvoie la ligne rafraîchie (ou `None` si introuvable).
 pub async fn update_cell(db: &Db, req: &UpdateRequest) -> Result<Option<Vec<Option<String>>>> {
-    let sql = build_update_sql(&req.schema, &req.table, &req.col_name, &req.pk_cols, &req.all_cols)?;
+    let sql =
+        build_update_sql(&req.schema, &req.table, &req.col_name, &req.pk_cols, &req.all_cols)?;
     let rows = db.query_text_params(&sql, &req.params).await?;
     Ok(rows.into_iter().next())
 }
@@ -829,10 +839,8 @@ mod tests {
     #[test]
     fn pk_summary_formats_and_truncates() {
         let long = "a".repeat(30);
-        let summary = format_pk_summary(
-            &["id".into(), "code".into()],
-            &[Some("7".into()), Some(long)],
-        );
+        let summary =
+            format_pk_summary(&["id".into(), "code".into()], &[Some("7".into()), Some(long)]);
         assert!(summary.starts_with("id = 7, code = "));
         assert!(summary.ends_with('…'));
     }
@@ -840,7 +848,8 @@ mod tests {
     #[test]
     fn visible_columns_follows_cell_cursor() {
         // 6 colonnes de largeur 10 (+ 2 d'espacement = 12) ; largeur disponible = 35 -> 3 colonnes tiennent (10+2+10+2+10 = 34).
-        let cols = ["col_000001", "col_000002", "col_000003", "col_000004", "col_000005", "col_000006"];
+        let cols =
+            ["col_000001", "col_000002", "col_000003", "col_000004", "col_000005", "col_000006"];
         let res = sample_result(&cols, vec![vec![Some("val"); 6]]);
         let mut offset = 0;
 
@@ -892,7 +901,14 @@ mod tests {
         assert!(err.contains("tableau de bord"));
 
         // Table sans clé primaire
-        ge.set_table_source(0, "demo".into(), "edit_test".into(), "sans_pk".into(), vec![], &res.columns);
+        ge.set_table_source(
+            0,
+            "demo".into(),
+            "edit_test".into(),
+            "sans_pk".into(),
+            vec![],
+            &res.columns,
+        );
         assert!(!ge.is_editable());
         let err = ge.start_delete(Some(0), &res, false).unwrap_err();
         assert!(err.contains("edit_test.sans_pk") && err.contains("clé primaire"));
@@ -900,10 +916,7 @@ mod tests {
 
     #[test]
     fn cell_edit_text_null_and_cancel() {
-        let res = sample_result(
-            &["id", "nom", "note"],
-            vec![vec![Some("1"), Some("abc"), None]],
-        );
+        let res = sample_result(&["id", "nom", "note"], vec![vec![Some("1"), Some("abc"), None]]);
         let mut ge = GridEdit::default();
         ge.set_table_source(
             0,
@@ -1012,14 +1025,15 @@ mod tests {
     #[test]
     #[ignore = "nécessite PostgreSQL sur localhost:55432 (base demo, schéma edit_test)"]
     fn integration_postgres_edit_and_delete() {
-        use std::time::Duration;
-        use ratatui::Terminal;
-        use ratatui::backend::TestBackend;
         use crate::app::{App, Focus};
         use crate::config::{Config, Server};
         use crate::tls::SslMode;
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+        use std::time::Duration;
 
-        let server = Server { group: None,
+        let server = Server {
+            group: None,
             name: "test".into(),
             host: "localhost".into(),
             port: crate::testenv::port(),

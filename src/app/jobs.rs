@@ -66,7 +66,13 @@ impl App {
             match done.scope {
                 ConnScope::Shared => {
                     self.conns.insert(done.key.clone(), db.clone());
-                    self.complete.load_catalog(done.key.clone(), db, &self.rt, &self.templates, true);
+                    self.complete.load_catalog(
+                        done.key.clone(),
+                        db,
+                        &self.rt,
+                        &self.templates,
+                        true,
+                    );
                 }
                 ConnScope::TabDedicated(id) => {
                     self.transactions.set_conn(id, done.key.clone(), db);
@@ -93,12 +99,7 @@ impl App {
                     self.ssh_host_key.open(*prompt);
                     format!("Vérification de la clé SSH requise pour {pattern}")
                 }
-                AuthRetryKind::SshPassword {
-                    ssh_host,
-                    ssh_port,
-                    ssh_user,
-                    reason,
-                } => {
+                AuthRetryKind::SshPassword { ssh_host, ssh_port, ssh_user, reason } => {
                     self.auth.open_ssh_password_prompt(
                         srv_idx,
                         &ssh_host,
@@ -143,17 +144,20 @@ impl App {
                 if self.schema_diff.is_open() {
                     self.schema_diff.set_error(msg.clone());
                 }
-                let warn = pending.and_then(|p| self.history.record(p.finish_err(msg.clone(), done.elapsed_ms)).err());
+                let warn = pending.and_then(|p| {
+                    self.history.record(p.finish_err(msg.clone(), done.elapsed_ms)).err()
+                });
                 if let Some(id) = done.tab_id
                     && let Some(tab) = self.tabs.get_mut_by_id(id)
                     && tab.pager.phase == pager::PagerPhase::LoadingMore
                 {
-                    tab.pager
-                        .apply_status(pager::PagerFetchStatus::Cancelled, self.max_rows);
+                    tab.pager.apply_status(pager::PagerFetchStatus::Cancelled, self.max_rows);
                 }
                 let routed = done.tab_id.and_then(|id| self.tabs.route_error(id, msg.clone()));
                 let base = match routed {
-                    Some(Routed { tab_title, is_active: false }) => format!("Erreur ({tab_title}) : {msg}"),
+                    Some(Routed { tab_title, is_active: false }) => {
+                        format!("Erreur ({tab_title}) : {msg}")
+                    }
                     _ => format!("Erreur : {msg}"),
                 };
                 self.status = match warn {
@@ -183,7 +187,10 @@ impl App {
                     }
                 }
                 self.insert_nodes(parent, |p| {
-                    items.into_iter().map(|t| p.child(NodeKind::Table, t.name, Some(t.oid))).collect()
+                    items
+                        .into_iter()
+                        .map(|t| p.child(NodeKind::Table, t.name, Some(t.oid)))
+                        .collect()
                 });
                 if let Some(plan) = self.forms.take_pending_refresh_for(&parent_key) {
                     self.finish_form_refresh(&parent_key, plan);
@@ -226,7 +233,8 @@ impl App {
                     items
                         .into_iter()
                         .map(|r| {
-                            let kind = if r.can_login { NodeKind::LoginRole } else { NodeKind::GroupRole };
+                            let kind =
+                                if r.can_login { NodeKind::LoginRole } else { NodeKind::GroupRole };
                             p.child(kind, r.name, Some(r.oid))
                         })
                         .collect()
@@ -245,7 +253,8 @@ impl App {
                 }
             }
             Ok(Outcome::Rows { res, status }) => {
-                let warn = pending.and_then(|p| self.history.record(p.finish_ok(&res, done.elapsed_ms)).err());
+                let warn = pending
+                    .and_then(|p| self.history.record(p.finish_ok(&res, done.elapsed_ms)).err());
                 let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
                 let base = match self.tabs.route_rows(target_id, res) {
                     Some(routed) => {
@@ -272,7 +281,10 @@ impl App {
             }
             Ok(Outcome::TablePreview { res, status, server, db, schema, table, pk_cols }) => {
                 let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
-                if let Some(routed) = self.tabs.route_table_preview(target_id, res, server, db, schema, table, pk_cols) {
+                if let Some(routed) = self
+                    .tabs
+                    .route_table_preview(target_id, res, server, db, schema, table, pk_cols)
+                {
                     if routed.is_active {
                         self.export.close();
                     }
@@ -293,7 +305,10 @@ impl App {
                     last = self.tabs.route_row_inserted(target_id, Some(row));
                 }
                 if let Some((routed, _)) = last {
-                    self.status = format_routed_status(&routed, format!("{n} ligne(s) collée(s) et insérée(s) (une transaction)."));
+                    self.status = format_routed_status(
+                        &routed,
+                        format!("{n} ligne(s) collée(s) et insérée(s) (une transaction)."),
+                    );
                 }
             }
             Ok(Outcome::BatchSaved(saved)) => {
@@ -304,14 +319,18 @@ impl App {
             }
             Ok(Outcome::RowDeleted { row_idx, affected }) => {
                 let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
-                if let Some((routed, msg)) = self.tabs.route_row_deleted(target_id, row_idx, affected) {
+                if let Some((routed, msg)) =
+                    self.tabs.route_row_deleted(target_id, row_idx, affected)
+                {
                     self.status = format_routed_status(&routed, msg);
                 }
             }
             Ok(Outcome::InsertFormReady { server, db, schema, table, columns }) => {
                 let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
                 let expected = (server, db, schema, table);
-                if let Some((routed, res)) = self.tabs.route_insert_form_ready(target_id, &expected, columns) {
+                if let Some((routed, res)) =
+                    self.tabs.route_insert_form_ready(target_id, &expected, columns)
+                {
                     let msg = match res {
                         Ok(m) | Err(m) => m,
                     };
@@ -351,13 +370,17 @@ impl App {
                     tab.edit.clear_source();
                     let keep_orig = tab.selected_original_row();
                     let same_shape = tab.result.columns == snap.table.columns;
-                    let next_orig = sessions::preserve_selection_by_pid(&tab.result, keep_orig, &snap.table);
+                    let next_orig =
+                        sessions::preserve_selection_by_pid(&tab.result, keep_orig, &snap.table);
                     tab.result = snap.table;
                     if same_shape {
                         // Garde la sélection sur le même PID entre deux rafraîchissements.
                         if tab.grid_view.is_active() {
-                            tab.grid_view
-                                .rebuild_keeping_row(&tab.result, next_orig, &mut tab.result_state);
+                            tab.grid_view.rebuild_keeping_row(
+                                &tab.result,
+                                next_orig,
+                                &mut tab.result_state,
+                            );
                         } else {
                             tab.result_state.select(next_orig);
                         }
@@ -366,15 +389,21 @@ impl App {
                         tab.reset_result_view();
                         self.export.close();
                     }
-                    self.status = self
-                        .sessions
-                        .active_status()
-                        .unwrap_or_else(|| format!("{} · rafraîchi toutes les {} s", label, dashboard::REFRESH.as_secs()));
+                    self.status = self.sessions.active_status().unwrap_or_else(|| {
+                        format!(
+                            "{} · rafraîchi toutes les {} s",
+                            label,
+                            dashboard::REFRESH.as_secs()
+                        )
+                    });
                 }
             }
             Ok(Outcome::SessionDetailReady { pid, detail }) => match detail {
                 Some(d) => self.status = self.sessions.open_detail(d),
-                None => self.status = format!("Session PID {pid} introuvable (peut-être déjà terminée)."),
+                None => {
+                    self.status =
+                        format!("Session PID {pid} introuvable (peut-être déjà terminée).")
+                }
             },
             Ok(Outcome::SessionConfirmReady { signal, pid, detail }) => match detail {
                 Some(d) => {
@@ -385,7 +414,8 @@ impl App {
                     }
                 }
                 None => {
-                    self.status = format!("Session PID {pid} introuvable (peut-être déjà terminée).");
+                    self.status =
+                        format!("Session PID {pid} introuvable (peut-être déjà terminée).");
                     self.refresh_dashboard();
                 }
             },
@@ -409,9 +439,15 @@ impl App {
                 self.alter_objects.open(*loaded);
                 self.status = "F4 : modifiez puis Ctrl+S pour exécuter, Échap pour fermer.".into();
             }
-            Ok(Outcome::AlterRoleBundle(b)) => self.alter_role.finish_load_role(*b, &self.templates),
-            Ok(Outcome::AlterDatabaseBundle(b)) => self.alter_role.finish_load_database(*b, &self.templates),
-            Ok(Outcome::AlterSchemaBundle(b)) => self.alter_role.finish_load_schema(*b, &self.templates),
+            Ok(Outcome::AlterRoleBundle(b)) => {
+                self.alter_role.finish_load_role(*b, &self.templates)
+            }
+            Ok(Outcome::AlterDatabaseBundle(b)) => {
+                self.alter_role.finish_load_database(*b, &self.templates)
+            }
+            Ok(Outcome::AlterSchemaBundle(b)) => {
+                self.alter_role.finish_load_schema(*b, &self.templates)
+            }
             Ok(Outcome::AlterMiscReady(l)) => {
                 self.status = self.create_obj.open_form(crate::alter_misc::into_form(*l));
             }
@@ -420,7 +456,13 @@ impl App {
             }
             Ok(Outcome::FormExecuted(refresh)) => {
                 if let Some(db) = self.conns.get(&done.key).cloned() {
-                    self.complete.load_catalog(done.key.clone(), db, &self.rt, &self.templates, true);
+                    self.complete.load_catalog(
+                        done.key.clone(),
+                        db,
+                        &self.rt,
+                        &self.templates,
+                        true,
+                    );
                 }
                 self.alter_on_executed();
                 self.forms.on_executed(refresh.clone());
@@ -441,7 +483,8 @@ impl App {
             Ok(Outcome::ImportReady(init)) => {
                 let target = format!("{}.{}", init.schema, init.table);
                 self.import.open(*init);
-                self.status = format!("Import de données dans {target} · Tab : compléter · Ctrl+S : lancer");
+                self.status =
+                    format!("Import de données dans {target} · Tab : compléter · Ctrl+S : lancer");
             }
             Ok(Outcome::ImportFinished(res)) => {
                 self.status = self.import.on_finished(&res);
@@ -470,8 +513,9 @@ impl App {
                 }
                 match tx_out.result {
                     Ok(res) => {
-                        let warn = pending
-                            .and_then(|p| self.history.record(p.finish_ok(&res, tx_out.elapsed_ms)).err());
+                        let warn = pending.and_then(|p| {
+                            self.history.record(p.finish_ok(&res, tx_out.elapsed_ms)).err()
+                        });
                         let extra = if res.truncated { " (tronqué)" } else { "" };
                         let raw = format!("{}{extra} · {} ms", res.message, tx_out.elapsed_ms);
                         let status = transaction::format_query_status(
@@ -573,7 +617,8 @@ impl App {
                         }
                         match ctrl.post {
                             TxPostAction::None => {
-                                let msg = format!("{} · {} ms", ctrl.op.done_label(), ctrl.elapsed_ms);
+                                let msg =
+                                    format!("{} · {} ms", ctrl.op.done_label(), ctrl.elapsed_ms);
                                 let is_active = self.tabs.active_id() == target_id;
                                 self.status = match self.tabs.get_by_id(target_id) {
                                     Some(tab) if !is_active => format!("[{}] {msg}", tab.title()),
@@ -581,14 +626,17 @@ impl App {
                                 };
                             }
                             TxPostAction::SwitchToAutoCommit => {
-                                self.status = format!("{} · Mode auto-commit activé.", ctrl.op.done_label());
+                                self.status =
+                                    format!("{} · Mode auto-commit activé.", ctrl.op.done_label());
                             }
                             TxPostAction::CloseTab => {
                                 self.transactions.remove_tab(target_id);
                                 self.view = View::Query;
                                 self.export.close();
                                 self.status = match self.tabs.close_by_id(target_id) {
-                                    Some(t) => format!("{} · Onglet « {t} » fermé.", ctrl.op.done_label()),
+                                    Some(t) => {
+                                        format!("{} · Onglet « {t} » fermé.", ctrl.op.done_label())
+                                    }
                                     None => format!(
                                         "{} · Impossible de fermer le dernier onglet.",
                                         ctrl.op.done_label()
@@ -615,7 +663,8 @@ impl App {
                 match batch.error {
                     Some((tab_id, title, msg)) => {
                         let _ = self.tabs.route_error(tab_id, msg.clone());
-                        self.status = format!("Erreur {} sur « {title} » : {msg}", batch.op.busy_label());
+                        self.status =
+                            format!("Erreur {} sur « {title} » : {msg}", batch.op.busy_label());
                     }
                     None => {
                         let modified = self.tabs.modified_tab_titles();
@@ -706,9 +755,7 @@ impl App {
                             } else {
                                 format!("{} : {status}", tab.title())
                             };
-                            if is_active
-                                && let Some(action) = out.pending_action
-                            {
+                            if is_active && let Some(action) = out.pending_action {
                                 self.execute_grid_action(action);
                             }
                         }
@@ -724,8 +771,7 @@ impl App {
             Ok(Outcome::PagerClosed) => {
                 let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
                 if let Some(tab) = self.tabs.get_mut_by_id(target_id) {
-                    tab.pager
-                        .apply_status(pager::PagerFetchStatus::Cancelled, self.max_rows);
+                    tab.pager.apply_status(pager::PagerFetchStatus::Cancelled, self.max_rows);
                     let n = pager::format_count(tab.result.rows.len());
                     self.status = format!("Curseur fermé · {n} lignes chargées conservées.");
                 }
@@ -743,7 +789,8 @@ impl App {
                     self.conns.insert(k, db);
                 }
                 let target_id = done.tab_id.unwrap_or_else(|| self.tabs.active_id());
-                let summary = format!("{} · {} ms", report.to_query_result().message, done.elapsed_ms);
+                let summary =
+                    format!("{} · {} ms", report.to_query_result().message, done.elapsed_ms);
                 if let Some(routed) = self.tabs.route_schema_diff(target_id, *report) {
                     if routed.is_active {
                         self.export.close();
@@ -778,8 +825,13 @@ impl App {
 
     /// Lance `job` rattaché à l'onglet actif sur la connexion utilitaire partagée
     /// (aperçu, propriétés, DDL, droits, édition de grille, EXPLAIN).
-    pub(super) fn spawn_for_tab<F, Fut>(&mut self, srv: usize, db: &str, label: impl Into<String>, job: F)
-    where
+    pub(super) fn spawn_for_tab<F, Fut>(
+        &mut self,
+        srv: usize,
+        db: &str,
+        label: impl Into<String>,
+        job: F,
+    ) where
         F: FnOnce(Arc<Db>, Arc<Templates>) -> Fut + Send + 'static,
         Fut: Future<Output = Result<Outcome>> + Send + 'static,
     {
@@ -801,7 +853,15 @@ impl App {
         Fut: Future<Output = Result<Outcome>> + Send + 'static,
     {
         let boxed: BoxJob = Box::new(move |conn, tpl| Box::pin(job(conn, tpl)));
-        self.spawn_boxed(srv, db, Some(tab_id), ConnScope::TabDedicated(tab_id), label.into(), boxed, None);
+        self.spawn_boxed(
+            srv,
+            db,
+            Some(tab_id),
+            ConnScope::TabDedicated(tab_id),
+            label.into(),
+            boxed,
+            None,
+        );
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -885,11 +945,7 @@ impl App {
                                         }),
                                         "Clé SSH inconnue".to_string(),
                                     ),
-                                    SshError::PasswordRequired {
-                                        ssh_host,
-                                        ssh_user,
-                                        reason,
-                                    } => (
+                                    SshError::PasswordRequired { ssh_host, ssh_user, reason } => (
                                         Some(AuthRetry {
                                             kind: AuthRetryKind::SshPassword {
                                                 ssh_host,
@@ -964,7 +1020,15 @@ impl App {
             let start = Instant::now();
             let outcome = job(conn, templates).await;
             let elapsed_ms = start.elapsed().as_millis() as u64;
-            let _ = tx.send(Done { key, tab_id, scope, new_conn, outcome, elapsed_ms, auth_retry: None });
+            let _ = tx.send(Done {
+                key,
+                tab_id,
+                scope,
+                new_conn,
+                outcome,
+                elapsed_ms,
+                auth_retry: None,
+            });
         });
     }
 
@@ -983,7 +1047,9 @@ impl App {
                 });
                 self.status = "Annulation demandée…".into();
             }
-            None => self.status = "Connexion en cours : annulation impossible pour l'instant.".into(),
+            None => {
+                self.status = "Connexion en cours : annulation impossible pour l'instant.".into()
+            }
         }
     }
 }

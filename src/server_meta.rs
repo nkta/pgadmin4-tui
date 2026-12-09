@@ -12,18 +12,8 @@ use crate::config::Server;
 use crate::transaction::{TxMode, TxState, TxStatus};
 
 /// Palette de préréglages cyclables avec `Alt+←` / `Alt+→` dans la modale serveur.
-pub const COLOR_PRESETS: &[&str] = &[
-    "",
-    "red",
-    "orange",
-    "yellow",
-    "green",
-    "cyan",
-    "blue",
-    "magenta",
-    "pink",
-    "teal",
-];
+pub const COLOR_PRESETS: &[&str] =
+    &["", "red", "orange", "yellow", "green", "cyan", "blue", "magenta", "pink", "teal"];
 
 /// Analyse une couleur exprimée par nom (français ou anglais) ou en hexadécimal (`#RGB` / `#RRGGBB`).
 pub fn parse_color(raw: &str) -> Option<Color> {
@@ -64,9 +54,7 @@ pub fn parse_color(raw: &str) -> Option<Color> {
         "teal" | "sarcelle" => Some(Color::Rgb(20, 184, 166)),
         "white" | "blanc" | "blanche" => Some(Color::White),
         "gray" | "grey" | "gris" | "grise" => Some(Color::Gray),
-        "darkgray" | "dark-gray" | "darkgrey" | "dark-grey" | "gris-fonce" => {
-            Some(Color::DarkGray)
-        }
+        "darkgray" | "dark-gray" | "darkgrey" | "dark-grey" | "gris-fonce" => Some(Color::DarkGray),
         _ => None,
     }
 }
@@ -111,9 +99,7 @@ pub fn validate_color(raw: &str) -> Result<Option<String>, String> {
 /// Passe au préréglage de couleur suivant ou précédent.
 pub fn cycle_color_preset(current: &str, forward: bool) -> &'static str {
     let cur = current.trim().to_lowercase();
-    let idx = COLOR_PRESETS
-        .iter()
-        .position(|p| p.eq_ignore_ascii_case(&cur));
+    let idx = COLOR_PRESETS.iter().position(|p| p.eq_ignore_ascii_case(&cur));
     match idx {
         Some(i) => {
             let len = COLOR_PRESETS.len();
@@ -140,11 +126,7 @@ pub fn contrast_fg(bg: Color) -> Color {
     match bg {
         Color::Rgb(r, g, b) => {
             let luma = 0.299 * (r as f32) + 0.587 * (g as f32) + 0.114 * (b as f32);
-            if luma >= 150.0 {
-                Color::Black
-            } else {
-                Color::White
-            }
+            if luma >= 150.0 { Color::Black } else { Color::White }
         }
         Color::Red | Color::Blue | Color::Magenta | Color::DarkGray | Color::Black => Color::White,
         _ => Color::Black,
@@ -171,9 +153,7 @@ pub fn server_tree_spans(label: &str, server: Option<&Server>) -> Vec<Span<'stat
     if read_only {
         spans.push(Span::styled(
             " [RO]",
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
         ));
     }
     spans
@@ -204,19 +184,13 @@ pub fn decorate_editor_title(base_line: Line<'static>, server: Option<&Server>) 
         if let Some(first) = spans.first_mut() {
             first.style = first.style.fg(c).add_modifier(Modifier::BOLD);
         }
-        spans.insert(
-            0,
-            Span::styled(" ●", Style::default().fg(c).add_modifier(Modifier::BOLD)),
-        );
+        spans.insert(0, Span::styled(" ●", Style::default().fg(c).add_modifier(Modifier::BOLD)));
     }
 
     if read_only {
         spans.push(Span::styled(
             " LECTURE SEULE ",
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(Color::Black).bg(Color::Yellow).add_modifier(Modifier::BOLD),
         ));
         spans.push(Span::raw(" "));
     }
@@ -227,30 +201,19 @@ pub fn decorate_editor_title(base_line: Line<'static>, server: Option<&Server>) 
 /// Style de pastille d'onglet dans la barre d'onglets (et marqueur couleur optionnel pour un onglet inactif).
 pub fn tab_pill_style(active: bool, server: Option<&Server>) -> (Style, Option<Span<'static>>) {
     match server.and_then(server_color) {
-        Some(c) if active => (
-            Style::default()
-                .fg(contrast_fg(c))
-                .bg(c)
-                .add_modifier(Modifier::BOLD),
-            None,
-        ),
+        Some(c) if active => {
+            (Style::default().fg(contrast_fg(c)).bg(c).add_modifier(Modifier::BOLD), None)
+        }
         Some(c) => (
             Style::default().fg(Color::White).bg(Color::DarkGray),
             Some(Span::styled(
                 "● ",
-                Style::default()
-                    .fg(c)
-                    .bg(Color::DarkGray)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(c).bg(Color::DarkGray).add_modifier(Modifier::BOLD),
             )),
         ),
-        None if active => (
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-            None,
-        ),
+        None if active => {
+            (Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD), None)
+        }
         None => (Style::default().fg(Color::White).bg(Color::DarkGray), None),
     }
 }
@@ -311,7 +274,8 @@ mod tests {
     use crate::tls::SslMode;
 
     fn sample_server(name: &str, color: Option<&str>, read_only: bool) -> Server {
-        Server { group: None,
+        Server {
+            group: None,
             name: name.into(),
             host: "localhost".into(),
             port: 5432,
@@ -428,14 +392,8 @@ mod tests {
         assert_eq!(decorated.spans[0].style.fg, Some(Color::Rgb(225, 29, 72)));
 
         let tx_auto = TxState::default();
-        assert_eq!(
-            editor_border_color(&tx_auto, true, Some(&ro_prod)),
-            Color::Rgb(225, 29, 72)
-        );
-        assert_eq!(
-            editor_border_color(&tx_auto, false, Some(&ro_prod)),
-            Color::Rgb(225, 29, 72)
-        );
+        assert_eq!(editor_border_color(&tx_auto, true, Some(&ro_prod)), Color::Rgb(225, 29, 72));
+        assert_eq!(editor_border_color(&tx_auto, false, Some(&ro_prod)), Color::Rgb(225, 29, 72));
 
         let tree = server_tree_spans("prod", Some(&ro_prod));
         let tree_text: String = tree.iter().map(|s| s.content.as_ref()).collect();
@@ -524,16 +482,10 @@ mod tests {
         // 1) Rendu TUI : badge LECTURE SEULE visible + couleur serveur appliquée
         let backend = TestBackend::new(120, 32);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal
-            .draw(|f| crate::ui::draw(f, &mut app))
-            .unwrap();
+        terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let buf = terminal.backend().buffer();
         let all_text: String = (0..32)
-            .map(|y| {
-                (0..120)
-                    .map(|x| buf[(x, y)].symbol())
-                    .collect::<String>()
-            })
+            .map(|y| (0..120).map(|x| buf[(x, y)].symbol()).collect::<String>())
             .collect::<Vec<_>>()
             .join("\n");
         assert!(all_text.contains("LECTURE SEULE"), "badge manquant dans :\n{all_text}");
@@ -643,8 +595,6 @@ mod tests {
         );
 
         // Nettoyage du schéma de test.
-        let _ = rw_db
-            .run("DROP SCHEMA IF EXISTS test_serveurs_couleur CASCADE")
-            .await;
+        let _ = rw_db.run("DROP SCHEMA IF EXISTS test_serveurs_couleur CASCADE").await;
     }
 }

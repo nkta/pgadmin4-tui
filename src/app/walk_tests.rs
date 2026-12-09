@@ -50,15 +50,18 @@ fn integration_parcours_complet_arbre() {
     // 1. Tout déplier, en se limitant à la base demo et aux schémas utilisateur.
     let skip = |n: &Node| {
         (n.kind == NodeKind::Database && n.label != "demo")
-            || (n.kind == NodeKind::Schema && (n.label.starts_with("pg_") || n.label == "information_schema"))
+            || (n.kind == NodeKind::Schema
+                && (n.label.starts_with("pg_") || n.label == "information_schema"))
     };
     let mut errors = Vec::new();
     let mut done = std::collections::HashSet::new();
     loop {
-        let next = app
-            .nodes
-            .iter()
-            .position(|n| !n.expanded && !n.kind.is_leaf() && !skip(n) && !done.contains(&format!("{:?}", n.key())));
+        let next = app.nodes.iter().position(|n| {
+            !n.expanded
+                && !n.kind.is_leaf()
+                && !skip(n)
+                && !done.contains(&format!("{:?}", n.key()))
+        });
         let Some(idx) = next else { break };
         let node = app.nodes[idx].clone();
         done.insert(format!("{:?}", node.key()));
@@ -95,7 +98,8 @@ fn integration_parcours_complet_arbre() {
         checked += 1;
     }
     // 3. Tableau de bord du serveur puis de la base demo, onglets 1 à 5.
-    let demo = app.nodes.iter().position(|n| n.kind == NodeKind::Database && n.label == "demo").unwrap();
+    let demo =
+        app.nodes.iter().position(|n| n.kind == NodeKind::Database && n.label == "demo").unwrap();
     for target in [0, demo] {
         app.selected = target;
         app.focus = Focus::Tree;
@@ -111,7 +115,11 @@ fn integration_parcours_complet_arbre() {
             }
             wait_idle(&mut app, &mut term);
             if app.status.starts_with("Erreur") {
-                errors.push(format!("tableau de bord {} onglet {tab} : {}", describe(&app.nodes[target]), app.status));
+                errors.push(format!(
+                    "tableau de bord {} onglet {tab} : {}",
+                    describe(&app.nodes[target]),
+                    app.status
+                ));
             }
         }
         app.focus = Focus::Tree;
@@ -135,11 +143,19 @@ fn perf_dix_mille_tables() {
     let mut app = App::new(Config { servers: vec![srv] }).unwrap();
     let mut term = Terminal::new(TestBackend::new(160, 50)).unwrap();
     let open = |app: &mut App, kind: NodeKind, label: &str, term: &mut Terminal<TestBackend>| {
-        let idx = app.nodes.iter().position(|n| n.kind == kind && n.label == label).unwrap_or_else(|| panic!("{label}"));
+        let idx = app
+            .nodes
+            .iter()
+            .position(|n| n.kind == kind && n.label == label)
+            .unwrap_or_else(|| panic!("{label}"));
         let t = Instant::now();
         app.expand_at(idx);
         wait_idle(app, term);
-        eprintln!("dépliage {label:<10} {:>6} ms ({} nœuds)", t.elapsed().as_millis(), app.nodes.len());
+        eprintln!(
+            "dépliage {label:<10} {:>6} ms ({} nœuds)",
+            t.elapsed().as_millis(),
+            app.nodes.len()
+        );
         idx
     };
     open(&mut app, NodeKind::Server, "t", &mut term);
@@ -148,7 +164,9 @@ fn perf_dix_mille_tables() {
     let tables = app
         .nodes
         .iter()
-        .position(|n| n.kind == NodeKind::Folder(Coll::Tables) && n.schema.as_deref() == Some("perf"))
+        .position(|n| {
+            n.kind == NodeKind::Folder(Coll::Tables) && n.schema.as_deref() == Some("perf")
+        })
         .unwrap();
     let t = Instant::now();
     app.expand_at(tables);
@@ -199,22 +217,50 @@ fn perf_dix_mille_tables_catalogue() {
         let tpl = crate::templates::Templates::new();
         let t = Instant::now();
         let (res, trunc) = crate::search::fetch_objects(&db, &tpl, "t12").await.unwrap();
-        eprintln!("recherche « t12 »   {:>6} ms ({} résultats, tronqué {trunc})", t.elapsed().as_millis(), res.len());
+        eprintln!(
+            "recherche « t12 »   {:>6} ms ({} résultats, tronqué {trunc})",
+            t.elapsed().as_millis(),
+            res.len()
+        );
         let t = Instant::now();
         let cat = crate::complete::fetch_catalog(&db, &tpl).await.unwrap();
-        eprintln!("catalogue           {:>6} ms ({} relations, {} colonnes)", t.elapsed().as_millis(), cat.relations.len(), cat.columns.len());
+        eprintln!(
+            "catalogue           {:>6} ms ({} relations, {} colonnes)",
+            t.elapsed().as_millis(),
+            cat.relations.len(),
+            cat.columns.len()
+        );
         let t = Instant::now();
         let snap = crate::schema_diff::fetch_schema_snapshot(&db, &tpl, "perf").await.unwrap();
-        eprintln!("instantané diff     {:>6} ms ({} tables)", t.elapsed().as_millis(), snap.tables.len());
+        eprintln!(
+            "instantané diff     {:>6} ms ({} tables)",
+            t.elapsed().as_millis(),
+            snap.tables.len()
+        );
         let t = Instant::now();
-        let erd = crate::erd::fetch_erd(&db, &tpl, "t".into(), "demo".into(), crate::erd::ErdScope::Schema { schema: "perf".into() })
-            .await
-            .unwrap();
-        eprintln!("ERD chargement      {:>6} ms ({} tables)", t.elapsed().as_millis(), erd.tables.len());
+        let erd = crate::erd::fetch_erd(
+            &db,
+            &tpl,
+            "t".into(),
+            "demo".into(),
+            crate::erd::ErdScope::Schema { schema: "perf".into() },
+        )
+        .await
+        .unwrap();
+        eprintln!(
+            "ERD chargement      {:>6} ms ({} tables)",
+            t.elapsed().as_millis(),
+            erd.tables.len()
+        );
         let t = Instant::now();
         let _ = crate::erd::compute_layout(&erd, false);
         eprintln!("ERD mise en page    {:>6} ms", t.elapsed().as_millis());
-        for line in ["SELECT * FROM perf.", "SELECT * FROM t99", "SELECT  FROM perf.t5000", "SELECT * FROM perf.t1 WHERE "] {
+        for line in [
+            "SELECT * FROM perf.",
+            "SELECT * FROM t99",
+            "SELECT  FROM perf.t5000",
+            "SELECT * FROM perf.t1 WHERE ",
+        ] {
             let lines = vec![line.to_string()];
             let cur = if line.contains("SELECT  ") { (0, 7) } else { (0, line.len()) };
             let t = Instant::now();
@@ -224,7 +270,10 @@ fn perf_dix_mille_tables_catalogue() {
                 let items = crate::complete::compute_candidates(&ctx, Some(&cat));
                 n = crate::complete::filter_and_rank(items, &ctx.prefix).len();
             }
-            eprintln!("complétion {line:<28} {:>6.2} ms ({n} candidats)", t.elapsed().as_secs_f64() * 50.0);
+            eprintln!(
+                "complétion {line:<28} {:>6.2} ms ({n} candidats)",
+                t.elapsed().as_secs_f64() * 50.0
+            );
         }
     });
 }

@@ -141,9 +141,7 @@ impl Db {
         let capturing_bg = Arc::clone(&capturing_notices);
         tokio::spawn(async move {
             // Les erreurs de connexion remontent lors de la requête suivante.
-            while let Some(msg) =
-                std::future::poll_fn(|cx| connection.poll_message(cx)).await
-            {
+            while let Some(msg) = std::future::poll_fn(|cx| connection.poll_message(cx)).await {
                 match msg {
                     Ok(AsyncMessage::Notice(db_err)) => {
                         if capturing_bg.load(Ordering::Acquire)
@@ -334,12 +332,7 @@ impl Db {
                         _ => {}
                     }
                 }
-                Ok(StatementExec {
-                    result: last,
-                    has_rows: last_has_rows,
-                    command_rows,
-                    notices,
-                })
+                Ok(StatementExec { result: last, has_rows: last_has_rows, command_rows, notices })
             }
             Err(err) => {
                 let connection_closed = err.is_closed();
@@ -400,7 +393,8 @@ impl Db {
         params: &[Option<String>],
     ) -> Result<Vec<Vec<Option<String>>>> {
         let wrapped: Vec<TextParam<'_>> = params.iter().map(|p| TextParam(p.as_deref())).collect();
-        let refs: Vec<&(dyn ToSql + Sync)> = wrapped.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
+        let refs: Vec<&(dyn ToSql + Sync)> =
+            wrapped.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
         let rows = self.client.query(sql, &refs).await.map_err(format_pg_error)?;
         Ok(rows
             .iter()
@@ -411,7 +405,8 @@ impl Db {
     /// Exécute une instruction paramétrée (UPDATE / DELETE) et renvoie le nombre de lignes affectées.
     pub async fn execute_text_params(&self, sql: &str, params: &[Option<String>]) -> Result<u64> {
         let wrapped: Vec<TextParam<'_>> = params.iter().map(|p| TextParam(p.as_deref())).collect();
-        let refs: Vec<&(dyn ToSql + Sync)> = wrapped.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
+        let refs: Vec<&(dyn ToSql + Sync)> =
+            wrapped.iter().map(|p| p as &(dyn ToSql + Sync)).collect();
         self.client.execute(sql, &refs).await.map_err(format_pg_error)
     }
 }

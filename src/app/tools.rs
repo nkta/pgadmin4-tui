@@ -9,7 +9,8 @@ impl App {
             return;
         };
         let Some(kind) = roles::GrantObjectKind::from_node_kind(n.kind) else {
-            self.status = "Droits disponibles sur une table, vue, séquence, fonction, schéma ou base.".into();
+            self.status =
+                "Droits disponibles sur une table, vue, séquence, fonction, schéma ou base.".into();
             return;
         };
         let (Some(oid), Some(db)) = (n.oid, n.db.clone()) else {
@@ -18,10 +19,16 @@ impl App {
         };
         let name = n.label.clone();
         self.view = View::Query;
-        self.spawn_for_tab(n.server, &db, format!("Droits de {name}"), move |conn, tpl| async move {
-            let (res, status) = roles::fetch_object_grants(&conn, &tpl, kind, oid, &name).await?;
-            Ok(Outcome::Rows { res, status })
-        });
+        self.spawn_for_tab(
+            n.server,
+            &db,
+            format!("Droits de {name}"),
+            move |conn, tpl| async move {
+                let (res, status) =
+                    roles::fetch_object_grants(&conn, &tpl, kind, oid, &name).await?;
+                Ok(Outcome::Rows { res, status })
+            },
+        );
     }
 
     /// Assistant GRANT / REVOKE (`G`) sur une table, vue, séquence, fonction, schéma ou base.
@@ -96,7 +103,8 @@ impl App {
             return;
         };
         if n.kind != NodeKind::Table {
-            self.status = "Sélectionne une table dans l'arbre pour importer des données (I).".into();
+            self.status =
+                "Sélectionne une table dans l'arbre pour importer des données (I).".into();
             return;
         }
         let (Some(db), Some(schema)) = (n.db.clone(), n.schema.clone()) else {
@@ -115,7 +123,8 @@ impl App {
                 .into_iter()
                 .map(ImportColumn::from_column_info)
                 .collect();
-            let base_dir = std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
+            let base_dir =
+                std::env::current_dir().unwrap_or_else(|_| std::path::PathBuf::from("."));
             Ok(Outcome::ImportReady(Box::new(ImportInit {
                 server: srv,
                 db: db_for_job,
@@ -165,10 +174,9 @@ impl App {
             return;
         };
         let target = match n.kind {
-            NodeKind::Database => Some(MaintenanceTarget::Database {
-                server: n.server,
-                db: n.label.clone(),
-            }),
+            NodeKind::Database => {
+                Some(MaintenanceTarget::Database { server: n.server, db: n.label.clone() })
+            }
             NodeKind::Schema => n.db.clone().map(|db| MaintenanceTarget::Schema {
                 server: n.server,
                 db,
@@ -354,7 +362,8 @@ impl App {
         {
             return;
         }
-        let ver = self.nodes.get(self.selected).and_then(|n| self.server_version(n.server)).unwrap_or(0);
+        let ver =
+            self.nodes.get(self.selected).and_then(|n| self.server_version(n.server)).unwrap_or(0);
         match forms::resolve_rename(&self.nodes, self.selected, ver) {
             Ok(init) => self.status = self.forms.open(init),
             Err(msg) => self.status = msg,
@@ -371,7 +380,8 @@ impl App {
         {
             return;
         }
-        let ver = self.nodes.get(self.selected).and_then(|n| self.server_version(n.server)).unwrap_or(0);
+        let ver =
+            self.nodes.get(self.selected).and_then(|n| self.server_version(n.server)).unwrap_or(0);
         // Objets globaux (tablespaces) : pas de base dans l'arbre → base de maintenance.
         let resolution = match self.nodes.get(self.selected) {
             Some(n) if n.db.is_none() && n.kind == NodeKind::Tablespace => {
@@ -385,25 +395,37 @@ impl App {
         match resolution {
             DropResolution::Open(init) => self.status = self.forms.open(*init),
             DropResolution::Rejected(msg) => self.status = msg,
-            DropResolution::FetchFunction { server, db, schema, oid, fallback_label, parent_key } => {
+            DropResolution::FetchFunction {
+                server,
+                db,
+                schema,
+                oid,
+                fallback_label,
+                parent_key,
+            } => {
                 let db_arg = db.clone();
-                self.spawn(server, &db_arg, format!("Signature de {fallback_label}"), move |conn, tpl| async move {
-                    let (name, args, is_procedure) =
-                        forms::fetch_function_signature(&conn, &tpl, oid).await?;
-                    Ok(Outcome::FormReady(FormInit {
-                        server,
-                        db,
-                        version_num: conn.version_num,
-                        refresh_parent: parent_key,
-                        expand_schema_first: None,
-                        kind: forms::FormInitKind::Drop(forms::DropTarget::Function {
-                            schema,
-                            name,
-                            args,
-                            is_procedure,
-                        }),
-                    }))
-                });
+                self.spawn(
+                    server,
+                    &db_arg,
+                    format!("Signature de {fallback_label}"),
+                    move |conn, tpl| async move {
+                        let (name, args, is_procedure) =
+                            forms::fetch_function_signature(&conn, &tpl, oid).await?;
+                        Ok(Outcome::FormReady(FormInit {
+                            server,
+                            db,
+                            version_num: conn.version_num,
+                            refresh_parent: parent_key,
+                            expand_schema_first: None,
+                            kind: forms::FormInitKind::Drop(forms::DropTarget::Function {
+                                schema,
+                                name,
+                                args,
+                                is_procedure,
+                            }),
+                        }))
+                    },
+                );
             }
         }
     }
@@ -509,7 +531,11 @@ impl App {
                 self.servers.push(server);
                 self.rebuild_roots(Some);
                 self.expand_collapsed_groups();
-                if let Some(pos) = self.nodes.iter().position(|n| n.kind == NodeKind::Server && n.server == new_idx) {
+                if let Some(pos) = self
+                    .nodes
+                    .iter()
+                    .position(|n| n.kind == NodeKind::Server && n.server == new_idx)
+                {
                     self.selected = pos;
                 }
                 self.focus = Focus::Tree;
@@ -550,10 +576,8 @@ impl App {
                         self.dashboard.reset();
                     }
                 }
-                if let Some(pos) = self
-                    .nodes
-                    .iter()
-                    .position(|n| n.kind == NodeKind::Server && n.server == index)
+                if let Some(pos) =
+                    self.nodes.iter().position(|n| n.kind == NodeKind::Server && n.server == index)
                 {
                     self.nodes[pos].label = name.clone();
                     self.selected = pos;
@@ -579,11 +603,7 @@ impl App {
                         .nodes
                         .iter()
                         .position(|n| n.kind == NodeKind::Server && n.server == index)
-                        .or_else(|| {
-                            self.nodes
-                                .iter()
-                                .rposition(|n| n.kind == NodeKind::Server)
-                        })
+                        .or_else(|| self.nodes.iter().rposition(|n| n.kind == NodeKind::Server))
                         .unwrap_or(0);
                 }
                 self.conns = self
@@ -686,12 +706,16 @@ impl App {
                 let src_srv = source.server_idx;
                 let src_db = source.db.clone();
                 let tgt_key: ConnKey = (target.server_idx, target.db.clone());
-                let same_conn = (src_srv, src_db.as_str()) == (target.server_idx, target.db.as_str());
-                let existing_tgt = (!same_conn).then(|| self.conns.get(&tgt_key).cloned()).flatten();
+                let same_conn =
+                    (src_srv, src_db.as_str()) == (target.server_idx, target.db.as_str());
+                let existing_tgt =
+                    (!same_conn).then(|| self.conns.get(&tgt_key).cloned()).flatten();
                 let tgt_server = self.servers[target.server_idx].clone();
                 let tgt_pw = self.auth.session_password(target.server_idx).map(str::to_string);
-                let tgt_ssh_pw = self.auth.session_ssh_password(target.server_idx).map(str::to_string);
-                let tgt_ssh_pp = self.auth.session_ssh_passphrase(target.server_idx).map(str::to_string);
+                let tgt_ssh_pw =
+                    self.auth.session_ssh_password(target.server_idx).map(str::to_string);
+                let tgt_ssh_pp =
+                    self.auth.session_ssh_passphrase(target.server_idx).map(str::to_string);
                 let tunnels = self.tunnels.clone();
                 let label = format!("Schema Diff {} → {}", source.schema, target.schema);
                 self.view = View::Query;
@@ -755,7 +779,8 @@ impl App {
             .map(|it| format!("{} « {} » ({})", it.kind.label(), it.name, it.status.label()))
             .unwrap_or_default();
         tab.set_editor_text(&diff_text);
-        self.status = format!("Diff DDL affiché dans l'éditeur : {label} · s : script de migration");
+        self.status =
+            format!("Diff DDL affiché dans l'éditeur : {label} · s : script de migration");
     }
 
     /// Ouvre un nouvel onglet de requête contenant le script SQL de migration (cible → source),
@@ -804,10 +829,9 @@ impl App {
                 _ => None,
             },
             match node.kind {
-                NodeKind::Schema => format!(
-                    "Diagramme ERD · schéma {}",
-                    node.schema.as_deref().unwrap_or("")
-                ),
+                NodeKind::Schema => {
+                    format!("Diagramme ERD · schéma {}", node.schema.as_deref().unwrap_or(""))
+                }
                 NodeKind::Table => format!(
                     "Diagramme ERD · {}.{}",
                     node.schema.as_deref().unwrap_or(""),
@@ -842,13 +866,7 @@ impl App {
             ErdAction::Closed => {
                 self.status = "Diagramme ERD fermé.".into();
             }
-            ErdAction::SelectTable {
-                db,
-                schema,
-                table,
-                oid,
-                ..
-            } => {
+            ErdAction::SelectTable { db, schema, table, oid, .. } => {
                 let server = self.erd.server_idx;
                 let db_opt = Some(db);
                 let schema_opt = Some(schema.clone());
@@ -900,17 +918,15 @@ impl App {
                         oid: Some(oid),
                     },
                 ];
-                let status = format!("Table {schema}.{table} sélectionnée depuis le diagramme ERD.");
+                let status =
+                    format!("Table {schema}.{table} sélectionnée depuis le diagramme ERD.");
                 self.focus = Focus::Tree;
                 self.search.start_reveal_steps(steps, status);
                 self.advance_search_reveal();
             }
             ErdAction::ExportMermaid { title, content } => {
-                let conn_key = self
-                    .erd
-                    .diagram
-                    .as_ref()
-                    .map(|d| (self.erd.server_idx, d.db.clone()));
+                let conn_key =
+                    self.erd.diagram.as_ref().map(|d| (self.erd.server_idx, d.db.clone()));
                 let id = self.tabs.open(conn_key);
                 if let Some(tab) = self.tabs.get_mut_by_id(id) {
                     tab.custom_title = Some(title.clone());
@@ -922,11 +938,8 @@ impl App {
             }
             ErdAction::Status(msg) => self.status = msg,
             ErdAction::ExportDot { title, content } | ErdAction::ExportSql { title, content } => {
-                let conn_key = self
-                    .erd
-                    .diagram
-                    .as_ref()
-                    .map(|d| (self.erd.server_idx, d.db.clone()));
+                let conn_key =
+                    self.erd.diagram.as_ref().map(|d| (self.erd.server_idx, d.db.clone()));
                 let id = self.tabs.open(conn_key);
                 if let Some(tab) = self.tabs.get_mut_by_id(id) {
                     tab.custom_title = Some(title.clone());
@@ -966,7 +979,11 @@ impl App {
                 self.theme.set_name(p.theme);
                 self.max_rows = p.max_rows;
                 crate::prefs::set_session_timeouts(p.statement_timeout_s, p.lock_timeout_s);
-                self.status = match crate::prefs::save(&p, &crate::config::path(), &crate::theme::default_path()) {
+                self.status = match crate::prefs::save(
+                    &p,
+                    &crate::config::path(),
+                    &crate::theme::default_path(),
+                ) {
                     Ok(()) => "Préférences enregistrées (délais : nouvelles connexions).".into(),
                     Err(e) => format!("Préférences appliquées, mais non enregistrées : {e:#}"),
                 };

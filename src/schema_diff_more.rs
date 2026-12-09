@@ -12,7 +12,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{Context, Result};
 
 use crate::db::Db;
-use crate::schema_diff::{DiffItem, DiffObjectKind, DiffStatus, normalize_for_compare, retarget_schema};
+use crate::schema_diff::{
+    DiffItem, DiffObjectKind, DiffStatus, normalize_for_compare, retarget_schema,
+};
 use crate::templates::{quote_ident, quote_literal};
 
 /// Objet comparé par son DDL : type, domaine ou politique RLS.
@@ -77,7 +79,8 @@ ORDER BY 1;"#,
     let mut out = BTreeMap::new();
     for row in res.rows {
         let (Some(name), Some(definition)) = (row[0].clone(), row[1].clone()) else { continue };
-        let enum_labels = row[2].as_deref().and_then(|j| serde_json::from_str::<Vec<String>>(j).ok());
+        let enum_labels =
+            row[2].as_deref().and_then(|j| serde_json::from_str::<Vec<String>>(j).ok());
         out.insert(name.clone(), SimpleDef { name, definition, enum_labels, ..Default::default() });
     }
     Ok(out)
@@ -134,7 +137,9 @@ ORDER BY 1, 2;"#,
     let res = db.run(&sql).await.with_context(|| format!("politiques de {schema}"))?;
     let mut out = BTreeMap::new();
     for row in res.rows {
-        let (Some(table), Some(name), Some(definition)) = (row[0].clone(), row[1].clone(), row[2].clone()) else {
+        let (Some(table), Some(name), Some(definition)) =
+            (row[0].clone(), row[1].clone(), row[2].clone())
+        else {
             continue;
         };
         let rls = row[3].as_deref() == Some("true");
@@ -270,7 +275,10 @@ pub fn policy_creates(
         }
         let table = s.relation.clone().unwrap_or_default();
         if s.rls && rls_done.insert(table.clone()) {
-            out.push(format!("ALTER TABLE {q_tgt}.{} ENABLE ROW LEVEL SECURITY;", quote_ident(&table)));
+            out.push(format!(
+                "ALTER TABLE {q_tgt}.{} ENABLE ROW LEVEL SECURITY;",
+                quote_ident(&table)
+            ));
         }
         out.push(ensure_semicolon(&retarget_schema(&s.definition, src_s, tgt_s)));
     }
@@ -315,7 +323,10 @@ pub fn type_domain_creates(
                     } else {
                         String::new()
                     };
-                    out.push(format!("ALTER TYPE {qname} ADD VALUE IF NOT EXISTS {}{pos};", quote_literal(label)));
+                    out.push(format!(
+                        "ALTER TYPE {qname} ADD VALUE IF NOT EXISTS {}{pos};",
+                        quote_literal(label)
+                    ));
                 }
                 continue;
             }
@@ -414,7 +425,10 @@ mod tests {
     #[test]
     fn enum_sous_suite() {
         let s: Vec<String> = ["a", "b", "c", "d"].map(String::from).to_vec();
-        assert_eq!(enum_additions(&s, &["a".into(), "c".into()]), Some(vec!["b".into(), "d".into()]));
+        assert_eq!(
+            enum_additions(&s, &["a".into(), "c".into()]),
+            Some(vec!["b".into(), "d".into()])
+        );
         assert_eq!(enum_additions(&s, &["c".into(), "a".into()]), None);
         assert_eq!(enum_additions(&s, &s), None);
     }
@@ -437,25 +451,47 @@ mod tests {
                 ..def("humeur", "CREATE TYPE tgt.humeur AS ENUM ('triste', 'joyeux');")
             },
         );
-        st.insert("paire".to_string(), def("paire", "CREATE TYPE src.paire AS (\n    a integer\n);"));
-        tt.insert("paire".to_string(), def("paire", "CREATE TYPE tgt.paire AS (\n    a bigint\n);"));
+        st.insert(
+            "paire".to_string(),
+            def("paire", "CREATE TYPE src.paire AS (\n    a integer\n);"),
+        );
+        tt.insert(
+            "paire".to_string(),
+            def("paire", "CREATE TYPE tgt.paire AS (\n    a bigint\n);"),
+        );
         tt.insert("vieux".to_string(), def("vieux", "CREATE TYPE tgt.vieux AS ENUM ('x');"));
         let mut sd = BTreeMap::new();
-        sd.insert("courriel".to_string(), def("courriel", "CREATE DOMAIN src.courriel AS text\n    CONSTRAINT c CHECK ((VALUE ~ '@'::text));"));
+        sd.insert(
+            "courriel".to_string(),
+            def(
+                "courriel",
+                "CREATE DOMAIN src.courriel AS text\n    CONSTRAINT c CHECK ((VALUE ~ '@'::text));",
+            ),
+        );
         let td = BTreeMap::new();
 
         let mut items = Vec::new();
         compare_simple(DiffObjectKind::Type, &st, "src", &tt, "tgt", &mut items);
         compare_simple(DiffObjectKind::Domain, &sd, "src", &td, "tgt", &mut items);
-        let status = |n: &str| items.iter().find(|i| i.name == n).map(|i| (i.status, i.details.clone()));
-        assert_eq!(status("humeur"), Some((DiffStatus::Different, "valeur(s) ajoutée(s) : ok".into())));
+        let status =
+            |n: &str| items.iter().find(|i| i.name == n).map(|i| (i.status, i.details.clone()));
+        assert_eq!(
+            status("humeur"),
+            Some((DiffStatus::Different, "valeur(s) ajoutée(s) : ok".into()))
+        );
         assert_eq!(status("paire").unwrap().0, DiffStatus::Different);
         assert_eq!(status("vieux").unwrap().0, DiffStatus::TargetOnly);
         assert_eq!(status("courriel").unwrap().0, DiffStatus::SourceOnly);
 
         let creates = type_domain_creates(&st, &tt, &sd, &td, "src", "tgt").join("\n");
-        assert!(creates.contains("ALTER TYPE tgt.humeur ADD VALUE IF NOT EXISTS 'ok' AFTER 'triste';"), "{creates}");
-        assert!(creates.contains("DROP TYPE tgt.paire;\nCREATE TYPE tgt.paire AS (\n    a integer\n);"), "{creates}");
+        assert!(
+            creates.contains("ALTER TYPE tgt.humeur ADD VALUE IF NOT EXISTS 'ok' AFTER 'triste';"),
+            "{creates}"
+        );
+        assert!(
+            creates.contains("DROP TYPE tgt.paire;\nCREATE TYPE tgt.paire AS (\n    a integer\n);"),
+            "{creates}"
+        );
         assert!(creates.contains("CREATE DOMAIN tgt.courriel AS text"), "{creates}");
         let drops = type_domain_drops(&st, &tt, &sd, &td, "tgt");
         assert_eq!(drops, ["DROP TYPE IF EXISTS tgt.vieux;"]);
@@ -469,7 +505,13 @@ mod tests {
         );
         tp.insert(
             "t.p".to_string(),
-            SimpleDef { relation: Some("t".into()), ..def("p", "CREATE POLICY p ON tgt.t\n    AS PERMISSIVE\n    FOR ALL\n    TO PUBLIC;") },
+            SimpleDef {
+                relation: Some("t".into()),
+                ..def(
+                    "p",
+                    "CREATE POLICY p ON tgt.t\n    AS PERMISSIVE\n    FOR ALL\n    TO PUBLIC;",
+                )
+            },
         );
         assert_eq!(policy_drops(&sp, "src", &tp, "tgt"), ["DROP POLICY IF EXISTS p ON tgt.t;"]);
         let c = policy_creates(&sp, "src", &tp, "tgt");
@@ -486,7 +528,10 @@ mod tests {
         defs.insert("b_top".to_string(), " SELECT * FROM a_total;".to_string());
         defs.insert("z_base".to_string(), " SELECT 1 AS x;".to_string());
         defs.insert("Maj".to_string(), " SELECT 1;".to_string());
-        defs.insert("m_vue".to_string(), " SELECT * FROM \"Maj\" JOIN z_base_bis ON true;".to_string());
+        defs.insert(
+            "m_vue".to_string(),
+            " SELECT * FROM \"Maj\" JOIN z_base_bis ON true;".to_string(),
+        );
         let order = dependency_order(&defs);
         let pos = |n: &str| order.iter().position(|o| o == n).unwrap();
         assert!(pos("z_base") < pos("a_total"));
@@ -495,13 +540,21 @@ mod tests {
         // « z_base_bis » ne doit pas être pris pour « z_base ».
         assert!(!mentions(" SELECT * FROM z_base_bis;", "z_base"));
         let sorted = sort_named(
-            vec![("b_top".into(), "B".into()), ("a_total".into(), "A".into()), ("z_base".into(), "Z".into())],
+            vec![
+                ("b_top".into(), "B".into()),
+                ("a_total".into(), "A".into()),
+                ("z_base".into(), "Z".into()),
+            ],
             &order,
             false,
         );
         assert_eq!(sorted, ["Z", "A", "B"]);
         let rev = sort_named(
-            vec![("z_base".into(), "Z".into()), ("b_top".into(), "B".into()), ("a_total".into(), "A".into())],
+            vec![
+                ("z_base".into(), "Z".into()),
+                ("b_top".into(), "B".into()),
+                ("a_total".into(), "A".into()),
+            ],
             &order,
             true,
         );

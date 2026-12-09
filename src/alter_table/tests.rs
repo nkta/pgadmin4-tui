@@ -137,7 +137,8 @@ fn renommage_et_changement_de_schema_dans_le_bon_ordre() {
     e.schema = "ventes".into();
     let sql = render(&compute_table_diff(&p, &e).unwrap());
     let rename = sql.find("RENAME TO \"Clients 2\"").expect(&sql);
-    let move_ = sql.find("ALTER TABLE IF EXISTS public.\"Clients 2\"\n    SET SCHEMA ventes").expect(&sql);
+    let move_ =
+        sql.find("ALTER TABLE IF EXISTS public.\"Clients 2\"\n    SET SCHEMA ventes").expect(&sql);
     assert!(rename < move_, "{sql}");
 }
 
@@ -181,10 +182,20 @@ fn colonnes_modifiees_supprimees_ajoutees() {
     assert!(c.drop_default_before_type && !c.drop_default);
     assert_eq!(d.add_columns.len(), 1, "une nouvelle colonne supprimée est ignorée");
     let sql = render(&d);
-    let order = ["RENAME COLUMN nom TO libelle", "libelle DROP DEFAULT", "TYPE", "USING nom::varchar(50)", "SET DEFAULT 'y'", "SET NOT NULL", "ADD COLUMN cree"];
+    let order = [
+        "RENAME COLUMN nom TO libelle",
+        "libelle DROP DEFAULT",
+        "TYPE",
+        "USING nom::varchar(50)",
+        "SET DEFAULT 'y'",
+        "SET NOT NULL",
+        "ADD COLUMN cree",
+    ];
     let mut last = 0;
     for o in order {
-        let i = sql[last..].find(o).unwrap_or_else(|| panic!("« {o} » absent ou mal placé :\n{sql}")) + last;
+        let i =
+            sql[last..].find(o).unwrap_or_else(|| panic!("« {o} » absent ou mal placé :\n{sql}"))
+                + last;
         last = i;
     }
     // Suppression d'une colonne existante.
@@ -235,8 +246,14 @@ fn contraintes() {
     let sql = render(&d);
     assert!(sql.contains("DROP CONSTRAINT IF EXISTS clients_pkey"), "{sql}");
     assert!(sql.contains("CHECK (id > 0)"), "{sql}");
-    assert!(sql.contains("REFERENCES ventes.autre (id)") && sql.contains("ON DELETE CASCADE"), "{sql}");
-    assert!(sql.find("DROP CONSTRAINT").unwrap() < sql.find("ADD CONSTRAINT uq_nom").unwrap(), "{sql}");
+    assert!(
+        sql.contains("REFERENCES ventes.autre (id)") && sql.contains("ON DELETE CASCADE"),
+        "{sql}"
+    );
+    assert!(
+        sql.find("DROP CONSTRAINT").unwrap() < sql.find("ADD CONSTRAINT uq_nom").unwrap(),
+        "{sql}"
+    );
 }
 
 #[test]
@@ -281,7 +298,8 @@ fn integration_modification_de_table_executee() {
         let mut ck = new_con(ConstraintKind::Check, "ck_lib");
         ck.check_expr = "libelle <> ''".into();
         e.constraints.extend([fk, ck]);
-        let sql = render_table_diff(&tpl, db.version_num, &compute_table_diff(&p, &e).unwrap()).unwrap();
+        let sql =
+            render_table_diff(&tpl, db.version_num, &compute_table_diff(&p, &e).unwrap()).unwrap();
         execute_in_transaction(&db, &sql).await.unwrap_or_else(|err| panic!("{err:#}\n{sql}"));
 
         let after = fetch_table_props(&db, &tpl, "alter_t", "Clients").await.unwrap();

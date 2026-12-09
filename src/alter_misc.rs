@@ -13,8 +13,8 @@ use anyhow::{Result, anyhow};
 
 use crate::app::{Node, NodeKind};
 use crate::create_objects::{
-    BuiltSql, CreateCtx, CreateForm, Field, Lookups, first_column, qualified_name, required, role_list,
-    split_top_level, strip_sql,
+    BuiltSql, CreateCtx, CreateForm, Field, Lookups, first_column, qualified_name, required,
+    role_list, split_top_level, strip_sql,
 };
 use crate::db::Db;
 use crate::forms::{DropTarget, SelectAfter, parent_node_index};
@@ -169,7 +169,10 @@ impl AlterKind {
 
     /// Objet rattaché à une table.
     fn on_table(self) -> bool {
-        matches!(self, AlterKind::Trigger | AlterKind::Constraint | AlterKind::Rule | AlterKind::Policy)
+        matches!(
+            self,
+            AlterKind::Trigger | AlterKind::Constraint | AlterKind::Rule | AlterKind::Policy
+        )
     }
 
     /// Objet sans propriétaire.
@@ -210,12 +213,16 @@ fn opts_sql(col: &str) -> String {
     )
 }
 
-const ENABLED_CASE: &str = "WHEN 'D' THEN 'désactivé' WHEN 'R' THEN 'réplica' WHEN 'A' THEN 'toujours' ELSE 'activé'";
+const ENABLED_CASE: &str =
+    "WHEN 'D' THEN 'désactivé' WHEN 'R' THEN 'réplica' WHEN 'A' THEN 'toujours' ELSE 'activé'";
 
 fn load_sql(kind: AlterKind, oid: u32, version: u32) -> String {
     let owner = |col: &str| format!("pg_catalog.pg_get_userbyid({col}) AS owner");
-    let desc = |cat: &str| format!("coalesce(pg_catalog.obj_description(x.oid, '{cat}'), '') AS comment");
-    let shdesc = |cat: &str| format!("coalesce(pg_catalog.shobj_description(x.oid, '{cat}'), '') AS comment");
+    let desc =
+        |cat: &str| format!("coalesce(pg_catalog.obj_description(x.oid, '{cat}'), '') AS comment");
+    let shdesc = |cat: &str| {
+        format!("coalesce(pg_catalog.shobj_description(x.oid, '{cat}'), '') AS comment")
+    };
     let in_ns = |name: &str, own: &str, ns: &str, cat: &str, table: &str, extra: &str| {
         format!(
             "SELECT x.{name} AS name, {}, n.nspname AS schema, {}{extra} FROM pg_catalog.{table} x \
@@ -277,7 +284,9 @@ fn load_sql(kind: AlterKind, oid: u32, version: u32) -> String {
                coalesce(array_to_string(ARRAY(SELECT e.enumlabel FROM pg_catalog.pg_enum e
                  WHERE e.enumtypid = x.oid ORDER BY e.enumsortorder), E'\n'), '') AS enum_labels"#,
         ),
-        AlterKind::Collation => in_ns("collname", "collowner", "collnamespace", "pg_collation", "pg_collation", ""),
+        AlterKind::Collation => {
+            in_ns("collname", "collowner", "collnamespace", "pg_collation", "pg_collation", "")
+        }
         AlterKind::FtsConfiguration => in_ns(
             "cfgname",
             "cfgowner",
@@ -295,8 +304,12 @@ fn load_sql(kind: AlterKind, oid: u32, version: u32) -> String {
             ", coalesce(x.dictinitoption, '') AS options, \
              (SELECT t.tmplname FROM pg_catalog.pg_ts_template t WHERE t.oid = x.dicttemplate) AS _template",
         ),
-        AlterKind::FtsParser => in_ns("prsname", "", "prsnamespace", "pg_ts_parser", "pg_ts_parser", ""),
-        AlterKind::FtsTemplate => in_ns("tmplname", "", "tmplnamespace", "pg_ts_template", "pg_ts_template", ""),
+        AlterKind::FtsParser => {
+            in_ns("prsname", "", "prsnamespace", "pg_ts_parser", "pg_ts_parser", "")
+        }
+        AlterKind::FtsTemplate => {
+            in_ns("tmplname", "", "tmplnamespace", "pg_ts_template", "pg_ts_template", "")
+        }
         AlterKind::ForeignTable => format!(
             "SELECT x.relname AS name, {}, n.nspname AS schema, {}, {} AS options, s.srvname AS _server \
              FROM pg_catalog.pg_class x JOIN pg_catalog.pg_namespace n ON n.oid = x.relnamespace \
@@ -378,11 +391,10 @@ fn load_sql(kind: AlterKind, oid: u32, version: u32) -> String {
 pub async fn load(conn: &Db, kind: AlterKind, oid: u32, ctx: CreateCtx) -> Result<Loaded> {
     let res = conn.run(&load_sql(kind, oid, conn.version_num)).await?;
     let columns = res.columns;
-    let first = res
-        .rows
-        .into_iter()
-        .next()
-        .ok_or_else(|| anyhow!("Objet introuvable (OID {oid}) : rafraîchissez l'arbre (F5)."))?;
+    let first =
+        res.rows.into_iter().next().ok_or_else(|| {
+            anyhow!("Objet introuvable (OID {oid}) : rafraîchissez l'arbre (F5).")
+        })?;
     let row: HashMap<String, String> =
         columns.into_iter().zip(first.into_iter().map(Option::unwrap_or_default)).collect();
     let mut lk = Lookups {
@@ -390,8 +402,11 @@ pub async fn load(conn: &Db, kind: AlterKind, oid: u32, ctx: CreateCtx) -> Resul
         ..Default::default()
     };
     if kind.has_owner() {
-        lk.owners =
-            first_column(conn, "SELECT rolname FROM pg_catalog.pg_roles WHERE rolname !~ '^pg_' ORDER BY 1").await?;
+        lk.owners = first_column(
+            conn,
+            "SELECT rolname FROM pg_catalog.pg_roles WHERE rolname !~ '^pg_' ORDER BY 1",
+        )
+        .await?;
     }
     if kind.in_schema() || kind == AlterKind::Extension {
         lk.schemas = first_column(
@@ -443,12 +458,22 @@ pub fn into_form(l: Loaded) -> CreateForm {
     let Loaded { kind, ctx, row, lk, versions } = l;
     let r = |k: &str| row.get(k).cloned().unwrap_or_default();
     let name = || Field::text("name", "Nom", &r("name"), "renommer l'objet");
-    let owner = || Field::text("owner", "Propriétaire", &r("owner"), "rôle (Ctrl+T : suggestions)").suggest(lk.owners.clone());
-    let schema = || Field::text("schema", "Schéma", &r("schema"), "déplacer (Ctrl+T : suggestions)").suggest(lk.schemas.clone());
-    let comment = || Field::text("comment", "Commentaire", &r("comment"), "vide : supprime le commentaire");
-    let enabled = || Field::choice("enabled", "État", &ENABLED, "Espace / ←→").select(&r("enabled"));
+    let owner = || {
+        Field::text("owner", "Propriétaire", &r("owner"), "rôle (Ctrl+T : suggestions)")
+            .suggest(lk.owners.clone())
+    };
+    let schema = || {
+        Field::text("schema", "Schéma", &r("schema"), "déplacer (Ctrl+T : suggestions)")
+            .suggest(lk.schemas.clone())
+    };
+    let comment =
+        || Field::text("comment", "Commentaire", &r("comment"), "vide : supprime le commentaire");
+    let enabled =
+        || Field::choice("enabled", "État", &ENABLED, "Espace / ←→").select(&r("enabled"));
     let options = |hint: &'static str| Field::text("options", "Options", &r("options"), hint);
-    let check = |key: &'static str, label: &'static str, hint: &'static str| Field::check(key, label, r(key) == "oui", hint);
+    let check = |key: &'static str, label: &'static str, hint: &'static str| {
+        Field::check(key, label, r(key) == "oui", hint)
+    };
 
     let mut info = None;
     let mut fields: Vec<Field>;
@@ -469,7 +494,11 @@ pub fn into_form(l: Loaded) -> CreateForm {
             fields = vec![
                 name(),
                 Field::text("definition", "Définition", &r("definition"), "ex. CHECK (prix >= 0)"),
-                check("validated", "Validée", "décochée : NOT VALID ; cocher lance VALIDATE CONSTRAINT"),
+                check(
+                    "validated",
+                    "Validée",
+                    "décochée : NOT VALID ; cocher lance VALIDATE CONSTRAINT",
+                ),
                 comment(),
             ];
             info = Some(format!(
@@ -484,14 +513,27 @@ pub fn into_form(l: Loaded) -> CreateForm {
                 comment(),
                 Field::area("definition", "Définition", &r("definition"), "CREATE RULE …"),
             ];
-            info = Some(format!("Table {} · une définition modifiée supprime puis recrée la règle.", r("_table")));
+            info = Some(format!(
+                "Table {} · une définition modifiée supprime puis recrée la règle.",
+                r("_table")
+            ));
         }
         AlterKind::Policy => {
             fields = vec![
                 name(),
                 Field::text("roles", "Rôles (TO)", &r("roles"), "ex. PUBLIC, app"),
-                Field::text("using_expr", "USING", &r("using_expr"), "expression des lignes visibles"),
-                Field::text("with_check", "WITH CHECK", &r("with_check"), "expression des lignes écrites"),
+                Field::text(
+                    "using_expr",
+                    "USING",
+                    &r("using_expr"),
+                    "expression des lignes visibles",
+                ),
+                Field::text(
+                    "with_check",
+                    "WITH CHECK",
+                    &r("with_check"),
+                    "expression des lignes écrites",
+                ),
                 comment(),
             ];
             let cmd = match r("_cmd").as_str() {
@@ -511,7 +553,12 @@ pub fn into_form(l: Loaded) -> CreateForm {
                 Field::text("default_expr", "DEFAULT", &r("default_expr"), "vide : DROP DEFAULT"),
                 check("not_null", "NOT NULL", "valeur obligatoire"),
                 comment(),
-                Field::area("checks", "Contraintes CHECK (une par ligne : [nom:] expression)", &r("checks"), "positif: VALUE > 0"),
+                Field::area(
+                    "checks",
+                    "Contraintes CHECK (une par ligne : [nom:] expression)",
+                    &r("checks"),
+                    "positif: VALUE > 0",
+                ),
             ];
             info = Some(format!("Type de base : {}", r("_base")));
         }
@@ -538,12 +585,24 @@ pub fn into_form(l: Loaded) -> CreateForm {
             info = Some(format!("Analyseur : {}", r("_parser")));
         }
         AlterKind::FtsDictionary => {
-            fields = vec![name(), owner(), schema(), options("ex. stopwords = 'french', language = 'french'"), comment()];
+            fields = vec![
+                name(),
+                owner(),
+                schema(),
+                options("ex. stopwords = 'french', language = 'french'"),
+                comment(),
+            ];
             info = Some(format!("Modèle : {}", r("_template")));
         }
         AlterKind::FtsParser | AlterKind::FtsTemplate => fields = vec![name(), schema(), comment()],
         AlterKind::ForeignTable => {
-            fields = vec![name(), owner(), schema(), options("ex. schema_name = 'public', table_name = 't'"), comment()];
+            fields = vec![
+                name(),
+                owner(),
+                schema(),
+                options("ex. schema_name = 'public', table_name = 't'"),
+                comment(),
+            ];
             info = Some(format!("Serveur : {}", r("_server")));
         }
         AlterKind::Extension => {
@@ -552,7 +611,13 @@ pub fn into_form(l: Loaded) -> CreateForm {
                 versions.push(r("version"));
             }
             fields = vec![
-                Field::choice_owned("version", "Version", versions, "Espace / ←→ : ALTER EXTENSION … UPDATE TO").select(&r("version")),
+                Field::choice_owned(
+                    "version",
+                    "Version",
+                    versions,
+                    "Espace / ←→ : ALTER EXTENSION … UPDATE TO",
+                )
+                .select(&r("version")),
                 schema(),
                 comment(),
             ];
@@ -563,7 +628,12 @@ pub fn into_form(l: Loaded) -> CreateForm {
             });
         }
         AlterKind::Tablespace => {
-            fields = vec![name(), owner(), options("ex. seq_page_cost = '1.1', random_page_cost = '1.5'"), comment()];
+            fields = vec![
+                name(),
+                owner(),
+                options("ex. seq_page_cost = '1.1', random_page_cost = '1.5'"),
+                comment(),
+            ];
             info = Some(format!("Emplacement : {}", r("_location")));
         }
         AlterKind::Fdw => fields = vec![name(), owner(), options("ex. debug = 'true'"), comment()],
@@ -595,7 +665,9 @@ pub fn into_form(l: Loaded) -> CreateForm {
                 comment(),
             ];
             if r("_alltables") == "oui" {
-                info = Some("Publication FOR ALL TABLES : la liste des tables n'est pas modifiable.".into());
+                info = Some(
+                    "Publication FOR ALL TABLES : la liste des tables n'est pas modifiable.".into(),
+                );
             }
         }
         AlterKind::Subscription => {
@@ -680,7 +752,9 @@ fn options_diff(orig: &str, new: &str) -> Result<Vec<String>, String> {
     for (k, v) in &n {
         match o.iter().find(|(ok, _)| ok == k) {
             None => out.push(format!("ADD {} {}", quote_ident(k), quote_literal(v))),
-            Some((_, ov)) if ov != v => out.push(format!("SET {} {}", quote_ident(k), quote_literal(v))),
+            Some((_, ov)) if ov != v => {
+                out.push(format!("SET {} {}", quote_ident(k), quote_literal(v)))
+            }
             _ => {}
         }
     }
@@ -700,7 +774,10 @@ fn parse_checks(raw: &str) -> Vec<(Option<String>, String)> {
         .map(|l| {
             let l = strip_sql(l);
             match l.split_once(':') {
-                Some((n, e)) if !n.trim().is_empty() && n.trim().chars().all(|c| c.is_alphanumeric() || c == '_') => {
+                Some((n, e))
+                    if !n.trim().is_empty()
+                        && n.trim().chars().all(|c| c.is_alphanumeric() || c == '_') =>
+                {
                     (Some(n.trim().to_string()), e.trim().to_string())
                 }
                 _ => (None, l),
@@ -744,9 +821,13 @@ pub fn build_sql(f: &CreateForm, a: &AlterSpec) -> Result<BuiltSql, String> {
     match kind {
         AlterKind::Trigger | AlterKind::Rule => {
             let on = format!("{} ON {table}", quote_ident(&orig_name));
-            if let Some(def) = changed("definition").filter(|d| strip_sql(d) != strip_sql(&a.orig["definition"])) {
+            if let Some(def) =
+                changed("definition").filter(|d| strip_sql(d) != strip_sql(&a.orig["definition"]))
+            {
                 if new_name.is_some() {
-                    return Err("Modifiez soit le nom, soit la définition (pas les deux à la fois).".into());
+                    return Err(
+                        "Modifiez soit le nom, soit la définition (pas les deux à la fois).".into(),
+                    );
                 }
                 let def = required(strip_sql(&def), "Définition")?;
                 stmts.push(format!("DROP {what} {on}"));
@@ -757,11 +838,19 @@ pub fn build_sql(f: &CreateForm, a: &AlterSpec) -> Result<BuiltSql, String> {
                 }
                 let st = cur("enabled");
                 if st != "activé" {
-                    stmts.push(format!("ALTER TABLE {table} {} {what} {}", enable_sql(&st), quote_ident(&orig_name)));
+                    stmts.push(format!(
+                        "ALTER TABLE {table} {} {what} {}",
+                        enable_sql(&st),
+                        quote_ident(&orig_name)
+                    ));
                 }
             } else {
                 if let Some(st) = changed("enabled") {
-                    stmts.push(format!("ALTER TABLE {table} {} {what} {}", enable_sql(&st), quote_ident(&orig_name)));
+                    stmts.push(format!(
+                        "ALTER TABLE {table} {} {what} {}",
+                        enable_sql(&st),
+                        quote_ident(&orig_name)
+                    ));
                 }
                 if let Some(c) = changed("comment") {
                     stmts.push(comment_sql(&format!("{what} {on}"), &c));
@@ -773,7 +862,8 @@ pub fn build_sql(f: &CreateForm, a: &AlterSpec) -> Result<BuiltSql, String> {
         }
         AlterKind::Constraint => {
             let cname = quote_ident(&orig_name);
-            let def_changed = changed("definition").filter(|d| strip_sql(d) != strip_sql(&a.orig["definition"]));
+            let def_changed =
+                changed("definition").filter(|d| strip_sql(d) != strip_sql(&a.orig["definition"]));
             if let Some(def) = &def_changed {
                 let def = required(strip_sql(def), "Définition")?;
                 stmts.push(format!("ALTER TABLE {table}\n    DROP CONSTRAINT {cname},\n    ADD CONSTRAINT {cname} {def}"));
@@ -786,7 +876,10 @@ pub fn build_sql(f: &CreateForm, a: &AlterSpec) -> Result<BuiltSql, String> {
                 stmts.push(comment_sql(&format!("CONSTRAINT {cname} ON {table}"), &c));
             }
             if let Some(n) = &new_name {
-                stmts.push(format!("ALTER TABLE {table}\n    RENAME CONSTRAINT {cname} TO {}", quote_ident(n)));
+                stmts.push(format!(
+                    "ALTER TABLE {table}\n    RENAME CONSTRAINT {cname} TO {}",
+                    quote_ident(n)
+                ));
             }
         }
         AlterKind::Policy => {
@@ -801,7 +894,10 @@ pub fn build_sql(f: &CreateForm, a: &AlterSpec) -> Result<BuiltSql, String> {
                 parts.push_str(&format!("\n    USING ({u})"));
             }
             if let Some(w) = changed("with_check") {
-                let w = required(strip_sql(&w), "WITH CHECK (une expression ne peut pas être retirée)")?;
+                let w = required(
+                    strip_sql(&w),
+                    "WITH CHECK (une expression ne peut pas être retirée)",
+                )?;
                 parts.push_str(&format!("\n    WITH CHECK ({w})"));
             }
             if !parts.is_empty() {
@@ -828,12 +924,16 @@ pub fn build_sql(f: &CreateForm, a: &AlterSpec) -> Result<BuiltSql, String> {
             }
         }
         AlterKind::UserMapping => {
-            let user = if orig_name == "PUBLIC" { "PUBLIC".to_string() } else { quote_ident(&orig_name) };
+            let user =
+                if orig_name == "PUBLIC" { "PUBLIC".to_string() } else { quote_ident(&orig_name) };
             let target = format!("FOR {user} SERVER {}", quote_ident(a.r("_server")));
             if changed("options").is_some() {
                 let d = options_diff(&a.orig["options"], &cur("options"))?;
                 if !d.is_empty() {
-                    stmts.push(format!("ALTER USER MAPPING {target}\n    OPTIONS ({})", d.join(", ")));
+                    stmts.push(format!(
+                        "ALTER USER MAPPING {target}\n    OPTIONS ({})",
+                        d.join(", ")
+                    ));
                 }
             }
         }
@@ -863,7 +963,10 @@ pub fn build_sql(f: &CreateForm, a: &AlterSpec) -> Result<BuiltSql, String> {
                         for (n, e) in &old {
                             let Some(n) = n else { continue };
                             if !new.iter().any(|(nn, ne)| nn.as_ref() == Some(n) && ne == e) {
-                                stmts.push(format!("ALTER DOMAIN {target} DROP CONSTRAINT {}", quote_ident(n)));
+                                stmts.push(format!(
+                                    "ALTER DOMAIN {target} DROP CONSTRAINT {}",
+                                    quote_ident(n)
+                                ));
                             }
                         }
                         for (n, e) in &new {
@@ -871,9 +974,13 @@ pub fn build_sql(f: &CreateForm, a: &AlterSpec) -> Result<BuiltSql, String> {
                                 continue;
                             }
                             let e = e.strip_prefix("CHECK ").map(str::trim).unwrap_or(e);
-                            let e = e.strip_prefix('(').and_then(|x| x.strip_suffix(')')).unwrap_or(e);
+                            let e =
+                                e.strip_prefix('(').and_then(|x| x.strip_suffix(')')).unwrap_or(e);
                             stmts.push(match n {
-                                Some(n) => format!("ALTER DOMAIN {target} ADD CONSTRAINT {} CHECK ({e})", quote_ident(n)),
+                                Some(n) => format!(
+                                    "ALTER DOMAIN {target} ADD CONSTRAINT {} CHECK ({e})",
+                                    quote_ident(n)
+                                ),
                                 None => format!("ALTER DOMAIN {target} ADD CHECK ({e})"),
                             });
                         }
@@ -881,10 +988,18 @@ pub fn build_sql(f: &CreateForm, a: &AlterSpec) -> Result<BuiltSql, String> {
                 }
                 AlterKind::Type => {
                     if changed("enum_labels").is_some() {
-                        let old: Vec<String> =
-                            a.orig["enum_labels"].lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect();
-                        let new: Vec<String> =
-                            cur("enum_labels").lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect();
+                        let old: Vec<String> = a.orig["enum_labels"]
+                            .lines()
+                            .map(str::trim)
+                            .filter(|l| !l.is_empty())
+                            .map(String::from)
+                            .collect();
+                        let new: Vec<String> = cur("enum_labels")
+                            .lines()
+                            .map(str::trim)
+                            .filter(|l| !l.is_empty())
+                            .map(String::from)
+                            .collect();
                         let mut dup = new.clone();
                         dup.sort();
                         dup.dedup();
@@ -916,7 +1031,10 @@ pub fn build_sql(f: &CreateForm, a: &AlterSpec) -> Result<BuiltSql, String> {
                                         Some(p) => format!("AFTER {}", quote_literal(p)),
                                         None => format!("BEFORE {}", quote_literal(&old[0])),
                                     };
-                                    stmts.push(format!("ALTER TYPE {target} ADD VALUE {} {pos}", quote_literal(v)));
+                                    stmts.push(format!(
+                                        "ALTER TYPE {target} ADD VALUE {} {pos}",
+                                        quote_literal(v)
+                                    ));
                                 }
                                 prev = Some(v);
                             }
@@ -942,7 +1060,10 @@ pub fn build_sql(f: &CreateForm, a: &AlterSpec) -> Result<BuiltSql, String> {
                     if changed("options").is_some() {
                         let d = options_diff(&a.orig["options"], &cur("options"))?;
                         if !d.is_empty() {
-                            stmts.push(format!("ALTER {what} {target}\n    OPTIONS ({})", d.join(", ")));
+                            stmts.push(format!(
+                                "ALTER {what} {target}\n    OPTIONS ({})",
+                                d.join(", ")
+                            ));
                         }
                     }
                 }
@@ -961,10 +1082,16 @@ pub fn build_sql(f: &CreateForm, a: &AlterSpec) -> Result<BuiltSql, String> {
                             .map(|(k, _)| quote_ident(k))
                             .collect();
                         if !set.is_empty() {
-                            stmts.push(format!("ALTER TABLESPACE {target} SET ({})", set.join(", ")));
+                            stmts.push(format!(
+                                "ALTER TABLESPACE {target} SET ({})",
+                                set.join(", ")
+                            ));
                         }
                         if !reset.is_empty() {
-                            stmts.push(format!("ALTER TABLESPACE {target} RESET ({})", reset.join(", ")));
+                            stmts.push(format!(
+                                "ALTER TABLESPACE {target} RESET ({})",
+                                reset.join(", ")
+                            ));
                         }
                     }
                 }
@@ -976,11 +1103,17 @@ pub fn build_sql(f: &CreateForm, a: &AlterSpec) -> Result<BuiltSql, String> {
                             .filter(|k| is_visible(f, a, k) && cur(k) == "oui")
                             .map(|k| k.trim_start_matches("pub_"))
                             .collect();
-                        stmts.push(format!("ALTER PUBLICATION {target} SET (publish = {})", quote_literal(&list.join(", "))));
+                        stmts.push(format!(
+                            "ALTER PUBLICATION {target} SET (publish = {})",
+                            quote_literal(&list.join(", "))
+                        ));
                     }
                     if changed("tables").is_some() {
                         let norm = |raw: &str| -> Vec<String> {
-                            split_top_level(raw, ',').iter().map(|t| qualified_name(t, Some("public"))).collect()
+                            split_top_level(raw, ',')
+                                .iter()
+                                .map(|t| qualified_name(t, Some("public")))
+                                .collect()
                         };
                         let old = norm(&a.orig["tables"]);
                         let new = norm(&cur("tables"));
@@ -988,11 +1121,17 @@ pub fn build_sql(f: &CreateForm, a: &AlterSpec) -> Result<BuiltSql, String> {
                         let drop: Vec<&String> = old.iter().filter(|t| !new.contains(t)).collect();
                         if !add.is_empty() {
                             let l: Vec<&str> = add.iter().map(|s| s.as_str()).collect();
-                            stmts.push(format!("ALTER PUBLICATION {target} ADD TABLE {}", l.join(", ")));
+                            stmts.push(format!(
+                                "ALTER PUBLICATION {target} ADD TABLE {}",
+                                l.join(", ")
+                            ));
                         }
                         if !drop.is_empty() {
                             let l: Vec<&str> = drop.iter().map(|s| s.as_str()).collect();
-                            stmts.push(format!("ALTER PUBLICATION {target} DROP TABLE {}", l.join(", ")));
+                            stmts.push(format!(
+                                "ALTER PUBLICATION {target} DROP TABLE {}",
+                                l.join(", ")
+                            ));
                         }
                     }
                 }
@@ -1006,7 +1145,8 @@ pub fn build_sql(f: &CreateForm, a: &AlterSpec) -> Result<BuiltSql, String> {
                     }
                     if let Some(p) = changed("publications") {
                         let p = required(p, "Publications")?;
-                        let l: Vec<String> = split_top_level(&p, ',').iter().map(|x| quote_ident(x)).collect();
+                        let l: Vec<String> =
+                            split_top_level(&p, ',').iter().map(|x| quote_ident(x)).collect();
                         stmts.push(format!(
                             "ALTER SUBSCRIPTION {target} SET PUBLICATION {} WITH (refresh = false)",
                             l.join(", ")
@@ -1014,7 +1154,10 @@ pub fn build_sql(f: &CreateForm, a: &AlterSpec) -> Result<BuiltSql, String> {
                     }
                     if let Some(c) = changed("conninfo") {
                         let c = required(c, "Connexion")?;
-                        stmts.push(format!("ALTER SUBSCRIPTION {target} CONNECTION {}", quote_literal(&c)));
+                        stmts.push(format!(
+                            "ALTER SUBSCRIPTION {target} CONNECTION {}",
+                            quote_literal(&c)
+                        ));
                     }
                 }
                 AlterKind::EventTrigger => {
@@ -1081,17 +1224,27 @@ pub fn drop_target(nodes: &[Node], selected: usize) -> Option<DropTarget> {
     let (sql, display, cascade_ok) = match kind {
         AlterKind::Trigger | AlterKind::Rule | AlterKind::Policy => {
             let t = table();
-            (format!("DROP {what} {} ON {t}", quote_ident(&name)), format!("{name} sur {t}"), kind != AlterKind::Policy)
+            (
+                format!("DROP {what} {} ON {t}", quote_ident(&name)),
+                format!("{name} sur {t}"),
+                kind != AlterKind::Policy,
+            )
         }
         AlterKind::Constraint => {
             let t = table();
-            (format!("ALTER TABLE {t} DROP CONSTRAINT {}", quote_ident(&name)), format!("{name} sur {t}"), true)
+            (
+                format!("ALTER TABLE {t} DROP CONSTRAINT {}", quote_ident(&name)),
+                format!("{name} sur {t}"),
+                true,
+            )
         }
         AlterKind::ForeignTable => {
             let n = node.table.clone().unwrap_or_else(|| name.clone());
             (format!("DROP FOREIGN TABLE {}", qs(&n)), format!("{schema}.{n}"), true)
         }
-        k if k.in_schema() => (format!("DROP {what} {}", qs(&name)), format!("{schema}.{name}"), true),
+        k if k.in_schema() => {
+            (format!("DROP {what} {}", qs(&name)), format!("{schema}.{name}"), true)
+        }
         AlterKind::UserMapping => {
             let srv = parent_node_index(nodes, selected)
                 .and_then(|p| nodes.get(p))
@@ -1099,9 +1252,15 @@ pub fn drop_target(nodes: &[Node], selected: usize) -> Option<DropTarget> {
                 .or_else(|| node.table.clone())
                 .unwrap_or_default();
             let user = if name == "PUBLIC" { "PUBLIC".to_string() } else { quote_ident(&name) };
-            (format!("DROP USER MAPPING FOR {user} SERVER {}", quote_ident(&srv)), format!("{name} sur {srv}"), false)
+            (
+                format!("DROP USER MAPPING FOR {user} SERVER {}", quote_ident(&srv)),
+                format!("{name} sur {srv}"),
+                false,
+            )
         }
-        AlterKind::Tablespace => (format!("DROP TABLESPACE {}", quote_ident(&name)), name.clone(), false),
+        AlterKind::Tablespace => {
+            (format!("DROP TABLESPACE {}", quote_ident(&name)), name.clone(), false)
+        }
         _ => (format!("DROP {what} {}", quote_ident(&name)), name.clone(), true),
     };
     let label: &'static str = match kind {
@@ -1144,7 +1303,14 @@ mod tests {
             db: "demo".into(),
             schema: Some("ventes".into()),
             table: Some("clients".into()),
-            parent_key: (NodeKind::Folder(Coll::Triggers), 0, Some("demo".into()), None, None, "Triggers".into()),
+            parent_key: (
+                NodeKind::Folder(Coll::Triggers),
+                0,
+                Some("demo".into()),
+                None,
+                None,
+                "Triggers".into(),
+            ),
             version: 170_000,
         }
     }
@@ -1161,7 +1327,10 @@ mod tests {
 
     #[test]
     fn aucun_changement() {
-        let f = form(AlterKind::Collation, &[("name", "c"), ("owner", "postgres"), ("schema", "ventes"), ("comment", "")]);
+        let f = form(
+            AlterKind::Collation,
+            &[("name", "c"), ("owner", "postgres"), ("schema", "ventes"), ("comment", "")],
+        );
         assert_eq!(sql(&f), "-- Aucun changement.");
     }
 
@@ -1169,7 +1338,10 @@ mod tests {
     fn trigger_renommage_etat_et_recreation() {
         let row = [
             ("name", "trg"),
-            ("definition", "CREATE TRIGGER trg BEFORE INSERT ON ventes.clients FOR EACH ROW EXECUTE FUNCTION f()"),
+            (
+                "definition",
+                "CREATE TRIGGER trg BEFORE INSERT ON ventes.clients FOR EACH ROW EXECUTE FUNCTION f()",
+            ),
             ("enabled", "activé"),
             ("comment", ""),
             ("_table", "ventes.clients"),
@@ -1183,11 +1355,17 @@ mod tests {
         assert!(s.contains("COMMENT ON TRIGGER trg ON ventes.clients\n    IS 'audit';"));
         assert!(s.ends_with("ALTER TRIGGER trg ON ventes.clients RENAME TO \"trg 2\";"), "{s}");
         // Définition modifiée + nom modifié : refusé.
-        f.set_text("definition", "CREATE TRIGGER trg AFTER INSERT ON ventes.clients FOR EACH ROW EXECUTE FUNCTION f();");
+        f.set_text(
+            "definition",
+            "CREATE TRIGGER trg AFTER INSERT ON ventes.clients FOR EACH ROW EXECUTE FUNCTION f();",
+        );
         assert!(f.build_sql().unwrap_err().contains("pas les deux"));
         f.set_text("name", "trg");
         let s = sql(&f);
-        assert!(s.starts_with("DROP TRIGGER trg ON ventes.clients;\n\nCREATE TRIGGER trg AFTER INSERT"), "{s}");
+        assert!(
+            s.starts_with("DROP TRIGGER trg ON ventes.clients;\n\nCREATE TRIGGER trg AFTER INSERT"),
+            "{s}"
+        );
         assert!(s.contains("ALTER TABLE ventes.clients DISABLE TRIGGER trg;"));
     }
 
@@ -1211,7 +1389,9 @@ mod tests {
             SelectAfter::ChildPrefix { kind: NodeKind::Constraint, prefix: "chk_prix (".into() }
         );
         f.set_text("definition", "CHECK (prix >= 0)");
-        assert!(sql(&f).contains("DROP CONSTRAINT chk,\n    ADD CONSTRAINT chk CHECK (prix >= 0);"));
+        assert!(
+            sql(&f).contains("DROP CONSTRAINT chk,\n    ADD CONSTRAINT chk CHECK (prix >= 0);")
+        );
     }
 
     #[test]
@@ -1229,7 +1409,13 @@ mod tests {
         assert!(!f.is_visible("with_check"), "SELECT : pas de WITH CHECK");
         f.set_text("roles", "app, Lecteur");
         f.set_text("using_expr", "id > 10");
-        assert!(sql(&f).contains("ALTER POLICY p ON ventes.clients\n    TO app, \"Lecteur\"\n    USING (id > 10);"), "{}", sql(&f));
+        assert!(
+            sql(&f).contains(
+                "ALTER POLICY p ON ventes.clients\n    TO app, \"Lecteur\"\n    USING (id > 10);"
+            ),
+            "{}",
+            sql(&f)
+        );
         f.set_text("using_expr", "");
         assert!(f.build_sql().is_err());
     }
@@ -1300,8 +1486,18 @@ mod tests {
         let row = [("name", "PUBLIC"), ("_server", "srv"), ("options", "user = 'u'")];
         let mut f = form(AlterKind::UserMapping, &row);
         f.set_text("options", "user = 'u', password = 'l''x'");
-        assert_eq!(sql(&f), "ALTER USER MAPPING FOR PUBLIC SERVER srv\n    OPTIONS (ADD password 'l''x');");
-        let row = [("name", "srv"), ("owner", "postgres"), ("comment", ""), ("version", ""), ("options", ""), ("_type", "")];
+        assert_eq!(
+            sql(&f),
+            "ALTER USER MAPPING FOR PUBLIC SERVER srv\n    OPTIONS (ADD password 'l''x');"
+        );
+        let row = [
+            ("name", "srv"),
+            ("owner", "postgres"),
+            ("comment", ""),
+            ("version", ""),
+            ("options", ""),
+            ("_type", ""),
+        ];
         let mut f = form(AlterKind::ForeignServer, &row);
         f.set_text("version", "16");
         f.set_text("options", "host = 'h'");
@@ -1312,7 +1508,13 @@ mod tests {
 
     #[test]
     fn extension_publication_abonnement() {
-        let row = [("name", "pg_trgm"), ("schema", "public"), ("version", "1.0"), ("comment", ""), ("_relocatable", "oui")];
+        let row = [
+            ("name", "pg_trgm"),
+            ("schema", "public"),
+            ("version", "1.0"),
+            ("comment", ""),
+            ("_relocatable", "oui"),
+        ];
         let mut f = form(AlterKind::Extension, &row);
         f.set_choice("version", "1.1");
         f.set_text("schema", "outils");
@@ -1352,12 +1554,21 @@ mod tests {
         let b = f.build_sql().unwrap();
         assert!(!b.transactional);
         assert_eq!(b.stmts[0], "ALTER SUBSCRIPTION sub DISABLE");
-        assert_eq!(b.stmts[1], "ALTER SUBSCRIPTION sub SET PUBLICATION pub, pub2 WITH (refresh = false)");
+        assert_eq!(
+            b.stmts[1],
+            "ALTER SUBSCRIPTION sub SET PUBLICATION pub, pub2 WITH (refresh = false)"
+        );
     }
 
     #[test]
     fn tablespace_set_reset() {
-        let row = [("name", "ts"), ("owner", "postgres"), ("comment", ""), ("options", "seq_page_cost = '1'"), ("_location", "")];
+        let row = [
+            ("name", "ts"),
+            ("owner", "postgres"),
+            ("comment", ""),
+            ("options", "seq_page_cost = '1'"),
+            ("_location", ""),
+        ];
         let mut f = form(AlterKind::Tablespace, &row);
         f.set_text("options", "random_page_cost = '2'");
         let s = sql(&f);
@@ -1406,7 +1617,8 @@ mod tests {
         use crate::config::Server;
         use crate::create_objects::execute;
         use crate::tls::SslMode;
-        let srv = Server { group: None,
+        let srv = Server {
+            group: None,
             name: "test-local".into(),
             host: "localhost".into(),
             port: crate::testenv::port(),
@@ -1427,7 +1639,8 @@ mod tests {
             ssh_password: None,
             ssh_key_passphrase: None,
         };
-        let db = Db::connect_with_password(&srv, "demo", Some("postgres")).await.expect("connexion");
+        let db =
+            Db::connect_with_password(&srv, "demo", Some("postgres")).await.expect("connexion");
         let pid = std::process::id();
         let s = format!("alter_misc_{pid}");
         let w = format!("fdw_{pid}");
@@ -1472,41 +1685,148 @@ mod tests {
         c.schema = Some(s.clone());
         type Case = (AlterKind, String, Box<dyn Fn(&mut CreateForm)>);
         let cases: Vec<Case> = vec![
-            (AlterKind::Trigger, format!("SELECT oid FROM pg_trigger WHERE tgname = 'trg' AND tgrelid = '{s}.t'::regclass"),
-                Box::new(|f| { f.set_choice("enabled", "désactivé"); f.set_text("comment", "c"); f.set_text("name", "trg2"); })),
-            (AlterKind::Constraint, format!("SELECT oid FROM pg_constraint WHERE conname = 'chk' AND conrelid = '{s}.t'::regclass"),
-                Box::new(|f| { f.set_check("validated", true); f.set_text("name", "chk2"); f.set_text("comment", "c"); })),
-            (AlterKind::Rule, format!("SELECT oid FROM pg_rewrite WHERE rulename = 'r' AND ev_class = '{s}.t'::regclass"),
-                Box::new(|f| { f.set_choice("enabled", "désactivé"); f.set_text("name", "r2"); })),
-            (AlterKind::Policy, format!("SELECT oid FROM pg_policy WHERE polname = 'p' AND polrelid = '{s}.t'::regclass"),
-                Box::new(|f| { f.set_text("roles", "postgres"); f.set_text("using_expr", "id > 5"); f.set_text("with_check", "id < 100"); f.set_text("name", "p2"); })),
-            (AlterKind::Domain, format!("SELECT '{s}.d'::regtype::oid"),
-                Box::new(|f| { f.set_text("default_expr", ""); f.set_check("not_null", true); f.set_text("checks", "positif: VALUE >= 1\nVALUE < 1000"); f.set_text("schema", "public"); f.set_text("name", "d2"); })),
-            (AlterKind::Type, format!("SELECT '{s}.e'::regtype::oid"),
-                Box::new(|f| { f.set_text("enum_labels", "z\na\nm\nb"); f.set_text("comment", "énum"); })),
-            (AlterKind::Collation, format!("SELECT oid FROM pg_collation WHERE collname = 'c' AND collnamespace = '{s}'::regnamespace"),
-                Box::new(|f| { f.set_text("name", "c2"); f.set_text("comment", "x"); })),
-            (AlterKind::FtsConfiguration, format!("SELECT '{s}.cfg'::regconfig::oid"),
-                Box::new(|f| { f.set_text("name", "cfg2"); })),
-            (AlterKind::FtsDictionary, format!("SELECT '{s}.dict'::regdictionary::oid"),
-                Box::new(|f| { f.set_text("options", "stopwords = 'french'"); f.set_text("name", "dict2"); })),
-            (AlterKind::Fdw, format!("SELECT oid FROM pg_foreign_data_wrapper WHERE fdwname = '{w}'"),
-                Box::new(|f| { f.set_text("options", "debug = 'true'"); f.set_text("comment", "w"); })),
-            (AlterKind::ForeignServer, format!("SELECT oid FROM pg_foreign_server WHERE srvname = 'srv_{pid}'"),
-                Box::new(|f| { f.set_text("version", "16"); f.set_text("options", "host = 'b', dbname = 'x'"); })),
-            (AlterKind::UserMapping, format!("SELECT umid FROM pg_user_mappings WHERE srvname = 'srv_{pid}'"),
-                Box::new(|f| { f.set_text("options", "user = 'v', password = 'p''w'"); })),
-            (AlterKind::ForeignTable, format!("SELECT '{s}.ft'::regclass::oid"),
-                Box::new(|f| { f.set_text("options", "table_name = 'y'"); f.set_text("schema", &format!("{}_b", f.ctx.schema())); })),
-            (AlterKind::Publication, format!("SELECT oid FROM pg_publication WHERE pubname = 'pub_{pid}'"),
-                Box::new(|f| { f.set_check("pub_delete", false); f.set_text("tables", &format!("{}.t2", f.ctx.schema())); f.set_text("name", "pub2_x"); })),
-            (AlterKind::EventTrigger, format!("SELECT oid FROM pg_event_trigger WHERE evtname = '{et}'"),
-                Box::new(|f| { f.set_choice("enabled", "désactivé"); })),
+            (
+                AlterKind::Trigger,
+                format!(
+                    "SELECT oid FROM pg_trigger WHERE tgname = 'trg' AND tgrelid = '{s}.t'::regclass"
+                ),
+                Box::new(|f| {
+                    f.set_choice("enabled", "désactivé");
+                    f.set_text("comment", "c");
+                    f.set_text("name", "trg2");
+                }),
+            ),
+            (
+                AlterKind::Constraint,
+                format!(
+                    "SELECT oid FROM pg_constraint WHERE conname = 'chk' AND conrelid = '{s}.t'::regclass"
+                ),
+                Box::new(|f| {
+                    f.set_check("validated", true);
+                    f.set_text("name", "chk2");
+                    f.set_text("comment", "c");
+                }),
+            ),
+            (
+                AlterKind::Rule,
+                format!(
+                    "SELECT oid FROM pg_rewrite WHERE rulename = 'r' AND ev_class = '{s}.t'::regclass"
+                ),
+                Box::new(|f| {
+                    f.set_choice("enabled", "désactivé");
+                    f.set_text("name", "r2");
+                }),
+            ),
+            (
+                AlterKind::Policy,
+                format!(
+                    "SELECT oid FROM pg_policy WHERE polname = 'p' AND polrelid = '{s}.t'::regclass"
+                ),
+                Box::new(|f| {
+                    f.set_text("roles", "postgres");
+                    f.set_text("using_expr", "id > 5");
+                    f.set_text("with_check", "id < 100");
+                    f.set_text("name", "p2");
+                }),
+            ),
+            (
+                AlterKind::Domain,
+                format!("SELECT '{s}.d'::regtype::oid"),
+                Box::new(|f| {
+                    f.set_text("default_expr", "");
+                    f.set_check("not_null", true);
+                    f.set_text("checks", "positif: VALUE >= 1\nVALUE < 1000");
+                    f.set_text("schema", "public");
+                    f.set_text("name", "d2");
+                }),
+            ),
+            (
+                AlterKind::Type,
+                format!("SELECT '{s}.e'::regtype::oid"),
+                Box::new(|f| {
+                    f.set_text("enum_labels", "z\na\nm\nb");
+                    f.set_text("comment", "énum");
+                }),
+            ),
+            (
+                AlterKind::Collation,
+                format!(
+                    "SELECT oid FROM pg_collation WHERE collname = 'c' AND collnamespace = '{s}'::regnamespace"
+                ),
+                Box::new(|f| {
+                    f.set_text("name", "c2");
+                    f.set_text("comment", "x");
+                }),
+            ),
+            (
+                AlterKind::FtsConfiguration,
+                format!("SELECT '{s}.cfg'::regconfig::oid"),
+                Box::new(|f| {
+                    f.set_text("name", "cfg2");
+                }),
+            ),
+            (
+                AlterKind::FtsDictionary,
+                format!("SELECT '{s}.dict'::regdictionary::oid"),
+                Box::new(|f| {
+                    f.set_text("options", "stopwords = 'french'");
+                    f.set_text("name", "dict2");
+                }),
+            ),
+            (
+                AlterKind::Fdw,
+                format!("SELECT oid FROM pg_foreign_data_wrapper WHERE fdwname = '{w}'"),
+                Box::new(|f| {
+                    f.set_text("options", "debug = 'true'");
+                    f.set_text("comment", "w");
+                }),
+            ),
+            (
+                AlterKind::ForeignServer,
+                format!("SELECT oid FROM pg_foreign_server WHERE srvname = 'srv_{pid}'"),
+                Box::new(|f| {
+                    f.set_text("version", "16");
+                    f.set_text("options", "host = 'b', dbname = 'x'");
+                }),
+            ),
+            (
+                AlterKind::UserMapping,
+                format!("SELECT umid FROM pg_user_mappings WHERE srvname = 'srv_{pid}'"),
+                Box::new(|f| {
+                    f.set_text("options", "user = 'v', password = 'p''w'");
+                }),
+            ),
+            (
+                AlterKind::ForeignTable,
+                format!("SELECT '{s}.ft'::regclass::oid"),
+                Box::new(|f| {
+                    f.set_text("options", "table_name = 'y'");
+                    f.set_text("schema", &format!("{}_b", f.ctx.schema()));
+                }),
+            ),
+            (
+                AlterKind::Publication,
+                format!("SELECT oid FROM pg_publication WHERE pubname = 'pub_{pid}'"),
+                Box::new(|f| {
+                    f.set_check("pub_delete", false);
+                    f.set_text("tables", &format!("{}.t2", f.ctx.schema()));
+                    f.set_text("name", "pub2_x");
+                }),
+            ),
+            (
+                AlterKind::EventTrigger,
+                format!("SELECT oid FROM pg_event_trigger WHERE evtname = '{et}'"),
+                Box::new(|f| {
+                    f.set_choice("enabled", "désactivé");
+                }),
+            ),
         ];
         let mut failures = Vec::new();
         for (kind, q, setup) in cases {
             let id = oid(q).await;
-            let l = load(&db, kind, id, c.clone()).await.unwrap_or_else(|e| panic!("{kind:?} chargement : {e}"));
+            let l = load(&db, kind, id, c.clone())
+                .await
+                .unwrap_or_else(|e| panic!("{kind:?} chargement : {e}"));
             let mut f = into_form(l);
             assert_eq!(f.preview().0, "-- Aucun changement.", "{kind:?} : formulaire non neutre");
             setup(&mut f);
@@ -1525,9 +1845,12 @@ mod tests {
             ))
             .await
             .unwrap();
-        db.run(&cleanup.replace(&format!("DROP SCHEMA IF EXISTS {s} CASCADE;"), &format!("DROP SCHEMA IF EXISTS {s} CASCADE; DROP DOMAIN IF EXISTS public.d2;")))
-            .await
-            .unwrap();
+        db.run(&cleanup.replace(
+            &format!("DROP SCHEMA IF EXISTS {s} CASCADE;"),
+            &format!("DROP SCHEMA IF EXISTS {s} CASCADE; DROP DOMAIN IF EXISTS public.d2;"),
+        ))
+        .await
+        .unwrap();
         assert!(failures.is_empty(), "{}", failures.join("\n\n"));
         assert_eq!(check.as_deref(), Some("z,a,m,b"));
     }

@@ -452,25 +452,22 @@ fn qualify_unqualified_ref(
         rest = &rest[after_ws_len..];
 
         // Extrait le premier identifiant (quoté ou non).
-        let (ident_raw, ident_unquoted, after_ident) = if let Some(stripped) = rest.strip_prefix('"') {
-            if let Some(close) = stripped.find('"') {
-                let raw = &rest[..close + 2];
-                let unq = &stripped[..close];
-                (raw, unq, &rest[close + 2..])
+        let (ident_raw, ident_unquoted, after_ident) =
+            if let Some(stripped) = rest.strip_prefix('"') {
+                if let Some(close) = stripped.find('"') {
+                    let raw = &rest[..close + 2];
+                    let unq = &stripped[..close];
+                    (raw, unq, &rest[close + 2..])
+                } else {
+                    continue;
+                }
             } else {
-                continue;
-            }
-        } else {
-            let len = rest
-                .as_bytes()
-                .iter()
-                .take_while(|&&b| is_ident_char(b))
-                .count();
-            if len == 0 {
-                continue;
-            }
-            (&rest[..len], &rest[..len], &rest[len..])
-        };
+                let len = rest.as_bytes().iter().take_while(|&&b| is_ident_char(b)).count();
+                if len == 0 {
+                    continue;
+                }
+                (&rest[..len], &rest[..len], &rest[len..])
+            };
 
         // Déjà qualifié par un schéma (suivi d'un point) ? On laisse tel quel.
         if after_ident.starts_with('.') {
@@ -578,7 +575,8 @@ impl TableDiffDetail {
 
     fn summary(&self) -> String {
         let mut parts = Vec::new();
-        let col_part = format_counts(self.added_cols.len(), self.altered_cols.len(), self.dropped_cols.len());
+        let col_part =
+            format_counts(self.added_cols.len(), self.altered_cols.len(), self.dropped_cols.len());
         if !col_part.is_empty() {
             parts.push(format!("colonnes ({col_part})"));
         }
@@ -720,8 +718,11 @@ fn render_view_ddl(schema: &str, v: &ViewDef) -> String {
 
 fn render_mview_ddl(schema: &str, mv: &MViewDef) -> String {
     let body = mv.definition.trim_end().trim_end_matches(';');
-    let mut out =
-        format!("CREATE MATERIALIZED VIEW {}.{} AS\n{body};", quote_ident(schema), quote_ident(&mv.name));
+    let mut out = format!(
+        "CREATE MATERIALIZED VIEW {}.{} AS\n{body};",
+        quote_ident(schema),
+        quote_ident(&mv.name)
+    );
     for idx in &mv.indexes {
         out.push_str("\n\n");
         out.push_str(idx.definition.trim_end().trim_end_matches(';'));
@@ -760,17 +761,17 @@ fn ensure_semicolon(sql: &str) -> String {
 }
 
 mod compare;
-mod unified;
 mod fetch;
 mod panel;
 #[cfg(test)]
 mod tests;
+mod unified;
 
 #[allow(unused_imports)]
 pub use compare::*;
 #[allow(unused_imports)]
-pub use unified::*;
-#[allow(unused_imports)]
 pub use fetch::*;
 #[allow(unused_imports)]
 pub use panel::*;
+#[allow(unused_imports)]
+pub use unified::*;

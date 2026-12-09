@@ -99,9 +99,7 @@ pub struct ColumnInfo {
 impl ColumnInfo {
     /// Vrai si la colonne est obligatoire sans valeur par défaut automatique.
     pub fn is_required(&self) -> bool {
-        self.not_null
-            && self.default_expr.is_none()
-            && matches!(self.kind, ColumnKind::Normal)
+        self.not_null && self.default_expr.is_none() && matches!(self.kind, ColumnKind::Normal)
     }
 
     /// Indication textuelle affichée lorsque le champ est vide (ou en lecture seule).
@@ -164,11 +162,7 @@ impl InsertForm {
         };
         let fields: Vec<InsertField> = columns
             .into_iter()
-            .map(|info| InsertField {
-                info,
-                is_null: false,
-                input: empty_textarea(),
-            })
+            .map(|info| InsertField { info, is_null: false, input: empty_textarea() })
             .collect();
         let focused = fields.iter().position(|f| !f.info.kind.is_readonly());
         Self { fields, focused, scroll: 0, all_cols }
@@ -200,7 +194,10 @@ impl InsertForm {
             return Some(pos);
         }
         if wrap {
-            self.fields[from..].iter().rposition(|f| !f.info.kind.is_readonly()).map(|rel| from + rel)
+            self.fields[from..]
+                .iter()
+                .rposition(|f| !f.info.kind.is_readonly())
+                .map(|rel| from + rel)
         } else {
             Some(from)
         }
@@ -304,7 +301,10 @@ impl InsertForm {
         }
         // Empêche l'insertion de sauts de ligne dans un champ mono-ligne.
         if key.modifiers.contains(KeyModifiers::CONTROL)
-            && matches!(key.code, KeyCode::Char('j') | KeyCode::Char('J') | KeyCode::Char('m') | KeyCode::Char('M'))
+            && matches!(
+                key.code,
+                KeyCode::Char('j') | KeyCode::Char('J') | KeyCode::Char('m') | KeyCode::Char('M')
+            )
         {
             return ModalAction::Consumed;
         }
@@ -384,7 +384,8 @@ impl InsertForm {
         f.render_widget(block, popup);
 
         let (fields_area, footer_area) = if show_footer {
-            let [top, bottom] = Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
+            let [top, bottom] =
+                Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
             (top, Some(bottom))
         } else {
             (inner, None)
@@ -392,7 +393,8 @@ impl InsertForm {
 
         if self.fields.is_empty() {
             f.render_widget(
-                Paragraph::new("Aucune colonne détectée.").style(Style::default().fg(Color::DarkGray)),
+                Paragraph::new("Aucune colonne détectée.")
+                    .style(Style::default().fg(Color::DarkGray)),
                 fields_area,
             );
         } else {
@@ -414,7 +416,8 @@ impl InsertForm {
                     1,
                 );
                 let [lbl_rect, val_rect] =
-                    Layout::horizontal([Constraint::Length(label_w), Constraint::Min(1)]).areas(row_rect);
+                    Layout::horizontal([Constraint::Length(label_w), Constraint::Min(1)])
+                        .areas(row_rect);
 
                 let is_focused = self.focused == Some(idx);
                 let field = &mut self.fields[idx];
@@ -447,21 +450,24 @@ impl InsertForm {
 
                 if readonly {
                     f.render_widget(
-                        Paragraph::new(field.info.hint())
-                            .style(Style::default().fg(Color::DarkGray).add_modifier(Modifier::ITALIC)),
+                        Paragraph::new(field.info.hint()).style(
+                            Style::default().fg(Color::DarkGray).add_modifier(Modifier::ITALIC),
+                        ),
                         val_rect,
                     );
                 } else if is_focused {
                     if field.is_null {
-                        field.input.set_placeholder_text("NULL (explicite · Retour arrière = DEFAULT)");
                         field
                             .input
-                            .set_placeholder_style(Style::default().fg(Color::Yellow).add_modifier(Modifier::ITALIC));
+                            .set_placeholder_text("NULL (explicite · Retour arrière = DEFAULT)");
+                        field.input.set_placeholder_style(
+                            Style::default().fg(Color::Yellow).add_modifier(Modifier::ITALIC),
+                        );
                     } else {
                         field.input.set_placeholder_text(field.info.hint());
-                        field
-                            .input
-                            .set_placeholder_style(Style::default().fg(Color::DarkGray).add_modifier(Modifier::ITALIC));
+                        field.input.set_placeholder_style(
+                            Style::default().fg(Color::DarkGray).add_modifier(Modifier::ITALIC),
+                        );
                     }
                     field.input.set_cursor_line_style(Style::default());
                     field.input.set_cursor_style(Style::default().reversed());
@@ -552,7 +558,8 @@ pub fn parse_column_rows(rows: Vec<Vec<Option<String>>>) -> Vec<ColumnInfo> {
         .filter_map(|row| {
             let name = row.first()?.clone()?;
             let data_type = row.get(1)?.clone()?;
-            let not_null = matches!(row.get(2).and_then(|v| v.as_deref()), Some("t" | "true" | "1"));
+            let not_null =
+                matches!(row.get(2).and_then(|v| v.as_deref()), Some("t" | "true" | "1"));
             let default_expr = row.get(3).cloned().flatten().filter(|s| !s.is_empty());
             let identity = row.get(4).and_then(|v| v.as_deref()).unwrap_or("");
             let generated = row.get(5).and_then(|v| v.as_deref()).unwrap_or("");
@@ -594,18 +601,10 @@ pub fn build_insert_sql(
     if insert_cols.is_empty() {
         Ok(format!("INSERT INTO {target} DEFAULT VALUES RETURNING {returning}"))
     } else {
-        let cols = insert_cols
-            .iter()
-            .map(|c| quote_ident(c))
-            .collect::<Vec<_>>()
-            .join(", ");
-        let placeholders = (1..=insert_cols.len())
-            .map(|i| format!("${i}"))
-            .collect::<Vec<_>>()
-            .join(", ");
-        Ok(format!(
-            "INSERT INTO {target} ({cols}) VALUES ({placeholders}) RETURNING {returning}"
-        ))
+        let cols = insert_cols.iter().map(|c| quote_ident(c)).collect::<Vec<_>>().join(", ");
+        let placeholders =
+            (1..=insert_cols.len()).map(|i| format!("${i}")).collect::<Vec<_>>().join(", ");
+        Ok(format!("INSERT INTO {target} ({cols}) VALUES ({placeholders}) RETURNING {returning}"))
     }
 }
 
@@ -695,7 +694,8 @@ mod tests {
 
     #[test]
     fn insert_sql_default_values_when_no_columns() {
-        let sql = build_insert_sql("insert_test", "auto_only", &[], &["id".into(), "ts".into()]).unwrap();
+        let sql =
+            build_insert_sql("insert_test", "auto_only", &[], &["id".into(), "ts".into()]).unwrap();
         assert_eq!(
             sql,
             "INSERT INTO insert_test.auto_only DEFAULT VALUES RETURNING \
@@ -712,11 +712,46 @@ mod tests {
     #[test]
     fn parse_columns_detects_identity_generated_and_defaults() {
         let raw = vec![
-            vec![Some("id".into()), Some("integer".into()), Some("t".into()), None, Some("a".into()), Some("".into())],
-            vec![Some("code".into()), Some("integer".into()), Some("t".into()), None, Some("d".into()), Some("".into())],
-            vec![Some("nom".into()), Some("text".into()), Some("t".into()), None, Some("".into()), Some("".into())],
-            vec![Some("prix".into()), Some("numeric(10,2)".into()), Some("t".into()), Some("0.00".into()), Some("".into()), Some("".into())],
-            vec![Some("ttc".into()), Some("numeric(10,2)".into()), Some("f".into()), Some("(prix * 1.2)".into()), Some("".into()), Some("s".into())],
+            vec![
+                Some("id".into()),
+                Some("integer".into()),
+                Some("t".into()),
+                None,
+                Some("a".into()),
+                Some("".into()),
+            ],
+            vec![
+                Some("code".into()),
+                Some("integer".into()),
+                Some("t".into()),
+                None,
+                Some("d".into()),
+                Some("".into()),
+            ],
+            vec![
+                Some("nom".into()),
+                Some("text".into()),
+                Some("t".into()),
+                None,
+                Some("".into()),
+                Some("".into()),
+            ],
+            vec![
+                Some("prix".into()),
+                Some("numeric(10,2)".into()),
+                Some("t".into()),
+                Some("0.00".into()),
+                Some("".into()),
+                Some("".into()),
+            ],
+            vec![
+                Some("ttc".into()),
+                Some("numeric(10,2)".into()),
+                Some("f".into()),
+                Some("(prix * 1.2)".into()),
+                Some("".into()),
+                Some("s".into()),
+            ],
         ];
         let cols = parse_column_rows(raw);
         assert_eq!(cols.len(), 5);
@@ -750,7 +785,10 @@ mod tests {
 
         // Saisie dans "nom"
         for ch in "Clavier".chars() {
-            assert!(matches!(form.handle_key(key(KeyCode::Char(ch)), &target), ModalAction::Consumed));
+            assert!(matches!(
+                form.handle_key(key(KeyCode::Char(ch)), &target),
+                ModalAction::Consumed
+            ));
         }
 
         // Entrée sur un champ non-dernier passe au champ suivant ("prix", indice 2)
@@ -843,7 +881,13 @@ mod tests {
                 } else if i == 14 {
                     col("somme_générée", "integer", false, Some("(1 + 1)"), ColumnKind::Generated)
                 } else {
-                    col(&format!("colonne_accentuée_{i}"), "character varying(100)", i % 2 == 0, None, ColumnKind::Normal)
+                    col(
+                        &format!("colonne_accentuée_{i}"),
+                        "character varying(100)",
+                        i % 2 == 0,
+                        None,
+                        ColumnKind::Normal,
+                    )
                 }
             })
             .collect();
@@ -886,7 +930,14 @@ mod tests {
         assert!(err.contains("tableau de bord"));
 
         // Table sans clé primaire
-        ge.set_table_source(0, "demo".into(), "insert_test".into(), "sans_pk".into(), vec![], &res.columns);
+        ge.set_table_source(
+            0,
+            "demo".into(),
+            "insert_test".into(),
+            "sans_pk".into(),
+            vec![],
+            &res.columns,
+        );
         let err = ge.prepare_insert(false).unwrap_err();
         assert!(err.contains("insert_test.sans_pk") && err.contains("clé primaire"));
 
@@ -939,12 +990,13 @@ mod tests {
     #[test]
     #[ignore = "nécessite PostgreSQL sur localhost:55432 (base demo, schéma insert_test)"]
     fn integration_postgres_insert() {
-        use std::time::Duration;
         use crate::app::{App, Focus};
         use crate::config::{Config, Server};
         use crate::tls::SslMode;
+        use std::time::Duration;
 
-        let server = Server { group: None,
+        let server = Server {
+            group: None,
             name: "test".into(),
             host: "localhost".into(),
             port: crate::testenv::port(),

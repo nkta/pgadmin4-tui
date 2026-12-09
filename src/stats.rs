@@ -43,10 +43,9 @@ impl StatsTarget {
         let missing_ctx = "Impossible de déterminer l'objet sélectionné.";
         match node.kind {
             NodeKind::ServerGroup => Err("Pas de statistiques pour un groupe de serveurs."),
-            NodeKind::Server => Ok(Self::Server {
-                db: default_db.to_string(),
-                label: node.label.clone(),
-            }),
+            NodeKind::Server => {
+                Ok(Self::Server { db: default_db.to_string(), label: node.label.clone() })
+            }
             NodeKind::Database => {
                 let oid = node.oid.ok_or(missing_ctx)?;
                 let db = node.db.clone().unwrap_or_else(|| node.label.clone());
@@ -152,8 +151,12 @@ impl StatsTarget {
                     };
                     Ok(Self::ConstraintsFolder { db, schema, table })
                 }
-                Coll::Views => Err("PostgreSQL ne collecte pas de statistiques sur les vues simples."),
-                Coll::Triggers => Err("PostgreSQL ne collecte pas de statistiques sur les triggers."),
+                Coll::Views => {
+                    Err("PostgreSQL ne collecte pas de statistiques sur les vues simples.")
+                }
+                Coll::Triggers => {
+                    Err("PostgreSQL ne collecte pas de statistiques sur les triggers.")
+                }
                 Coll::Roles => Err("PostgreSQL ne collecte pas de statistiques sur les rôles."),
                 Coll::Tablespaces
                 | Coll::Extensions
@@ -177,8 +180,12 @@ impl StatsTarget {
                     Err("PostgreSQL ne collecte pas de statistiques sur ce type de dossier.")
                 }
             },
-            NodeKind::View => Err("PostgreSQL ne collecte pas de statistiques sur les vues simples."),
-            NodeKind::Trigger => Err("PostgreSQL ne collecte pas de statistiques sur les triggers."),
+            NodeKind::View => {
+                Err("PostgreSQL ne collecte pas de statistiques sur les vues simples.")
+            }
+            NodeKind::Trigger => {
+                Err("PostgreSQL ne collecte pas de statistiques sur les triggers.")
+            }
             NodeKind::LoginRole | NodeKind::GroupRole => {
                 Err("PostgreSQL ne collecte pas de statistiques sur les rôles.")
             }
@@ -284,8 +291,12 @@ impl StatsTarget {
                 format!("Statistiques des vues matérialisées de {schema}")
             }
             Self::IndexesFolder { table, .. } => format!("Statistiques des index de {table}"),
-            Self::FunctionsFolder { schema, .. } => format!("Statistiques des fonctions de {schema}"),
-            Self::SequencesFolder { schema, .. } => format!("Statistiques des séquences de {schema}"),
+            Self::FunctionsFolder { schema, .. } => {
+                format!("Statistiques des fonctions de {schema}")
+            }
+            Self::SequencesFolder { schema, .. } => {
+                format!("Statistiques des séquences de {schema}")
+            }
             Self::ColumnsFolder { table, .. } => format!("Statistiques des colonnes de {table}"),
             Self::ConstraintsFolder { table, .. } => {
                 format!("Statistiques des contraintes de {table}")
@@ -334,12 +345,7 @@ fn column_display_name(label: &str) -> String {
 /// suivi `track_functions`). Renvoie `None` si le résultat ne contient aucune ligne.
 pub fn transpose_stats(res: QueryResult) -> Option<QueryResult> {
     let row = res.rows.into_iter().next()?;
-    let rows = res
-        .columns
-        .into_iter()
-        .zip(row)
-        .map(|(k, v)| vec![Some(k), v])
-        .collect();
+    let rows = res.columns.into_iter().zip(row).map(|(k, v)| vec![Some(k), v]).collect();
     Some(QueryResult {
         columns: vec!["Statistique".into(), "Valeur".into()],
         rows,
@@ -407,7 +413,11 @@ pub fn format_status(target: &StatsTarget, res: &QueryResult) -> String {
 
 /// Exécute la requête de statistiques pour `target` et renvoie le tableau prêt à afficher
 /// ainsi que le texte de la barre d'état.
-pub async fn fetch(conn: &Db, tpl: &Templates, target: &StatsTarget) -> Result<(QueryResult, String)> {
+pub async fn fetch(
+    conn: &Db,
+    tpl: &Templates,
+    target: &StatsTarget,
+) -> Result<(QueryResult, String)> {
     let sql = target.render_sql(tpl, conn.version_num)?;
     let raw = conn.run(&sql).await?;
     let res = if target.is_transposed() {
@@ -419,7 +429,9 @@ pub async fn fetch(conn: &Db, tpl: &Templates, target: &StatsTarget) -> Result<(
                         anyhow!("Pas de statistiques pour cette contrainte (aucun index associé).")
                     }
                     StatsTarget::Column { .. } => {
-                        anyhow!("Aucune statistique collectée pour cette colonne (exécuter ANALYZE).")
+                        anyhow!(
+                            "Aucune statistique collectée pour cette colonne (exécuter ANALYZE)."
+                        )
                     }
                     _ => anyhow!("objet introuvable"),
                 });
@@ -472,28 +484,70 @@ mod tests {
             StatsTarget::Database { db: "demo".into(), oid: 16384, label: "demo".into() }
         );
 
-        let sch = make_node(NodeKind::Schema, "ventes", Some("demo"), Some("ventes"), None, Some(16385));
+        let sch =
+            make_node(NodeKind::Schema, "ventes", Some("demo"), Some("ventes"), None, Some(16385));
         assert_eq!(
             StatsTarget::from_node(&sch, "postgres").unwrap(),
             StatsTarget::Schema { db: "demo".into(), schema: "ventes".into() }
         );
 
-        let tbl = make_node(NodeKind::Table, "clients", Some("demo"), Some("ventes"), Some("clients"), Some(16400));
+        let tbl = make_node(
+            NodeKind::Table,
+            "clients",
+            Some("demo"),
+            Some("ventes"),
+            Some("clients"),
+            Some(16400),
+        );
         let t = StatsTarget::from_node(&tbl, "postgres").unwrap();
         assert!(t.is_transposed());
         assert_eq!(t.template_dir(), "stats/table");
 
-        let mv = make_node(NodeKind::MatView, "mv_nb", Some("demo"), Some("ventes"), Some("mv_nb"), Some(16401));
+        let mv = make_node(
+            NodeKind::MatView,
+            "mv_nb",
+            Some("demo"),
+            Some("ventes"),
+            Some("mv_nb"),
+            Some(16401),
+        );
         assert_eq!(StatsTarget::from_node(&mv, "postgres").unwrap().template_dir(), "stats/table");
 
-        let idx = make_node(NodeKind::Index, "clients_pkey", Some("demo"), Some("ventes"), Some("clients"), Some(16402));
+        let idx = make_node(
+            NodeKind::Index,
+            "clients_pkey",
+            Some("demo"),
+            Some("ventes"),
+            Some("clients"),
+            Some(16402),
+        );
         assert_eq!(StatsTarget::from_node(&idx, "postgres").unwrap().template_dir(), "stats/index");
 
-        let func = make_node(NodeKind::Function, "add(integer, integer)", Some("demo"), Some("ventes"), None, Some(16403));
-        assert_eq!(StatsTarget::from_node(&func, "postgres").unwrap().template_dir(), "stats/function");
+        let func = make_node(
+            NodeKind::Function,
+            "add(integer, integer)",
+            Some("demo"),
+            Some("ventes"),
+            None,
+            Some(16403),
+        );
+        assert_eq!(
+            StatsTarget::from_node(&func, "postgres").unwrap().template_dir(),
+            "stats/function"
+        );
 
-        let seq = make_node(NodeKind::Sequence, "clients_id_seq", Some("demo"), Some("ventes"), None, Some(16404));
-        assert_eq!(StatsTarget::from_node(&seq, "postgres").unwrap().template_dir(), "stats/sequence");
+        let seq = make_node(
+            NodeKind::Sequence,
+            "clients_id_seq",
+            Some("demo"),
+            Some("ventes"),
+            None,
+            Some(16404),
+        );
+        assert_eq!(
+            StatsTarget::from_node(&seq, "postgres").unwrap().template_dir(),
+            "stats/sequence"
+        );
 
         let col = make_node(
             NodeKind::Column,
@@ -522,7 +576,10 @@ mod tests {
             Some("clients"),
             Some(16405),
         );
-        assert_eq!(StatsTarget::from_node(&con, "postgres").unwrap().template_dir(), "stats/constraint");
+        assert_eq!(
+            StatsTarget::from_node(&con, "postgres").unwrap().template_dir(),
+            "stats/constraint"
+        );
     }
 
     #[test]
@@ -537,7 +594,14 @@ mod tests {
             (Coll::Constraints, Some("clients"), "stats/constraints"),
         ];
         for (coll, tbl, dir) in cases {
-            let n = make_node(NodeKind::Folder(coll), "Dossier", Some("demo"), Some("ventes"), tbl, None);
+            let n = make_node(
+                NodeKind::Folder(coll),
+                "Dossier",
+                Some("demo"),
+                Some("ventes"),
+                tbl,
+                None,
+            );
             let t = StatsTarget::from_node(&n, "postgres").unwrap();
             assert!(!t.is_transposed());
             assert_eq!(t.template_dir(), dir);
@@ -552,12 +616,23 @@ mod tests {
             NodeKind::Folder(Coll::Triggers),
             NodeKind::Folder(Coll::Roles),
         ] {
-            let n = make_node(unsupported, "x", Some("demo"), Some("ventes"), Some("clients"), Some(1));
-            assert!(StatsTarget::from_node(&n, "postgres").is_err(), "devrait refuser {unsupported:?}");
+            let n =
+                make_node(unsupported, "x", Some("demo"), Some("ventes"), Some("clients"), Some(1));
+            assert!(
+                StatsTarget::from_node(&n, "postgres").is_err(),
+                "devrait refuser {unsupported:?}"
+            );
         }
 
         // OID manquant sur une table -> erreur propre.
-        let missing_oid = make_node(NodeKind::Table, "clients", Some("demo"), Some("ventes"), Some("clients"), None);
+        let missing_oid = make_node(
+            NodeKind::Table,
+            "clients",
+            Some("demo"),
+            Some("ventes"),
+            Some("clients"),
+            None,
+        );
         assert!(StatsTarget::from_node(&missing_oid, "postgres").is_err());
     }
 
@@ -578,11 +653,8 @@ mod tests {
 
     #[test]
     fn transpose_stats_vide_renvoie_none() {
-        let empty = QueryResult {
-            columns: vec!["Taille".into()],
-            rows: vec![],
-            ..QueryResult::default()
-        };
+        let empty =
+            QueryResult { columns: vec!["Taille".into()], rows: vec![], ..QueryResult::default() };
         assert!(transpose_stats(empty).is_none());
     }
 
@@ -634,7 +706,8 @@ mod tests {
         };
         assert!(format_status(&schema_target, &two).contains("2 objet(s) (triés par taille)"));
 
-        let funcs_folder = StatsTarget::FunctionsFolder { db: "demo".into(), schema: "ventes".into() };
+        let funcs_folder =
+            StatsTarget::FunctionsFolder { db: "demo".into(), schema: "ventes".into() };
         let funcs_no_calls = QueryResult {
             columns: vec!["Nom".into(), "Appels".into()],
             rows: vec![vec![Some("add(integer, integer)".into()), None]],
@@ -676,12 +749,14 @@ mod tests {
         assert!(t16.contains("n_tup_newpage_upd"));
 
         // Index : PG 15 vs PG 16 (last_idx_scan).
-        let idx = StatsTarget::Index { db: "demo".into(), oid: 16401, label: "clients_pkey".into() };
+        let idx =
+            StatsTarget::Index { db: "demo".into(), oid: 16401, label: "clients_pkey".into() };
         assert!(!idx.render_sql(&tpl, 150000).unwrap().contains("last_idx_scan"));
         assert!(idx.render_sql(&tpl, 160000).unwrap().contains("last_idx_scan"));
 
         // Contrainte : PG 15 vs PG 16.
-        let con = StatsTarget::Constraint { db: "demo".into(), oid: 16402, label: "clients_pkey".into() };
+        let con =
+            StatsTarget::Constraint { db: "demo".into(), oid: 16402, label: "clients_pkey".into() };
         assert!(!con.render_sql(&tpl, 150000).unwrap().contains("last_idx_scan"));
         assert!(con.render_sql(&tpl, 160000).unwrap().contains("last_idx_scan"));
 
@@ -714,10 +789,22 @@ mod tests {
             StatsTarget::Sequence { db: "demo".into(), oid: 2, label: "s".into() },
             StatsTarget::TablesFolder { db: "demo".into(), schema: "ventes".into() },
             StatsTarget::MatViewsFolder { db: "demo".into(), schema: "ventes".into() },
-            StatsTarget::IndexesFolder { db: "demo".into(), schema: "ventes".into(), table: "user".into() },
+            StatsTarget::IndexesFolder {
+                db: "demo".into(),
+                schema: "ventes".into(),
+                table: "user".into(),
+            },
             StatsTarget::SequencesFolder { db: "demo".into(), schema: "ventes".into() },
-            StatsTarget::ColumnsFolder { db: "demo".into(), schema: "ventes".into(), table: "user".into() },
-            StatsTarget::ConstraintsFolder { db: "demo".into(), schema: "ventes".into(), table: "user".into() },
+            StatsTarget::ColumnsFolder {
+                db: "demo".into(),
+                schema: "ventes".into(),
+                table: "user".into(),
+            },
+            StatsTarget::ConstraintsFolder {
+                db: "demo".into(),
+                schema: "ventes".into(),
+                table: "user".into(),
+            },
         ] {
             let sql = target.render_sql(&tpl, 170000).unwrap();
             assert!(sql.contains("SELECT"), "SQL invalide pour {target:?}");
@@ -727,7 +814,8 @@ mod tests {
     // --- Tests d'intégration sur la base Docker `demo` (localhost:55432) ---
 
     fn demo_server() -> crate::config::Server {
-        crate::config::Server { group: None,
+        crate::config::Server {
+            group: None,
             name: "demo-test".into(),
             host: "127.0.0.1".into(),
             port: crate::testenv::port(),
@@ -756,10 +844,7 @@ mod tests {
     }
 
     fn stat_names(res: &QueryResult) -> Vec<String> {
-        res.rows
-            .iter()
-            .filter_map(|r| r.first().and_then(|v| v.clone()))
-            .collect()
+        res.rows.iter().filter_map(|r| r.first().and_then(|v| v.clone())).collect()
     }
 
     #[test]
@@ -1089,11 +1174,7 @@ mod tests {
             term.draw(|f| crate::ui::draw(f, app)).unwrap();
             let buf = term.backend().buffer();
             (0..buf.area.height)
-                .map(|y| {
-                    (0..buf.area.width)
-                        .map(|x| buf[(x, y)].symbol())
-                        .collect::<String>()
-                })
+                .map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect::<String>())
                 .collect::<Vec<_>>()
                 .join("\n")
         }

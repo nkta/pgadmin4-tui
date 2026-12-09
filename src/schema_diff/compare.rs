@@ -119,19 +119,25 @@ pub fn compare_schemas(
                 let s_idx: BTreeMap<&str, String> = s
                     .indexes
                     .iter()
-                    .map(|i| (i.name.as_str(), normalize_for_compare(&i.definition, &source.schema)))
+                    .map(|i| {
+                        (i.name.as_str(), normalize_for_compare(&i.definition, &source.schema))
+                    })
                     .collect();
                 let t_idx: BTreeMap<&str, String> = t
                     .indexes
                     .iter()
-                    .map(|i| (i.name.as_str(), normalize_for_compare(&i.definition, &target.schema)))
+                    .map(|i| {
+                        (i.name.as_str(), normalize_for_compare(&i.definition, &target.schema))
+                    })
                     .collect();
                 let idx_same = s_idx == t_idx;
                 let (status, details) = match (def_same, idx_same) {
                     (true, true) => (DiffStatus::Identical, "—".into()),
                     (false, true) => (DiffStatus::Different, "définition modifiée".into()),
                     (true, false) => (DiffStatus::Different, "index modifiés".into()),
-                    (false, false) => (DiffStatus::Different, "définition et index modifiés".into()),
+                    (false, false) => {
+                        (DiffStatus::Different, "définition et index modifiés".into())
+                    }
                 };
                 items.push(DiffItem {
                     kind: DiffObjectKind::MaterializedView,
@@ -223,7 +229,11 @@ pub fn compare_schemas(
                     },
                     name: sig.to_string(),
                     status: if same { DiffStatus::Identical } else { DiffStatus::Different },
-                    details: if same { "—".into() } else { "corps ou attributs modifiés".into() },
+                    details: if same {
+                        "—".into()
+                    } else {
+                        "corps ou attributs modifiés".into()
+                    },
                     source_ddl: Some(ensure_semicolon(&s.definition)),
                     target_ddl: Some(ensure_semicolon(&t.definition)),
                 });
@@ -301,11 +311,8 @@ pub fn generate_migration_script(
     let src_tables_set: BTreeSet<&str> = source.tables.keys().map(String::as_str).collect();
     let src_relations_set: BTreeSet<&str> =
         source.tables.keys().chain(source.views.keys()).map(String::as_str).collect();
-    let src_fn_names: BTreeSet<&str> = source
-        .functions
-        .keys()
-        .map(|sig| sig.split('(').next().unwrap_or(sig.as_str()))
-        .collect();
+    let src_fn_names: BTreeSet<&str> =
+        source.functions.keys().map(|sig| sig.split('(').next().unwrap_or(sig.as_str())).collect();
     let dropped_tables: BTreeSet<&str> = target
         .tables
         .keys()
@@ -373,7 +380,10 @@ pub fn generate_migration_script(
     }
     for name in target.views.keys() {
         if !source.views.contains_key(name) {
-            drop_views.push((name.clone(), format!("DROP VIEW IF EXISTS {q_tgt}.{};", quote_ident(name))));
+            drop_views.push((
+                name.clone(),
+                format!("DROP VIEW IF EXISTS {q_tgt}.{};", quote_ident(name)),
+            ));
         }
     }
     // Les vues dépendantes tombent en premier.
@@ -478,7 +488,8 @@ pub fn generate_migration_script(
         }
     }
     if !drop_funcs.is_empty() {
-        sections.push(("Suppression des fonctions et procédures absentes de la source", drop_funcs));
+        sections
+            .push(("Suppression des fonctions et procédures absentes de la source", drop_funcs));
     }
 
     // 5b. Types et domaines (avant séquences, fonctions et tables qui les utilisent)
@@ -550,7 +561,8 @@ pub fn generate_migration_script(
             create_tables_sql.push(render_new_table_without_fks(s_tbl, src_s, tgt_s));
             for con in &s_tbl.constraints {
                 if con.contype == "f" {
-                    let def = retarget_constraint_def(&con.definition, src_s, tgt_s, &src_tables_set);
+                    let def =
+                        retarget_constraint_def(&con.definition, src_s, tgt_s, &src_tables_set);
                     deferred_fks.push(format!(
                         "ALTER TABLE {q_tgt}.{} ADD CONSTRAINT {} {def};",
                         quote_ident(name),
@@ -559,8 +571,11 @@ pub fn generate_migration_script(
                 }
             }
             for idx in &s_tbl.indexes {
-                deferred_indexes
-                    .push(ensure_semicolon(&retarget_schema(&idx.definition, src_s, tgt_s)));
+                deferred_indexes.push(ensure_semicolon(&retarget_schema(
+                    &idx.definition,
+                    src_s,
+                    tgt_s,
+                )));
             }
         }
     }
@@ -583,9 +598,8 @@ pub fn generate_migration_script(
             ));
         }
         for (s_col, t_col) in &diff.altered_cols {
-            alter_tables_sql.extend(render_column_alter_statements(
-                &q_tgt, &q_tbl, s_col, t_col, src_s, tgt_s,
-            ));
+            alter_tables_sql
+                .extend(render_column_alter_statements(&q_tgt, &q_tbl, s_col, t_col, src_s, tgt_s));
         }
         for col_name in &diff.dropped_cols {
             alter_tables_sql.push(format!(
@@ -637,8 +651,11 @@ pub fn generate_migration_script(
     add_constraints_indexes.extend(deferred_indexes);
     for (_, _, diff) in &table_diffs {
         for idx in diff.added_indexes.iter().chain(diff.altered_indexes.iter().map(|(s, _)| s)) {
-            add_constraints_indexes
-                .push(ensure_semicolon(&retarget_schema(&idx.definition, src_s, tgt_s)));
+            add_constraints_indexes.push(ensure_semicolon(&retarget_schema(
+                &idx.definition,
+                src_s,
+                tgt_s,
+            )));
         }
     }
     if !add_constraints_indexes.is_empty() {
@@ -677,11 +694,10 @@ pub fn generate_migration_script(
             }
         };
         if needs_create {
-            let body = retarget_schema(s_view.definition.trim_end().trim_end_matches(';'), src_s, tgt_s);
-            create_views.push(format!(
-                "CREATE OR REPLACE VIEW {q_tgt}.{} AS\n{body};",
-                quote_ident(name)
-            ));
+            let body =
+                retarget_schema(s_view.definition.trim_end().trim_end_matches(';'), src_s, tgt_s);
+            create_views
+                .push(format!("CREATE OR REPLACE VIEW {q_tgt}.{} AS\n{body};", quote_ident(name)));
         }
     }
     for (name, s_mv) in &source.mviews {
@@ -695,8 +711,11 @@ pub fn generate_migration_script(
                     quote_ident(name)
                 ));
                 for idx in &s_mv.indexes {
-                    create_views
-                        .push(ensure_semicolon(&retarget_schema(&idx.definition, src_s, tgt_s)));
+                    create_views.push(ensure_semicolon(&retarget_schema(
+                        &idx.definition,
+                        src_s,
+                        tgt_s,
+                    )));
                 }
             }
             Some(t_mv) => {
@@ -714,8 +733,11 @@ pub fn generate_migration_script(
                         quote_ident(name)
                     ));
                     for idx in &s_mv.indexes {
-                        create_views
-                            .push(ensure_semicolon(&retarget_schema(&idx.definition, src_s, tgt_s)));
+                        create_views.push(ensure_semicolon(&retarget_schema(
+                            &idx.definition,
+                            src_s,
+                            tgt_s,
+                        )));
                     }
                 } else {
                     // Seuls les index de la vue matérialisée ont changé.
@@ -732,8 +754,10 @@ pub fn generate_migration_script(
                             }
                         };
                         if changed {
-                            create_views
-                                .push(format!("DROP INDEX IF EXISTS {q_tgt}.{};", quote_ident(iname)));
+                            create_views.push(format!(
+                                "DROP INDEX IF EXISTS {q_tgt}.{};",
+                                quote_ident(iname)
+                            ));
                         }
                     }
                     for (iname, sidx) in &s_idx {
@@ -867,14 +891,19 @@ pub(super) fn view_defs(snap: &SchemaSnapshot) -> BTreeMap<String, String> {
 /// Génère le `CREATE TABLE` d'une table nouvelle dans `tgt_schema`, en réutilisant
 /// `ddl::render_table_ddl` mais sans FK ni index ni triggers ni droits (gérés séparément
 /// pour garantir l'ordre de création entre tables liées par FK).
-pub(super) fn render_new_table_without_fks(s_tbl: &TableDdl, src_schema: &str, tgt_schema: &str) -> String {
+pub(super) fn render_new_table_without_fks(
+    s_tbl: &TableDdl,
+    src_schema: &str,
+    tgt_schema: &str,
+) -> String {
     let mut tbl = s_tbl.clone();
     tbl.meta.schema = tgt_schema.to_string();
     tbl.meta.owner.clear();
     tbl.meta.tablespace = None;
     for col in &mut tbl.columns {
         col.data_type = retarget_schema(&col.data_type, src_schema, tgt_schema);
-        col.default_expr = col.default_expr.as_deref().map(|d| retarget_schema(d, src_schema, tgt_schema));
+        col.default_expr =
+            col.default_expr.as_deref().map(|d| retarget_schema(d, src_schema, tgt_schema));
     }
     tbl.constraints.retain(|c| c.contype != "f");
     for con in &mut tbl.constraints {
@@ -916,7 +945,8 @@ pub(super) fn render_column_alter_statements(
     // Changement de type de données (et éventuellement de collation)
     if s_norm.data_type != t_norm.data_type || s_norm.collation != t_norm.collation {
         let tgt_type = retarget_schema(&s_col.data_type, src_schema, tgt_schema);
-        let mut clause = format!("ALTER TABLE {q_tgt}.{q_tbl} ALTER COLUMN {q_col} TYPE {tgt_type}");
+        let mut clause =
+            format!("ALTER TABLE {q_tgt}.{q_tbl} ALTER COLUMN {q_col} TYPE {tgt_type}");
         if let Some(coll) = &s_col.collation {
             clause.push_str(&format!(" COLLATE {coll}"));
         }
@@ -950,7 +980,10 @@ pub(super) fn render_column_alter_statements(
     }
 
     // Valeur par défaut (uniquement hors identity et hors colonne générée)
-    if s_col.identity.is_none() && s_col.generated.is_none() && s_norm.default_expr != t_norm.default_expr {
+    if s_col.identity.is_none()
+        && s_col.generated.is_none()
+        && s_norm.default_expr != t_norm.default_expr
+    {
         match &s_col.default_expr {
             Some(expr) => {
                 let expr_retargeted = retarget_schema(expr, src_schema, tgt_schema);

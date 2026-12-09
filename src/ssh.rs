@@ -32,7 +32,9 @@ use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
-use russh::client::{self, AuthResult, Config as RusshConfig, Handle, Handler, KeyboardInteractiveAuthResponse};
+use russh::client::{
+    self, AuthResult, Config as RusshConfig, Handle, Handler, KeyboardInteractiveAuthResponse,
+};
 use russh::keys::{Algorithm, HashAlg, PrivateKeyWithHashAlg, PublicKey, PublicKeyOrCertificate};
 use russh::{Disconnect, MethodKind};
 use tokio::net::TcpListener;
@@ -52,11 +54,7 @@ pub fn default_known_hosts_path() -> Option<PathBuf> {
 /// Formate un hôte et un port selon la convention OpenSSH `known_hosts` :
 /// `hôte` si port 22, sinon `[hôte]:port`.
 pub fn format_known_host_pattern(host: &str, port: u16) -> String {
-    if port == 22 {
-        host.to_string()
-    } else {
-        format!("[{host}]:{port}")
-    }
+    if port == 22 { host.to_string() } else { format!("[{host}]:{port}") }
 }
 
 /// Empreinte SHA256 lisible (format OpenSSH `SHA256:...`).
@@ -72,11 +70,7 @@ pub enum KnownHostCheck {
     /// Aucune entrée pour cet hôte dans `known_hosts`.
     Unknown,
     /// L'hôte existe dans `known_hosts` mais avec une clé différente.
-    Mismatch {
-        line: usize,
-        expected_fingerprint: String,
-        actual_fingerprint: String,
-    },
+    Mismatch { line: usize, expected_fingerprint: String, actual_fingerprint: String },
     /// La clé est explicitement marquée `@revoked`.
     Revoked { line: usize, fingerprint: String },
 }
@@ -133,10 +127,7 @@ pub fn check_known_hosts_str(
         let same_key = recorded.key_data() == server_key.key_data();
         if is_revoked {
             if same_key {
-                return KnownHostCheck::Revoked {
-                    line: line_no,
-                    fingerprint: actual_fp,
-                };
+                return KnownHostCheck::Revoked { line: line_no, fingerprint: actual_fp };
             }
             continue;
         }
@@ -155,13 +146,10 @@ pub fn check_known_hosts_str(
 
     if matched_exact {
         KnownHostCheck::Trusted
-    } else if let Some((line, expected_fingerprint)) = first_same_alg_mismatch.or(first_any_mismatch)
+    } else if let Some((line, expected_fingerprint)) =
+        first_same_alg_mismatch.or(first_any_mismatch)
     {
-        KnownHostCheck::Mismatch {
-            line,
-            expected_fingerprint,
-            actual_fingerprint: actual_fp,
-        }
+        KnownHostCheck::Mismatch { line, expected_fingerprint, actual_fingerprint: actual_fp }
     } else {
         KnownHostCheck::Unknown
     }
@@ -177,8 +165,8 @@ pub fn check_known_hosts_path(
     if !path.exists() {
         return Ok(KnownHostCheck::Unknown);
     }
-    let content = fs::read_to_string(path)
-        .with_context(|| format!("lecture de {}", path.display()))?;
+    let content =
+        fs::read_to_string(path).with_context(|| format!("lecture de {}", path.display()))?;
     Ok(check_known_hosts_str(&content, host, port, server_key))
 }
 
@@ -193,8 +181,7 @@ pub fn append_known_hosts_path(
         && !parent.as_os_str().is_empty()
     {
         let created_dir = !parent.exists();
-        fs::create_dir_all(parent)
-            .with_context(|| format!("création de {}", parent.display()))?;
+        fs::create_dir_all(parent).with_context(|| format!("création de {}", parent.display()))?;
         #[cfg(unix)]
         if created_dir {
             use std::os::unix::fs::PermissionsExt;
@@ -329,10 +316,7 @@ fn match_hashed_host(host: &str, entry: &str) -> bool {
 }
 
 fn decode_base64(input: &str) -> Option<Vec<u8>> {
-    let bytes: Vec<u8> = input
-        .bytes()
-        .filter(|b| !b.is_ascii_whitespace())
-        .collect();
+    let bytes: Vec<u8> = input.bytes().filter(|b| !b.is_ascii_whitespace()).collect();
     if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
         return None;
     }
@@ -371,13 +355,7 @@ fn decode_base64(input: &str) -> Option<Vec<u8>> {
 
 /// SHA-1 (RFC 3174) utilisé uniquement pour vérifier les entrées `known_hosts` hachées `|1|`.
 fn sha1(data: &[u8]) -> [u8; 20] {
-    let mut h: [u32; 5] = [
-        0x6745_2301,
-        0xEFCD_AB89,
-        0x98BA_DCFE,
-        0x1032_5476,
-        0xC3D2_E1F0,
-    ];
+    let mut h: [u32; 5] = [0x6745_2301, 0xEFCD_AB89, 0x98BA_DCFE, 0x1032_5476, 0xC3D2_E1F0];
     let bit_len = (data.len() as u64).wrapping_mul(8);
     let mut msg = Vec::with_capacity(data.len() + 72);
     msg.extend_from_slice(data);
@@ -403,12 +381,8 @@ fn sha1(data: &[u8]) -> [u8; 20] {
                 40..=59 => ((b & c) | (b & d) | (c & d), 0x8F1B_BCDC),
                 _ => (b ^ c ^ d, 0xCA62_C1D6),
             };
-            let temp = a
-                .rotate_left(5)
-                .wrapping_add(f)
-                .wrapping_add(e)
-                .wrapping_add(k)
-                .wrapping_add(wi);
+            let temp =
+                a.rotate_left(5).wrapping_add(f).wrapping_add(e).wrapping_add(k).wrapping_add(wi);
             e = d;
             d = c;
             c = b.rotate_left(30);
@@ -491,16 +465,9 @@ pub enum SshError {
         revoked: bool,
     },
     /// Mot de passe SSH manquant ou refusé : ouvrir la modale de mot de passe.
-    PasswordRequired {
-        ssh_host: String,
-        ssh_user: String,
-        reason: String,
-    },
+    PasswordRequired { ssh_host: String, ssh_user: String, reason: String },
     /// Passphrase de clé privée SSH manquante ou refusée : ouvrir la modale de mot de passe.
-    PassphraseRequired {
-        key_path: String,
-        reason: String,
-    },
+    PassphraseRequired { key_path: String, reason: String },
     /// Autre erreur (réseau, configuration, canal, etc.).
     Other(anyhow::Error),
 }
@@ -508,11 +475,9 @@ pub enum SshError {
 impl fmt::Display for SshError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            SshError::UnknownHostKey(p) => write!(
-                f,
-                "Clé d'hôte SSH inconnue pour {}:{} ({})",
-                p.host, p.port, p.fingerprint
-            ),
+            SshError::UnknownHostKey(p) => {
+                write!(f, "Clé d'hôte SSH inconnue pour {}:{} ({})", p.host, p.port, p.fingerprint)
+            }
             SshError::HostKeyMismatch {
                 host,
                 port,
@@ -534,11 +499,9 @@ impl fmt::Display for SshError {
                     )
                 }
             }
-            SshError::PasswordRequired {
-                ssh_host,
-                ssh_user,
-                reason,
-            } => write!(f, "Mot de passe SSH requis pour {ssh_user}@{ssh_host} ({reason})"),
+            SshError::PasswordRequired { ssh_host, ssh_user, reason } => {
+                write!(f, "Mot de passe SSH requis pour {ssh_user}@{ssh_host} ({reason})")
+            }
             SshError::PassphraseRequired { key_path, reason } => {
                 write!(f, "Passphrase requise pour la clé SSH {key_path} ({reason})")
             }
@@ -580,7 +543,10 @@ impl HostKeyModal {
 
     pub fn on_key(&mut self, key: KeyEvent) -> HostKeyAction {
         match key.code {
-            KeyCode::Char('o') | KeyCode::Char('O') | KeyCode::Char('y') | KeyCode::Char('Y')
+            KeyCode::Char('o')
+            | KeyCode::Char('O')
+            | KeyCode::Char('y')
+            | KeyCode::Char('Y')
             | KeyCode::Enter => {
                 if let Some(p) = self.prompt.take() {
                     HostKeyAction::Accept(p)
@@ -606,12 +572,7 @@ pub fn draw_host_key_modal(f: &mut Frame, modal: &HostKeyModal, area: Rect) {
     let h = area.height.min(14).max(10.min(area.height));
     let x = area.x + (area.width.saturating_sub(w)) / 2;
     let y = area.y + (area.height.saturating_sub(h)) / 2;
-    let rect = Rect {
-        x,
-        y,
-        width: w,
-        height: h,
-    };
+    let rect = Rect { x, y, width: w, height: h };
 
     f.render_widget(Clear, rect);
     let block = Block::bordered()
@@ -628,9 +589,7 @@ pub fn draw_host_key_modal(f: &mut Frame, modal: &HostKeyModal, area: Rect) {
     let lines = vec![
         Line::from(Span::styled(
             "L'authenticité de l'hôte SSH ne peut pas être vérifiée.",
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
         )),
         Line::from(""),
         Line::from(vec![
@@ -645,9 +604,7 @@ pub fn draw_host_key_modal(f: &mut Frame, modal: &HostKeyModal, area: Rect) {
             Span::styled("Empreinte  : ", Style::default().fg(Color::DarkGray)),
             Span::styled(
                 prompt.fingerprint.clone(),
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
             ),
         ]),
         Line::from(vec![
@@ -660,17 +617,9 @@ pub fn draw_host_key_modal(f: &mut Frame, modal: &HostKeyModal, area: Rect) {
     f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), body_area);
 
     let footer = Line::from(vec![
-        Span::styled(
-            "o / Entrée",
-            Style::default()
-                .fg(Color::Green)
-                .add_modifier(Modifier::BOLD),
-        ),
+        Span::styled("o / Entrée", Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)),
         Span::raw(" accepter et enregistrer   "),
-        Span::styled(
-            "n / Échap",
-            Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
-        ),
+        Span::styled("n / Échap", Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)),
         Span::raw(" refuser"),
     ]);
     f.render_widget(Paragraph::new(footer), footer_area);
@@ -681,15 +630,8 @@ pub fn draw_host_key_modal(f: &mut Frame, modal: &HostKeyModal, area: Rect) {
 #[derive(Debug)]
 enum HostKeyOutcome {
     Unknown(HostKeyPrompt),
-    Mismatch {
-        line: usize,
-        expected_fingerprint: String,
-        actual_fingerprint: String,
-    },
-    Revoked {
-        line: usize,
-        fingerprint: String,
-    },
+    Mismatch { line: usize, expected_fingerprint: String, actual_fingerprint: String },
+    Revoked { line: usize, fingerprint: String },
 }
 
 struct ClientHandler {
@@ -713,9 +655,8 @@ impl Handler for ClientHandler {
         match check {
             Ok(KnownHostCheck::Trusted) => Ok(true),
             Ok(KnownHostCheck::Unknown) => {
-                let key_openssh = pubkey
-                    .to_openssh()
-                    .unwrap_or_else(|_| pubkey.algorithm().as_str().to_string());
+                let key_openssh =
+                    pubkey.to_openssh().unwrap_or_else(|_| pubkey.algorithm().as_str().to_string());
                 let prompt = HostKeyPrompt {
                     server_idx: self.server_idx,
                     server_name: self.server_name.clone(),
@@ -731,11 +672,7 @@ impl Handler for ClientHandler {
                 }
                 Ok(false)
             }
-            Ok(KnownHostCheck::Mismatch {
-                line,
-                expected_fingerprint,
-                actual_fingerprint,
-            }) => {
+            Ok(KnownHostCheck::Mismatch { line, expected_fingerprint, actual_fingerprint }) => {
                 if let Ok(mut guard) = self.outcome.lock() {
                     *guard = Some(HostKeyOutcome::Mismatch {
                         line,
@@ -827,11 +764,7 @@ impl Drop for SshTunnel {
 
 /// Détermine l'algorithme de hachage à utiliser pour une clé publique (RSA SHA-2 vs autres).
 fn hash_alg_for_key(alg: &Algorithm, rsa_hash: Option<HashAlg>) -> Option<HashAlg> {
-    if matches!(alg, Algorithm::Rsa { .. }) {
-        rsa_hash.or(Some(HashAlg::Sha256))
-    } else {
-        None
-    }
+    if matches!(alg, Algorithm::Rsa { .. }) { rsa_hash.or(Some(HashAlg::Sha256)) } else { None }
 }
 
 /// Vérifie si une erreur de chargement de clé privée indique une clé chiffrée / mauvaise passphrase.
@@ -890,9 +823,7 @@ async fn try_auth_agent(
         let pubkey = ident.public_key().into_owned();
         let h = hash_alg_for_key(&pubkey.algorithm(), rsa_hash);
         if matches!(
-            session
-                .authenticate_publickey_with(ssh_user, pubkey, h, &mut agent)
-                .await,
+            session.authenticate_publickey_with(ssh_user, pubkey, h, &mut agent).await,
             Ok(AuthResult::Success)
         ) {
             return true;
@@ -918,27 +849,19 @@ async fn try_auth_password(
 ) -> Result<bool, russh::Error> {
     match session.authenticate_password(ssh_user, password).await? {
         AuthResult::Success => Ok(true),
-        AuthResult::Failure {
-            remaining_methods, ..
-        } => {
+        AuthResult::Failure { remaining_methods, .. } => {
             if !remaining_methods.contains(&MethodKind::KeyboardInteractive) {
                 return Ok(false);
             }
-            let mut resp = session
-                .authenticate_keyboard_interactive_start(ssh_user, None)
-                .await?;
+            let mut resp = session.authenticate_keyboard_interactive_start(ssh_user, None).await?;
             for _ in 0..4 {
                 match resp {
                     KeyboardInteractiveAuthResponse::Success => return Ok(true),
                     KeyboardInteractiveAuthResponse::Failure { .. } => return Ok(false),
                     KeyboardInteractiveAuthResponse::InfoRequest { prompts, .. } => {
-                        let answers = prompts
-                            .iter()
-                            .map(|_| password.to_string())
-                            .collect::<Vec<_>>();
-                        resp = session
-                            .authenticate_keyboard_interactive_respond(answers)
-                            .await?;
+                        let answers =
+                            prompts.iter().map(|_| password.to_string()).collect::<Vec<_>>();
+                        resp = session.authenticate_keyboard_interactive_respond(answers).await?;
                     }
                 }
             }
@@ -953,8 +876,9 @@ pub async fn open_tunnel(
     session_ssh_password: Option<&str>,
     session_key_passphrase: Option<&str>,
 ) -> Result<SshTunnel, SshError> {
-    let kh_path = default_known_hosts_path()
-        .ok_or_else(|| SshError::Other(anyhow!("impossible de déterminer le dossier personnel (~)")))?;
+    let kh_path = default_known_hosts_path().ok_or_else(|| {
+        SshError::Other(anyhow!("impossible de déterminer le dossier personnel (~)"))
+    })?;
     open_tunnel_with_known_hosts(0, server, session_ssh_password, session_key_passphrase, &kh_path)
         .await
 }
@@ -995,18 +919,16 @@ pub async fn open_tunnel_with_known_hosts(
             {
                 return Err(match hk {
                     HostKeyOutcome::Unknown(prompt) => SshError::UnknownHostKey(Box::new(prompt)),
-                    HostKeyOutcome::Mismatch {
-                        line,
-                        expected_fingerprint,
-                        actual_fingerprint,
-                    } => SshError::HostKeyMismatch {
-                        host: spec.ssh_host,
-                        port: spec.ssh_port,
-                        line,
-                        expected_fingerprint: Some(expected_fingerprint),
-                        actual_fingerprint,
-                        revoked: false,
-                    },
+                    HostKeyOutcome::Mismatch { line, expected_fingerprint, actual_fingerprint } => {
+                        SshError::HostKeyMismatch {
+                            host: spec.ssh_host,
+                            port: spec.ssh_port,
+                            line,
+                            expected_fingerprint: Some(expected_fingerprint),
+                            actual_fingerprint,
+                            revoked: false,
+                        }
+                    }
                     HostKeyOutcome::Revoked { line, fingerprint } => SshError::HostKeyMismatch {
                         host: spec.ssh_host,
                         port: spec.ssh_port,
@@ -1032,12 +954,7 @@ pub async fn open_tunnel_with_known_hosts(
         }
     };
 
-    let rsa_hash = session
-        .best_supported_rsa_hash()
-        .await
-        .ok()
-        .flatten()
-        .flatten();
+    let rsa_hash = session.best_supported_rsa_hash().await.ok().flatten().flatten();
 
     // 1. Agent SSH (SSH_AUTH_SOCK)
     let mut authenticated = try_auth_agent(&mut session, &spec.ssh_user, rsa_hash).await;
@@ -1065,18 +982,14 @@ pub async fn open_tunnel_with_known_hosts(
                 }
                 Err(err) => {
                     if !key_path.exists() {
-                        let _ = session
-                            .disconnect(Disconnect::ByApplication, "", "")
-                            .await;
+                        let _ = session.disconnect(Disconnect::ByApplication, "", "").await;
                         return Err(SshError::Other(anyhow!(
                             "clé privée SSH introuvable : {}",
                             key_path.display()
                         )));
                     }
                     if is_passphrase_error(&err, &key_path) {
-                        let _ = session
-                            .disconnect(Disconnect::ByApplication, "", "")
-                            .await;
+                        let _ = session.disconnect(Disconnect::ByApplication, "", "").await;
                         let reason = if passphrase.is_some() {
                             "Passphrase incorrecte".to_string()
                         } else {
@@ -1087,9 +1000,7 @@ pub async fn open_tunnel_with_known_hosts(
                             reason,
                         });
                     }
-                    let _ = session
-                        .disconnect(Disconnect::ByApplication, "", "")
-                        .await;
+                    let _ = session.disconnect(Disconnect::ByApplication, "", "").await;
                     return Err(SshError::Other(anyhow!(
                         "lecture de la clé SSH {} : {err}",
                         key_path.display()
@@ -1120,16 +1031,13 @@ pub async fn open_tunnel_with_known_hosts(
 
     // 3. Mot de passe SSH
     if !authenticated {
-        let password = session_ssh_password
-            .or(server.ssh_password.as_deref())
-            .filter(|s| !s.is_empty());
+        let password =
+            session_ssh_password.or(server.ssh_password.as_deref()).filter(|s| !s.is_empty());
         if let Some(pw) = password {
             match try_auth_password(&mut session, &spec.ssh_user, pw).await {
                 Ok(true) => authenticated = true,
                 Ok(false) => {
-                    let _ = session
-                        .disconnect(Disconnect::ByApplication, "", "")
-                        .await;
+                    let _ = session.disconnect(Disconnect::ByApplication, "", "").await;
                     return Err(SshError::PasswordRequired {
                         ssh_host: spec.ssh_host,
                         ssh_user: spec.ssh_user,
@@ -1137,18 +1045,14 @@ pub async fn open_tunnel_with_known_hosts(
                     });
                 }
                 Err(err) => {
-                    let _ = session
-                        .disconnect(Disconnect::ByApplication, "", "")
-                        .await;
+                    let _ = session.disconnect(Disconnect::ByApplication, "", "").await;
                     return Err(SshError::Other(anyhow!(
                         "authentification SSH par mot de passe : {err}"
                     )));
                 }
             }
         } else {
-            let _ = session
-                .disconnect(Disconnect::ByApplication, "", "")
-                .await;
+            let _ = session.disconnect(Disconnect::ByApplication, "", "").await;
             return Err(SshError::PasswordRequired {
                 ssh_host: spec.ssh_host,
                 ssh_user: spec.ssh_user,
@@ -1158,9 +1062,7 @@ pub async fn open_tunnel_with_known_hosts(
     }
 
     if !authenticated {
-        let _ = session
-            .disconnect(Disconnect::ByApplication, "", "")
-            .await;
+        let _ = session.disconnect(Disconnect::ByApplication, "", "").await;
         return Err(SshError::Other(anyhow!(
             "authentification SSH échouée pour {}@{}",
             spec.ssh_user,
@@ -1219,13 +1121,7 @@ pub async fn open_tunnel_with_known_hosts(
         }
     });
 
-    Ok(SshTunnel {
-        spec,
-        local_port,
-        handle,
-        shutdown: shutdown_tx,
-        accept_task,
-    })
+    Ok(SshTunnel { spec, local_port, handle, shutdown: shutdown_tx, accept_task })
 }
 
 // ---------- Pool thread-safe de tunnels par serveur ----------
@@ -1247,18 +1143,12 @@ impl TunnelPool {
 
     fn slot_for(&self, server_idx: usize) -> ServerSlot {
         let mut guard = self.slots.lock().expect("verrou slots SSH");
-        guard
-            .entry(server_idx)
-            .or_insert_with(|| Arc::new(AsyncMutex::new(None)))
-            .clone()
+        guard.entry(server_idx).or_insert_with(|| Arc::new(AsyncMutex::new(None))).clone()
     }
 
     /// Retourne le port local du tunnel actif pour `server_idx`, s'il y en a un.
     pub fn local_port(&self, server_idx: usize) -> Option<u16> {
-        self.ports
-            .lock()
-            .ok()
-            .and_then(|g| g.get(&server_idx).copied())
+        self.ports.lock().ok().and_then(|g| g.get(&server_idx).copied())
     }
 
     /// Assure qu'un tunnel SSH vivant existe pour `server_idx`, ou l'ouvre si nécessaire,
@@ -1318,11 +1208,7 @@ impl TunnelPool {
         if let Ok(mut p) = self.ports.lock() {
             p.remove(&server_idx);
         }
-        let slot = self
-            .slots
-            .lock()
-            .ok()
-            .and_then(|mut g| g.remove(&server_idx));
+        let slot = self.slots.lock().ok().and_then(|mut g| g.remove(&server_idx));
         if let Some(slot) = slot {
             rt.spawn(async move {
                 let mut guard = slot.lock().await;
@@ -1398,9 +1284,12 @@ mod tests {
     use super::*;
     use ratatui::crossterm::event::KeyModifiers;
 
-    const SAMPLE_ED25519_A: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJdD7y3aLq454yWBdwLWbieU1ebz9/cu7/QEXn9OIeZJ";
-    const SAMPLE_ED25519_B: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA6rWI3G2sz07DnfFlrouTcysQlj2P+jpNSOEWD9OJ3X";
-    const SAMPLE_ED25519_HASHED: &str = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILIG2T/B0l0gaqj3puu510tu9N1OkQ4znY3LYuEm5zCF";
+    const SAMPLE_ED25519_A: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJdD7y3aLq454yWBdwLWbieU1ebz9/cu7/QEXn9OIeZJ";
+    const SAMPLE_ED25519_B: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA6rWI3G2sz07DnfFlrouTcysQlj2P+jpNSOEWD9OJ3X";
+    const SAMPLE_ED25519_HASHED: &str =
+        "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILIG2T/B0l0gaqj3puu510tu9N1OkQ4znY3LYuEm5zCF";
 
     fn pubkey(s: &str) -> PublicKey {
         PublicKey::from_openssh(s).expect("clé OpenSSH valide")
@@ -1409,10 +1298,7 @@ mod tests {
     #[test]
     fn format_known_host_pattern_port_standard_et_custom() {
         assert_eq!(format_known_host_pattern("bastion.fr", 22), "bastion.fr");
-        assert_eq!(
-            format_known_host_pattern("bastion.fr", 2222),
-            "[bastion.fr]:2222"
-        );
+        assert_eq!(format_known_host_pattern("bastion.fr", 2222), "[bastion.fr]:2222");
     }
 
     #[test]
@@ -1444,14 +1330,9 @@ mod tests {
              autre.fr {SAMPLE_ED25519_B}\n\
              prod.exemple.fr {SAMPLE_ED25519_A}\n"
         );
-        let res =
-            check_known_hosts_str(&content, "prod.exemple.fr", 22, &pubkey(SAMPLE_ED25519_B));
+        let res = check_known_hosts_str(&content, "prod.exemple.fr", 22, &pubkey(SAMPLE_ED25519_B));
         match res {
-            KnownHostCheck::Mismatch {
-                line,
-                expected_fingerprint,
-                actual_fingerprint,
-            } => {
+            KnownHostCheck::Mismatch { line, expected_fingerprint, actual_fingerprint } => {
                 assert_eq!(line, 3);
                 assert!(expected_fingerprint.starts_with("SHA256:"));
                 assert!(actual_fingerprint.starts_with("SHA256:"));
@@ -1476,12 +1357,7 @@ mod tests {
             KnownHostCheck::Trusted
         );
         assert_eq!(
-            check_known_hosts_str(
-                &content,
-                "exclu.interne.lan",
-                22,
-                &pubkey(SAMPLE_ED25519_B)
-            ),
+            check_known_hosts_str(&content, "exclu.interne.lan", 22, &pubkey(SAMPLE_ED25519_B)),
             KnownHostCheck::Unknown
         );
     }
@@ -1526,10 +1402,8 @@ mod tests {
 
     #[test]
     fn append_known_hosts_cree_et_ajoute_avec_newline() {
-        let dir = std::env::temp_dir().join(format!(
-            "pgadmin4-tui-ssh-test-{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("pgadmin4-tui-ssh-test-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let kh = dir.join("known_hosts");
 
@@ -1597,7 +1471,8 @@ mod tests {
         use ratatui::Terminal;
         use ratatui::backend::TestBackend;
 
-        let srv = Server { group: None,
+        let srv = Server {
+            group: None,
             name: "prod".into(),
             host: "pg-interne".into(),
             port: 5432,
@@ -1669,15 +1544,14 @@ mod tests {
     #[tokio::test]
     #[ignore = "requiert le conteneur Docker pgtui-ssh-bastion connecté au réseau pgtui-ssh-net avec pgtui-test"]
     async fn tunnel_ssh_docker_integration() {
-        let kh_dir = std::env::temp_dir().join(format!(
-            "pgadmin4-tui-ssh-it-{}",
-            std::process::id()
-        ));
+        let kh_dir =
+            std::env::temp_dir().join(format!("pgadmin4-tui-ssh-it-{}", std::process::id()));
         let _ = fs::remove_dir_all(&kh_dir);
         fs::create_dir_all(&kh_dir).unwrap();
         let kh_path = kh_dir.join("known_hosts");
 
-        let server = Server { group: None,
+        let server = Server {
+            group: None,
             name: "test-ssh".into(),
             host: "pgtui-test".into(),
             port: 5432,
@@ -1693,13 +1567,10 @@ mod tests {
             read_only: false,
             ssh_host: Some("127.0.0.1".into()),
             ssh_port: 2222,
-            ssh_user: Some(
-                std::env::var("PGTUI_SSH_USER").unwrap_or_else(|_| "pgtui".into()),
-            ),
+            ssh_user: Some(std::env::var("PGTUI_SSH_USER").unwrap_or_else(|_| "pgtui".into())),
             ssh_key: None,
             ssh_password: Some(
-                std::env::var("PGTUI_SSH_PASSWORD")
-                    .unwrap_or_else(|_| "pgtui-ssh-pass".into()),
+                std::env::var("PGTUI_SSH_PASSWORD").unwrap_or_else(|_| "pgtui-ssh-pass".into()),
             ),
             ssh_key_passphrase: None,
         };

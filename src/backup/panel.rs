@@ -112,9 +112,12 @@ impl RestoreField {
 
     pub(super) fn is_enabled(self, is_plain_sql: bool) -> bool {
         match self {
-            Self::Clean | Self::NoOwner | Self::NoPrivileges | Self::SchemaOnly | Self::DataOnly | Self::Jobs => {
-                !is_plain_sql
-            }
+            Self::Clean
+            | Self::NoOwner
+            | Self::NoPrivileges
+            | Self::SchemaOnly
+            | Self::DataOnly
+            | Self::Jobs => !is_plain_sql,
             _ => true,
         }
     }
@@ -226,18 +229,16 @@ impl OperationKind {
 
     pub(super) fn target_desc(&self) -> String {
         match self {
-            Self::Backup { target, format } => format!("{} · {}", target.display(), format.short_label()),
+            Self::Backup { target, format } => {
+                format!("{} · {}", target.display(), format.short_label())
+            }
             Self::Restore { db, format } => format!("Base « {db} » · {}", format.label()),
         }
     }
 }
 
 pub(super) enum RunState {
-    Running {
-        cancel_tx: Option<oneshot::Sender<()>>,
-        cancelling: bool,
-        rx: Receiver<ProcEvent>,
-    },
+    Running { cancel_tx: Option<oneshot::Sender<()>>, cancelling: bool, rx: Receiver<ProcEvent> },
     Finished(RunSummary),
 }
 
@@ -302,15 +303,9 @@ impl ProcessView {
                 )
             }
             RunState::Finished(sum) => {
-                let code = sum
-                    .exit_code
-                    .map(|c| format!("code {c}"))
-                    .unwrap_or_else(|| "erreur".into());
-                let detail = sum
-                    .errors
-                    .last()
-                    .map(|e| format!(" — {e}"))
-                    .unwrap_or_default();
+                let code =
+                    sum.exit_code.map(|c| format!("code {c}")).unwrap_or_else(|| "erreur".into());
+                let detail = sum.errors.last().map(|e| format!(" — {e}")).unwrap_or_default();
                 format!("{op} échouée ({code}, {}){detail}", format_duration(sum.duration))
             }
         }
@@ -359,7 +354,9 @@ impl BackupPanel {
     ) -> String {
         let is_server = target.is_server();
         let default_path = match &target {
-            BackupTarget::Server { name, .. } => apply_format_extension(&default_backup_path(name), DumpFormat::Plain),
+            BackupTarget::Server { name, .. } => {
+                apply_format_extension(&default_backup_path(name), DumpFormat::Plain)
+            }
             _ => default_backup_path(target.db()),
         };
         let tool = if is_server { PgTool::PgDumpall } else { PgTool::PgDump };
@@ -436,7 +433,8 @@ impl BackupPanel {
                 msg
             }
             Mode::RestoreForm(form) => {
-                let (r_status, p_status) = form.probe_rx.as_ref().and_then(|rx| rx.try_recv().ok())?;
+                let (r_status, p_status) =
+                    form.probe_rx.as_ref().and_then(|rx| rx.try_recv().ok())?;
                 form.probe_rx = None;
                 form.pg_restore_status = r_status;
                 form.psql_status = p_status;
@@ -492,7 +490,12 @@ impl BackupPanel {
             match key.code {
                 KeyCode::Char('o') | KeyCode::Char('O') => {
                     form.confirm_overwrite = None;
-                    let spec = build_backup_command(&form.server, &form.target, &resolved_path, &form.options);
+                    let spec = build_backup_command(
+                        &form.server,
+                        &form.target,
+                        &resolved_path,
+                        &form.options,
+                    );
                     let server_name = form.server.name.clone();
                     let kind = OperationKind::Backup {
                         target: form.target.clone(),
@@ -574,7 +577,9 @@ impl BackupPanel {
             }
             BackupField::Format => {
                 let next_fmt = match key.code {
-                    KeyCode::Right | KeyCode::Char('l') | KeyCode::Char(' ') => Some(form.options.format.next()),
+                    KeyCode::Right | KeyCode::Char('l') | KeyCode::Char(' ') => {
+                        Some(form.options.format.next())
+                    }
                     KeyCode::Left | KeyCode::Char('h') => Some(form.options.format.prev()),
                     KeyCode::Char('c') | KeyCode::Char('C') => Some(DumpFormat::Custom),
                     KeyCode::Char('p') | KeyCode::Char('P') => Some(DumpFormat::Plain),
@@ -666,10 +671,8 @@ impl BackupPanel {
                     form.error = Some(msg.clone());
                     return Some(msg);
                 }
-                let non_empty = fs::read_dir(&resolved_path)
-                    .ok()
-                    .and_then(|mut it| it.next())
-                    .is_some();
+                let non_empty =
+                    fs::read_dir(&resolved_path).ok().and_then(|mut it| it.next()).is_some();
                 if non_empty {
                     let msg =
                         "Le dossier cible existe déjà et n'est pas vide (pg_dump -Fd exige un dossier vide ou inexistant)."
@@ -690,10 +693,8 @@ impl BackupPanel {
 
         let spec = build_backup_command(&form.server, &form.target, &resolved_path, &form.options);
         let server_name = form.server.name.clone();
-        let kind = OperationKind::Backup {
-            target: form.target.clone(),
-            format: form.options.format,
-        };
+        let kind =
+            OperationKind::Backup { target: form.target.clone(), format: form.options.format };
         self.start_process(rt, kind, server_name, display_path, resolved_path, spec);
         Some("Sauvegarde en cours… (Échap pour annuler)".into())
     }
@@ -708,10 +709,8 @@ impl BackupPanel {
             match key.code {
                 KeyCode::Char('o') | KeyCode::Char('O') => {
                     let server_name = form.server.name.clone();
-                    let kind = OperationKind::Restore {
-                        db: form.db.clone(),
-                        format: confirm.format,
-                    };
+                    let kind =
+                        OperationKind::Restore { db: form.db.clone(), format: confirm.format };
                     self.start_process(
                         rt,
                         kind,
@@ -781,15 +780,18 @@ impl BackupPanel {
             }
             RestoreField::Format => {
                 let next_fmt = match key.code {
-                    KeyCode::Right | KeyCode::Char('l') | KeyCode::Char(' ') => Some(form.options.format.next()),
+                    KeyCode::Right | KeyCode::Char('l') | KeyCode::Char(' ') => {
+                        Some(form.options.format.next())
+                    }
                     KeyCode::Left | KeyCode::Char('h') => Some(form.options.format.prev()),
                     KeyCode::Char('a') | KeyCode::Char('A') => Some(RestoreFormat::Auto),
                     KeyCode::Char('c') | KeyCode::Char('C') => Some(RestoreFormat::Custom),
                     KeyCode::Char('t') | KeyCode::Char('T') => Some(RestoreFormat::Tar),
                     KeyCode::Char('d') | KeyCode::Char('D') => Some(RestoreFormat::Directory),
-                    KeyCode::Char('p') | KeyCode::Char('P') | KeyCode::Char('s') | KeyCode::Char('S') => {
-                        Some(RestoreFormat::PlainSql)
-                    }
+                    KeyCode::Char('p')
+                    | KeyCode::Char('P')
+                    | KeyCode::Char('s')
+                    | KeyCode::Char('S') => Some(RestoreFormat::PlainSql),
                     _ => None,
                 };
                 if let Some(fmt) = next_fmt {
@@ -811,11 +813,16 @@ impl BackupPanel {
                     form.options.single_transaction = !form.options.single_transaction;
                 }
             }
-            RestoreField::NoPrivileges | RestoreField::SchemaOnly | RestoreField::DataOnly | RestoreField::ExitOnError => {
+            RestoreField::NoPrivileges
+            | RestoreField::SchemaOnly
+            | RestoreField::DataOnly
+            | RestoreField::ExitOnError => {
                 if matches!(key.code, KeyCode::Char(' ') | KeyCode::Char('x')) {
                     let o = &mut form.options;
                     match form.focused {
-                        RestoreField::NoPrivileges if !is_plain => o.no_privileges = !o.no_privileges,
+                        RestoreField::NoPrivileges if !is_plain => {
+                            o.no_privileges = !o.no_privileges
+                        }
                         RestoreField::SchemaOnly if !is_plain => {
                             o.schema_only = !o.schema_only;
                             o.data_only &= !o.schema_only;
@@ -836,9 +843,13 @@ impl BackupPanel {
                     _ => None,
                 };
                 if let (Some(fwd), false) = (forward, is_plain) {
-                    let i = RESTORE_JOBS.iter().position(|&j| j == form.options.jobs.max(1)).unwrap_or(0);
+                    let i = RESTORE_JOBS
+                        .iter()
+                        .position(|&j| j == form.options.jobs.max(1))
+                        .unwrap_or(0);
                     let n = RESTORE_JOBS.len();
-                    form.options.jobs = RESTORE_JOBS[if fwd { (i + 1) % n } else { (i + n - 1) % n }];
+                    form.options.jobs =
+                        RESTORE_JOBS[if fwd { (i + 1) % n } else { (i + n - 1) % n }];
                 }
             }
         }
@@ -892,13 +903,9 @@ impl BackupPanel {
             return Some(err);
         }
 
-        let spec = build_restore_command(&form.server, &form.db, &resolved_path, format, &form.options);
-        form.confirm = Some(RestoreConfirm {
-            display_path,
-            resolved_path,
-            format,
-            spec,
-        });
+        let spec =
+            build_restore_command(&form.server, &form.db, &resolved_path, format, &form.options);
+        form.confirm = Some(RestoreConfirm { display_path, resolved_path, format, spec });
         Some(format!("Confirmer la restauration dans « {} » ? (o/n)", form.db))
     }
 
@@ -926,11 +933,7 @@ impl BackupPanel {
             scroll: 0,
             auto_scroll: true,
             last_viewport_height: 10,
-            state: RunState::Running {
-                cancel_tx: Some(cancel_tx),
-                cancelling: false,
-                rx,
-            },
+            state: RunState::Running { cancel_tx: Some(cancel_tx), cancelling: false, rx },
         }));
     }
 
@@ -1071,7 +1074,10 @@ pub(super) fn draw_backup_form(f: &mut Frame, form: &mut BackupFormState, area: 
                 Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
             ),
             Span::styled("Fichier cible", field_label_style(path_focused, true)),
-            Span::styled(" (extension → format automatique) :", Style::default().fg(Color::DarkGray)),
+            Span::styled(
+                " (extension → format automatique) :",
+                Style::default().fg(Color::DarkGray),
+            ),
         ])),
         chunks[1],
     );
@@ -1114,7 +1120,10 @@ pub(super) fn draw_backup_form(f: &mut Frame, form: &mut BackupFormState, area: 
     };
     if form.target.is_server() {
         for scope in DumpallScope::ALL {
-            fmt_spans.push(Span::styled(format!(" {} ", scope.label()), pick(form.options.dumpall_scope == scope)));
+            fmt_spans.push(Span::styled(
+                format!(" {} ", scope.label()),
+                pick(form.options.dumpall_scope == scope),
+            ));
             fmt_spans.push(Span::raw(" "));
         }
         fmt_spans.push(Span::styled("(SQL)", Style::default().fg(Color::DarkGray)));
@@ -1190,11 +1199,17 @@ pub(super) fn draw_backup_form(f: &mut Frame, form: &mut BackupFormState, area: 
         &form.options,
     );
     let cmd_text = format!("Commande : {}", format_command_preview(&preview_spec));
-    f.render_widget(Paragraph::new(cmd_text).style(Style::default().fg(Color::DarkGray)), chunks[11]);
+    f.render_widget(
+        Paragraph::new(cmd_text).style(Style::default().fg(Color::DarkGray)),
+        chunks[11],
+    );
 
     // 12: Erreur éventuelle
     if let Some(err) = &form.error {
-        f.render_widget(Paragraph::new(err.as_str()).style(Style::default().fg(Color::Yellow)), chunks[12]);
+        f.render_widget(
+            Paragraph::new(err.as_str()).style(Style::default().fg(Color::Yellow)),
+            chunks[12],
+        );
     }
 
     // 13: Aide
@@ -1211,9 +1226,15 @@ pub(super) fn draw_backup_form(f: &mut Frame, form: &mut BackupFormState, area: 
                 Line::from(format!("Le fichier « {display_path} » existe déjà.")),
                 Line::from(vec![
                     Span::raw("Écraser ? "),
-                    Span::styled("o", Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)),
+                    Span::styled(
+                        "o",
+                        Style::default().fg(Color::Green).add_modifier(Modifier::BOLD),
+                    ),
                     Span::raw(" : oui · "),
-                    Span::styled("n / Échap", Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)),
+                    Span::styled(
+                        "n / Échap",
+                        Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+                    ),
                     Span::raw(" : non"),
                 ]),
             ],
@@ -1229,11 +1250,8 @@ pub(super) fn draw_restore_form(f: &mut Frame, form: &mut RestoreFormState, area
     f.render_widget(Clear, popup);
 
     let title = format!(" Restauration ({}) — Base « {} » ", form.server.name, form.db);
-    let border_color = if form.error.is_some() || form.confirm.is_some() {
-        Color::Yellow
-    } else {
-        Color::Cyan
-    };
+    let border_color =
+        if form.error.is_some() || form.confirm.is_some() { Color::Yellow } else { Color::Cyan };
     let block = Block::bordered()
         .border_type(BorderType::Thick)
         .border_style(Style::default().fg(border_color))
@@ -1279,9 +1297,8 @@ pub(super) fn draw_restore_form(f: &mut Frame, form: &mut RestoreFormState, area
     let advanced = inner.height >= 17;
 
     let active_tool = form.active_tool();
-    let (tool_text, tool_color) = form
-        .status_for(active_tool)
-        .summary_line(active_tool, form.server_version_num);
+    let (tool_text, tool_color) =
+        form.status_for(active_tool).summary_line(active_tool, form.server_version_num);
     f.render_widget(Paragraph::new(tool_text).style(Style::default().fg(tool_color)), chunks[0]);
 
     let has_confirm = form.confirm.is_some();
@@ -1378,20 +1395,48 @@ pub(super) fn draw_restore_form(f: &mut Frame, form: &mut RestoreFormState, area
     );
     if advanced {
         let o = &form.options;
-        let only = |s: &'static str| if is_plain { format!("{s} · pg_restore uniquement") } else { s.to_string() };
+        let only = |s: &'static str| {
+            if is_plain { format!("{s} · pg_restore uniquement") } else { s.to_string() }
+        };
         let rows: [(RestoreField, bool, bool, String); 4] = [
-            (RestoreField::NoPrivileges, o.no_privileges && !is_plain, !is_plain, only("Sans privilèges (--no-privileges)")),
-            (RestoreField::SchemaOnly, o.schema_only && !is_plain, !is_plain, only("Schéma seul (--schema-only)")),
-            (RestoreField::DataOnly, o.data_only && !is_plain, !is_plain, only("Données seules (--data-only)")),
+            (
+                RestoreField::NoPrivileges,
+                o.no_privileges && !is_plain,
+                !is_plain,
+                only("Sans privilèges (--no-privileges)"),
+            ),
+            (
+                RestoreField::SchemaOnly,
+                o.schema_only && !is_plain,
+                !is_plain,
+                only("Schéma seul (--schema-only)"),
+            ),
+            (
+                RestoreField::DataOnly,
+                o.data_only && !is_plain,
+                !is_plain,
+                only("Données seules (--data-only)"),
+            ),
             (
                 RestoreField::ExitOnError,
                 o.exit_on_error,
                 true,
-                if is_plain { "Arrêt à la première erreur (ON_ERROR_STOP)".into() } else { "Arrêt à la première erreur (--exit-on-error)".into() },
+                if is_plain {
+                    "Arrêt à la première erreur (ON_ERROR_STOP)".into()
+                } else {
+                    "Arrêt à la première erreur (--exit-on-error)".into()
+                },
             ),
         ];
         for (i, (field, checked, enabled, label)) in rows.into_iter().enumerate() {
-            draw_checkbox(f, row(8 + i as u16), form.focused == field && !has_confirm, checked, enabled, &label);
+            draw_checkbox(
+                f,
+                row(8 + i as u16),
+                form.focused == field && !has_confirm,
+                checked,
+                enabled,
+                &label,
+            );
         }
         let jobs_focused = form.focused == RestoreField::Jobs && !has_confirm;
         let fmt = form.inferred_format().unwrap_or(ResolvedRestoreFormat::Custom);
@@ -1400,7 +1445,10 @@ pub(super) fn draw_restore_form(f: &mut Frame, form: &mut RestoreFormState, area
                 if jobs_focused { "▸ " } else { "  " },
                 Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
             ),
-            Span::styled("Processus parallèles (--jobs) : ", field_label_style(jobs_focused, !is_plain)),
+            Span::styled(
+                "Processus parallèles (--jobs) : ",
+                field_label_style(jobs_focused, !is_plain),
+            ),
         ];
         for j in RESTORE_JOBS {
             let sel = o.jobs.max(1) == j;
@@ -1433,13 +1481,20 @@ pub(super) fn draw_restore_form(f: &mut Frame, form: &mut RestoreFormState, area
         &form.options,
     );
     let cmd_text = format!("Commande : {}", format_command_preview(&preview_spec));
-    f.render_widget(Paragraph::new(cmd_text).style(Style::default().fg(Color::DarkGray)), chunks[9]);
+    f.render_widget(
+        Paragraph::new(cmd_text).style(Style::default().fg(Color::DarkGray)),
+        chunks[9],
+    );
 
     if let Some(err) = &form.error {
-        f.render_widget(Paragraph::new(err.as_str()).style(Style::default().fg(Color::Yellow)), chunks[10]);
+        f.render_widget(
+            Paragraph::new(err.as_str()).style(Style::default().fg(Color::Yellow)),
+            chunks[10],
+        );
     }
 
-    let hint = "↑/↓ Tab : champ · ←/→ : format · Espace : cocher · Entrée : confirmer · Échap : annuler";
+    let hint =
+        "↑/↓ Tab : champ · ←/→ : format · Espace : cocher · Entrée : confirmer · Échap : annuler";
     f.render_widget(Paragraph::new(hint).style(Style::default().fg(Color::DarkGray)), chunks[11]);
 
     // Boîte de confirmation explicite avant restauration
@@ -1450,15 +1505,28 @@ pub(super) fn draw_restore_form(f: &mut Frame, form: &mut RestoreFormState, area
             " Confirmer la restauration ",
             vec![
                 Line::from(vec![
-                    Span::styled("Attention : ", Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)),
+                    Span::styled(
+                        "Attention : ",
+                        Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+                    ),
                     Span::raw(format!("cette opération va modifier la base « {} ».", form.db)),
                 ]),
-                Line::from(format!("Source : {} ({})", confirm.display_path, confirm.format.label())),
+                Line::from(format!(
+                    "Source : {} ({})",
+                    confirm.display_path,
+                    confirm.format.label()
+                )),
                 Line::from(vec![
                     Span::raw("Lancer ? "),
-                    Span::styled("o", Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)),
+                    Span::styled(
+                        "o",
+                        Style::default().fg(Color::Green).add_modifier(Modifier::BOLD),
+                    ),
                     Span::raw(" : oui, restaurer · "),
-                    Span::styled("n / Échap", Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)),
+                    Span::styled(
+                        "n / Échap",
+                        Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+                    ),
                     Span::raw(" : annuler"),
                 ]),
             ],
@@ -1499,10 +1567,9 @@ pub(super) fn draw_running_panel(f: &mut Frame, view: &mut ProcessView, area: Re
             format!(" ✓ {} terminée ({}) ", view.kind.title(), view.tool.binary_name()),
             Color::Green,
         ),
-        RunState::Finished(_) => (
-            format!(" ✗ {} échouée ({}) ", view.kind.title(), view.tool.binary_name()),
-            Color::Red,
-        ),
+        RunState::Finished(_) => {
+            (format!(" ✗ {} échouée ({}) ", view.kind.title(), view.tool.binary_name()), Color::Red)
+        }
     };
 
     let block = Block::bordered()
@@ -1547,9 +1614,8 @@ pub(super) fn draw_running_panel(f: &mut Frame, view: &mut ProcessView, area: Re
     f.render_widget(Paragraph::new(header_lines), header_area);
 
     // Journal défilant
-    let log_block = Block::bordered()
-        .border_style(Style::default().fg(Color::DarkGray))
-        .title(format!(
+    let log_block =
+        Block::bordered().border_style(Style::default().fg(Color::DarkGray)).title(format!(
             " Progression ({} ligne(s){}{}) ",
             view.lines.len(),
             if view.dropped_lines > 0 {
@@ -1603,9 +1669,8 @@ pub(super) fn draw_running_panel(f: &mut Frame, view: &mut ProcessView, area: Re
     if let RunState::Finished(sum) = &view.state
         && summary_area.height >= 2
     {
-        let sum_block = Block::bordered()
-            .border_style(Style::default().fg(border_color))
-            .title(" Résumé ");
+        let sum_block =
+            Block::bordered().border_style(Style::default().fg(border_color)).title(" Résumé ");
         let sum_inner = sum_block.inner(summary_area);
         f.render_widget(sum_block, summary_area);
 
@@ -1615,24 +1680,21 @@ pub(super) fn draw_running_panel(f: &mut Frame, view: &mut ProcessView, area: Re
             (false, None, Some(_)) => "échec de lancement".to_string(),
             (false, None, None) => "interrompu par signal".to_string(),
         };
-        let size_str = sum
-            .file_size
-            .as_ref()
-            .map(FileSizeInfo::display)
-            .unwrap_or_else(|| "—".into());
+        let size_str =
+            sum.file_size.as_ref().map(FileSizeInfo::display).unwrap_or_else(|| "—".into());
 
         let mut lines = vec![Line::from(vec![
             Span::styled("Durée : ", Style::default().fg(Color::DarkGray)),
-            Span::styled(format_duration(sum.duration), Style::default().add_modifier(Modifier::BOLD)),
+            Span::styled(
+                format_duration(sum.duration),
+                Style::default().add_modifier(Modifier::BOLD),
+            ),
             Span::raw("   "),
             Span::styled("Taille : ", Style::default().fg(Color::DarkGray)),
             Span::styled(size_str, Style::default().add_modifier(Modifier::BOLD)),
             Span::raw("   "),
             Span::styled("Code de sortie : ", Style::default().fg(Color::DarkGray)),
-            Span::styled(
-                code_str,
-                Style::default().fg(border_color).add_modifier(Modifier::BOLD),
-            ),
+            Span::styled(code_str, Style::default().fg(border_color).add_modifier(Modifier::BOLD)),
         ])];
 
         if !sum.errors.is_empty() {
@@ -1656,7 +1718,10 @@ pub(super) fn draw_running_panel(f: &mut Frame, view: &mut ProcessView, area: Re
     } else {
         "↑/↓ PgUp/PgDn Home/End : défiler · Entrée / Échap : fermer"
     };
-    f.render_widget(Paragraph::new(footer).style(Style::default().fg(Color::DarkGray)), footer_area);
+    f.render_widget(
+        Paragraph::new(footer).style(Style::default().fg(Color::DarkGray)),
+        footer_area,
+    );
 }
 
 pub(super) fn draw_checkbox(

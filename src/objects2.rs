@@ -70,11 +70,7 @@ fn qual(schema: &str, name: &str) -> String {
 
 /// Formate un identifiant qualifié en omettant `pg_catalog.` pour la lisibilité.
 fn qual_unless_catalog(schema: &str, name: &str) -> String {
-    if schema == "pg_catalog" {
-        quote_ident(name)
-    } else {
-        qual(schema, name)
-    }
+    if schema == "pg_catalog" { quote_ident(name) } else { qual(schema, name) }
 }
 
 /// Convertit une cellule booléenne SQL (`"t"`, `"true"`) en `bool`.
@@ -93,10 +89,7 @@ fn parse_pg_opt_bool(raw: Option<&str>) -> Option<bool> {
 
 /// Extrait une cellule optionnelle non vide d'une ligne de résultat.
 fn opt_non_empty(row: &[Option<String>], idx: usize) -> Option<String> {
-    row.get(idx)
-        .and_then(|c| c.as_ref())
-        .filter(|s| !s.is_empty())
-        .cloned()
+    row.get(idx).and_then(|c| c.as_ref()).filter(|s| !s.is_empty()).cloned()
 }
 
 /// Extrait une cellule obligatoire (ou chaîne vide si absente).
@@ -124,10 +117,8 @@ fn mask_conninfo_uri(uri: &str) -> String {
     let mut out = uri.to_string();
     if let Some(scheme_end) = out.find("://") {
         let after_scheme = scheme_end + 3;
-        let authority_end = out[after_scheme..]
-            .find(['/', '?'])
-            .map(|i| after_scheme + i)
-            .unwrap_or(out.len());
+        let authority_end =
+            out[after_scheme..].find(['/', '?']).map(|i| after_scheme + i).unwrap_or(out.len());
         let authority = &out[after_scheme..authority_end];
         if let Some(at_rel) = authority.rfind('@') {
             let userinfo = &authority[..at_rel];
@@ -353,9 +344,8 @@ pub struct FtsConfigDdl {
 pub fn render_fts_config_ddl(c: &FtsConfigDdl) -> String {
     let qname = qual(&c.schema, &c.name);
     let parser = qual_unless_catalog(&c.parser_schema, &c.parser_name);
-    let mut out = format!(
-        "CREATE TEXT SEARCH CONFIGURATION {qname} (\n    PARSER = {parser}\n);\n"
-    );
+    let mut out =
+        format!("CREATE TEXT SEARCH CONFIGURATION {qname} (\n    PARSER = {parser}\n);\n");
 
     for m in &c.mappings {
         if m.dictionaries.is_empty() {
@@ -557,12 +547,7 @@ pub fn render_publication_ddl(p: &PublicationDdl) -> String {
         for t in &p.tables {
             let mut item = format!("TABLE {}", qual(&t.schema, &t.name));
             if !t.columns.is_empty() {
-                let cols = t
-                    .columns
-                    .iter()
-                    .map(|c| quote_ident(c))
-                    .collect::<Vec<_>>()
-                    .join(", ");
+                let cols = t.columns.iter().map(|c| quote_ident(c)).collect::<Vec<_>>().join(", ");
                 item.push_str(&format!(" ({cols})"));
             }
             if let Some(w) = t.where_clause.as_deref().filter(|s| !s.is_empty()) {
@@ -639,12 +624,7 @@ pub struct SubscriptionDdl {
 pub fn render_subscription_ddl(s: &SubscriptionDdl) -> String {
     let qname = quote_ident(&s.name);
     let masked_conn = mask_conninfo(&s.conninfo);
-    let pubs = s
-        .publications
-        .iter()
-        .map(|p| quote_ident(p))
-        .collect::<Vec<_>>()
-        .join(", ");
+    let pubs = s.publications.iter().map(|p| quote_ident(p)).collect::<Vec<_>>().join(", ");
 
     let mut with_opts: Vec<String> = Vec::new();
     with_opts.push(format!("enabled = {}", if s.enabled { "true" } else { "false" }));
@@ -725,29 +705,17 @@ pub fn render_foreign_server_ddl(s: &ForeignServerDdl) -> String {
     if let Some(v) = s.srv_version.as_deref().filter(|v| !v.is_empty()) {
         out.push_str(&format!("\n    VERSION {}", quote_literal(v)));
     }
-    out.push_str(&format!(
-        "\n    FOREIGN DATA WRAPPER {}",
-        quote_ident(&s.fdw_name)
-    ));
+    out.push_str(&format!("\n    FOREIGN DATA WRAPPER {}", quote_ident(&s.fdw_name)));
     if !s.options.is_empty() {
-        out.push_str(&format!(
-            "\n    OPTIONS ({})",
-            format_fdw_options(&s.options)
-        ));
+        out.push_str(&format!("\n    OPTIONS ({})", format_fdw_options(&s.options)));
     }
     out.push_str(";\n");
 
     if !s.owner.is_empty() {
-        out.push_str(&format!(
-            "\nALTER SERVER {qname}\n    OWNER TO {};\n",
-            quote_ident(&s.owner)
-        ));
+        out.push_str(&format!("\nALTER SERVER {qname}\n    OWNER TO {};\n", quote_ident(&s.owner)));
     }
     if let Some(comment) = s.comment.as_deref().filter(|v| !v.is_empty()) {
-        out.push_str(&format!(
-            "\nCOMMENT ON SERVER {qname}\n    IS {};\n",
-            quote_literal(comment)
-        ));
+        out.push_str(&format!("\nCOMMENT ON SERVER {qname}\n    IS {};\n", quote_literal(comment)));
     }
     out
 }
@@ -768,10 +736,8 @@ pub fn render_user_mapping_ddl(u: &UserMappingDdl) -> String {
         Some(user) => quote_ident(user),
         None => "PUBLIC".to_string(),
     };
-    let mut out = format!(
-        "CREATE USER MAPPING FOR {target}\n    SERVER {}",
-        quote_ident(&u.server_name)
-    );
+    let mut out =
+        format!("CREATE USER MAPPING FOR {target}\n    SERVER {}", quote_ident(&u.server_name));
     if !u.options.is_empty() {
         let masked = mask_user_mapping_options(&u.options);
         out.push_str(&format!("\n    OPTIONS ({})", format_fdw_options(&masked)));
@@ -806,17 +772,9 @@ pub async fn fetch_object_ddl2(
 }
 
 async fn fetch_collation_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<String> {
-    let sql = tpl.render(
-        "objects",
-        "collation.sql",
-        conn.version_num,
-        context! { oid => oid },
-    )?;
+    let sql = tpl.render("objects", "collation.sql", conn.version_num, context! { oid => oid })?;
     let res = conn.run(&sql).await.context("lecture collation")?;
-    let row = res
-        .rows
-        .first()
-        .ok_or_else(|| anyhow!("Collation introuvable (OID {oid})"))?;
+    let row = res.rows.first().ok_or_else(|| anyhow!("Collation introuvable (OID {oid})"))?;
     let ddl = CollationDdl {
         schema: req_str(row, 0),
         name: req_str(row, 1),
@@ -834,17 +792,11 @@ async fn fetch_collation_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<Str
 }
 
 async fn fetch_fts_config_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<String> {
-    let sql = tpl.render(
-        "objects",
-        "fts_configuration.sql",
-        conn.version_num,
-        context! { oid => oid },
-    )?;
+    let sql =
+        tpl.render("objects", "fts_configuration.sql", conn.version_num, context! { oid => oid })?;
     let res = conn.run(&sql).await.context("lecture configuration FTS")?;
-    let row = res
-        .rows
-        .first()
-        .ok_or_else(|| anyhow!("Configuration FTS introuvable (OID {oid})"))?;
+    let row =
+        res.rows.first().ok_or_else(|| anyhow!("Configuration FTS introuvable (OID {oid})"))?;
 
     let map_sql = tpl.render(
         "objects",
@@ -852,15 +804,9 @@ async fn fetch_fts_config_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<St
         conn.version_num,
         context! { oid => oid },
     )?;
-    let map_res = conn
-        .run(&map_sql)
-        .await
-        .context("lecture mappages configuration FTS")?;
-    let raw_maps: Vec<(String, String, String)> = map_res
-        .rows
-        .iter()
-        .map(|r| (req_str(r, 0), req_str(r, 1), req_str(r, 2)))
-        .collect();
+    let map_res = conn.run(&map_sql).await.context("lecture mappages configuration FTS")?;
+    let raw_maps: Vec<(String, String, String)> =
+        map_res.rows.iter().map(|r| (req_str(r, 0), req_str(r, 1), req_str(r, 2))).collect();
 
     let ddl = FtsConfigDdl {
         schema: req_str(row, 0),
@@ -875,17 +821,11 @@ async fn fetch_fts_config_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<St
 }
 
 async fn fetch_fts_dict_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<String> {
-    let sql = tpl.render(
-        "objects",
-        "fts_dictionary.sql",
-        conn.version_num,
-        context! { oid => oid },
-    )?;
+    let sql =
+        tpl.render("objects", "fts_dictionary.sql", conn.version_num, context! { oid => oid })?;
     let res = conn.run(&sql).await.context("lecture dictionnaire FTS")?;
-    let row = res
-        .rows
-        .first()
-        .ok_or_else(|| anyhow!("Dictionnaire FTS introuvable (OID {oid})"))?;
+    let row =
+        res.rows.first().ok_or_else(|| anyhow!("Dictionnaire FTS introuvable (OID {oid})"))?;
     let ddl = FtsDictDdl {
         schema: req_str(row, 0),
         name: req_str(row, 1),
@@ -899,17 +839,9 @@ async fn fetch_fts_dict_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<Stri
 }
 
 async fn fetch_fts_parser_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<String> {
-    let sql = tpl.render(
-        "objects",
-        "fts_parser.sql",
-        conn.version_num,
-        context! { oid => oid },
-    )?;
+    let sql = tpl.render("objects", "fts_parser.sql", conn.version_num, context! { oid => oid })?;
     let res = conn.run(&sql).await.context("lecture analyseur FTS")?;
-    let row = res
-        .rows
-        .first()
-        .ok_or_else(|| anyhow!("Analyseur FTS introuvable (OID {oid})"))?;
+    let row = res.rows.first().ok_or_else(|| anyhow!("Analyseur FTS introuvable (OID {oid})"))?;
     let ddl = FtsParserDdl {
         schema: req_str(row, 0),
         name: req_str(row, 1),
@@ -924,17 +856,10 @@ async fn fetch_fts_parser_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<St
 }
 
 async fn fetch_fts_template_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<String> {
-    let sql = tpl.render(
-        "objects",
-        "fts_template.sql",
-        conn.version_num,
-        context! { oid => oid },
-    )?;
+    let sql =
+        tpl.render("objects", "fts_template.sql", conn.version_num, context! { oid => oid })?;
     let res = conn.run(&sql).await.context("lecture modèle FTS")?;
-    let row = res
-        .rows
-        .first()
-        .ok_or_else(|| anyhow!("Modèle FTS introuvable (OID {oid})"))?;
+    let row = res.rows.first().ok_or_else(|| anyhow!("Modèle FTS introuvable (OID {oid})"))?;
     let ddl = FtsTemplateDdl {
         schema: req_str(row, 0),
         name: req_str(row, 1),
@@ -946,17 +871,10 @@ async fn fetch_fts_template_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<
 }
 
 async fn fetch_publication_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<String> {
-    let sql = tpl.render(
-        "objects",
-        "publication.sql",
-        conn.version_num,
-        context! { oid => oid },
-    )?;
+    let sql =
+        tpl.render("objects", "publication.sql", conn.version_num, context! { oid => oid })?;
     let res = conn.run(&sql).await.context("lecture publication")?;
-    let row = res
-        .rows
-        .first()
-        .ok_or_else(|| anyhow!("Publication introuvable (OID {oid})"))?;
+    let row = res.rows.first().ok_or_else(|| anyhow!("Publication introuvable (OID {oid})"))?;
 
     let all_tables = parse_pg_bool(row.get(2).and_then(|c| c.as_deref()));
     let mut tables = Vec::new();
@@ -968,10 +886,7 @@ async fn fetch_publication_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<S
             conn.version_num,
             context! { oid => oid },
         )?;
-        let tbl_res = conn
-            .run(&tbl_sql)
-            .await
-            .context("lecture tables de publication")?;
+        let tbl_res = conn.run(&tbl_sql).await.context("lecture tables de publication")?;
         for r in &tbl_res.rows {
             tables.push(PublicationTable {
                 schema: req_str(r, 0),
@@ -987,10 +902,7 @@ async fn fetch_publication_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<S
             conn.version_num,
             context! { oid => oid },
         )?;
-        let sch_res = conn
-            .run(&sch_sql)
-            .await
-            .context("lecture schémas de publication")?;
+        let sch_res = conn.run(&sch_sql).await.context("lecture schémas de publication")?;
         for r in &sch_res.rows {
             if let Some(s) = opt_non_empty(r, 0) {
                 schemas.push(s);
@@ -1015,17 +927,10 @@ async fn fetch_publication_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<S
 }
 
 async fn fetch_subscription_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<String> {
-    let sql = tpl.render(
-        "objects",
-        "subscription.sql",
-        conn.version_num,
-        context! { oid => oid },
-    )?;
+    let sql =
+        tpl.render("objects", "subscription.sql", conn.version_num, context! { oid => oid })?;
     let res = conn.run(&sql).await.context("lecture abonnement")?;
-    let row = res
-        .rows
-        .first()
-        .ok_or_else(|| anyhow!("Abonnement introuvable (OID {oid})"))?;
+    let row = res.rows.first().ok_or_else(|| anyhow!("Abonnement introuvable (OID {oid})"))?;
 
     let ddl = SubscriptionDdl {
         name: req_str(row, 0),
@@ -1049,17 +954,11 @@ async fn fetch_subscription_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<
 }
 
 async fn fetch_foreign_server_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<String> {
-    let sql = tpl.render(
-        "objects",
-        "foreign_server.sql",
-        conn.version_num,
-        context! { oid => oid },
-    )?;
+    let sql =
+        tpl.render("objects", "foreign_server.sql", conn.version_num, context! { oid => oid })?;
     let res = conn.run(&sql).await.context("lecture serveur étranger")?;
-    let row = res
-        .rows
-        .first()
-        .ok_or_else(|| anyhow!("Serveur étranger introuvable (OID {oid})"))?;
+    let row =
+        res.rows.first().ok_or_else(|| anyhow!("Serveur étranger introuvable (OID {oid})"))?;
     let raw_opts = parse_json_string_array(&req_str(row, 5));
     let ddl = ForeignServerDdl {
         name: req_str(row, 0),
@@ -1074,20 +973,11 @@ async fn fetch_foreign_server_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Resul
 }
 
 async fn fetch_user_mapping_ddl(conn: &Db, tpl: &Templates, oid: u32) -> Result<String> {
-    let sql = tpl.render(
-        "objects",
-        "user_mapping.sql",
-        conn.version_num,
-        context! { oid => oid },
-    )?;
-    let res = conn
-        .run(&sql)
-        .await
-        .context("lecture mappage utilisateur")?;
-    let row = res
-        .rows
-        .first()
-        .ok_or_else(|| anyhow!("Mappage utilisateur introuvable (OID {oid})"))?;
+    let sql =
+        tpl.render("objects", "user_mapping.sql", conn.version_num, context! { oid => oid })?;
+    let res = conn.run(&sql).await.context("lecture mappage utilisateur")?;
+    let row =
+        res.rows.first().ok_or_else(|| anyhow!("Mappage utilisateur introuvable (OID {oid})"))?;
     let raw_opts = parse_json_string_array(&req_str(row, 2));
     let ddl = UserMappingDdl {
         user_name: opt_non_empty(row, 0),
@@ -1123,7 +1013,9 @@ mod tests {
         assert!(ddl.contains("RULES = '&a < b',"));
         assert!(ddl.contains("VERSION = '153.120'"));
         assert!(ddl.contains("ALTER COLLATION tree_test2.fr_ci\n    OWNER TO postgres;"));
-        assert!(ddl.contains("COMMENT ON COLLATION tree_test2.fr_ci\n    IS 'Insensible à la casse';"));
+        assert!(
+            ddl.contains("COMMENT ON COLLATION tree_test2.fr_ci\n    IS 'Insensible à la casse';")
+        );
     }
 
     #[test]
@@ -1267,7 +1159,9 @@ mod tests {
             "host=db PASSWORD = ******** dbname=demo"
         );
         assert_eq!(
-            mask_conninfo("postgresql://alice:s3cr3t@db.local:5432/prod?sslmode=require&password=foo"),
+            mask_conninfo(
+                "postgresql://alice:s3cr3t@db.local:5432/prod?sslmode=require&password=foo"
+            ),
             "postgresql://alice:********@db.local:5432/prod?sslmode=require&password=********"
         );
     }
@@ -1277,7 +1171,8 @@ mod tests {
         let ddl = render_subscription_ddl(&SubscriptionDdl {
             name: "sub_tree_test2".into(),
             owner: "postgres".into(),
-            conninfo: "host=127.0.0.1 port=5432 dbname=demo user=postgres password=top_secret".into(),
+            conninfo: "host=127.0.0.1 port=5432 dbname=demo user=postgres password=top_secret"
+                .into(),
             publications: vec!["pub_tree_test2".into()],
             enabled: false,
             slot_name: None,
@@ -1388,7 +1283,12 @@ mod tests {
         for ver in [90500, 100000, 110000, 120000, 130000, 140000, 150000, 160000, 170000] {
             for f in node_files {
                 let sql = tpl
-                    .render("nodes", f, ver, context! { schema => "tree_test2", table => "postgres_fdw" })
+                    .render(
+                        "nodes",
+                        f,
+                        ver,
+                        context! { schema => "tree_test2", table => "postgres_fdw" },
+                    )
                     .unwrap_or_else(|e| panic!("nodes/{f} v{ver}: {e}"));
                 assert!(!sql.trim().is_empty(), "nodes/{f} v{ver} vide");
             }
@@ -1422,13 +1322,15 @@ mod tests {
             table: None,
             oid: Some(1),
         };
-        let fdw_folder = db.child(NodeKind::Folder(Coll::ForeignDataWrappers), "Wrappers FDW".into(), None);
+        let fdw_folder =
+            db.child(NodeKind::Folder(Coll::ForeignDataWrappers), "Wrappers FDW".into(), None);
         let fdw = fdw_folder.child(NodeKind::ForeignDataWrapper, "postgres_fdw".into(), Some(10));
         assert_eq!(fdw.table, None);
         assert_eq!(fdw.kind.folders(), &[Coll::ForeignServers]);
         assert!(!fdw.kind.is_leaf());
 
-        let srv_folder = fdw.child(NodeKind::Folder(Coll::ForeignServers), "Serveurs étrangers".into(), None);
+        let srv_folder =
+            fdw.child(NodeKind::Folder(Coll::ForeignServers), "Serveurs étrangers".into(), None);
         assert_eq!(srv_folder.table.as_deref(), Some("postgres_fdw"));
 
         let srv = srv_folder.child(NodeKind::ForeignServer, "srv_tree_test2".into(), Some(20));
@@ -1436,7 +1338,8 @@ mod tests {
         assert_eq!(srv.kind.folders(), &[Coll::UserMappings]);
         assert!(!srv.kind.is_leaf());
 
-        let um_folder = srv.child(NodeKind::Folder(Coll::UserMappings), "Mappages utilisateurs".into(), None);
+        let um_folder =
+            srv.child(NodeKind::Folder(Coll::UserMappings), "Mappages utilisateurs".into(), None);
         assert_eq!(um_folder.table.as_deref(), Some("srv_tree_test2"));
 
         let um = um_folder.child(NodeKind::UserMapping, "postgres".into(), Some(30));
@@ -1446,7 +1349,9 @@ mod tests {
 
     #[test]
     fn search_and_depends_recognize_new_objects() {
-        use crate::depends::{DependsTarget, DepKind, DependencyEntry, RowTarget, build_row_target};
+        use crate::depends::{
+            DepKind, DependencyEntry, DependsTarget, RowTarget, build_row_target,
+        };
         use crate::search::{ObjectKind, SearchResult};
 
         assert_eq!(ObjectKind::from_sql("collation"), Some(ObjectKind::Collation));
@@ -1576,9 +1481,7 @@ mod tests {
         )
         .expect("parse server config");
         let srv = &cfg.servers[0];
-        let conn = Db::connect(srv, "demo")
-            .await
-            .expect("connexion demo");
+        let conn = Db::connect(srv, "demo").await.expect("connexion demo");
         let tpl = Templates::new();
 
         // 1. Listage des 9 collections dans tree_test2 / demo
@@ -1632,11 +1535,8 @@ mod tests {
                 .expect("render prop sql");
             let res = conn.run(&sql).await.expect("run prop sql");
             assert_eq!(res.rows.len(), 1, "properties/{file} doit retourner 1 ligne");
-            let joined = res.rows[0]
-                .iter()
-                .filter_map(|v| v.as_deref())
-                .collect::<Vec<_>>()
-                .join(" | ");
+            let joined =
+                res.rows[0].iter().filter_map(|v| v.as_deref()).collect::<Vec<_>>().join(" | ");
             assert!(
                 joined.contains(needle),
                 "properties/{file} ne contient pas {needle:?}: {joined}"
@@ -1652,7 +1552,12 @@ mod tests {
             (
                 DdlKind2::Collation,
                 "fr_ci",
-                &["CREATE COLLATION", "tree_test2.fr_ci", "PROVIDER = icu", "DETERMINISTIC = false"],
+                &[
+                    "CREATE COLLATION",
+                    "tree_test2.fr_ci",
+                    "PROVIDER = icu",
+                    "DETERMINISTIC = false",
+                ],
             ),
             (
                 DdlKind2::FtsConfiguration,
@@ -1668,7 +1573,11 @@ mod tests {
             (
                 DdlKind2::FtsDictionary,
                 "dict_fr_simple",
-                &["CREATE TEXT SEARCH DICTIONARY", "tree_test2.dict_fr_simple", "TEMPLATE = simple"],
+                &[
+                    "CREATE TEXT SEARCH DICTIONARY",
+                    "tree_test2.dict_fr_simple",
+                    "TEMPLATE = simple",
+                ],
             ),
             (
                 DdlKind2::FtsParser,
@@ -1683,12 +1592,21 @@ mod tests {
             (
                 DdlKind2::Publication,
                 "pub_tree_test2",
-                &["CREATE PUBLICATION pub_tree_test2", "FOR TABLE", "tree_test2.articles", "WITH (publish ="],
+                &[
+                    "CREATE PUBLICATION pub_tree_test2",
+                    "FOR TABLE",
+                    "tree_test2.articles",
+                    "WITH (publish =",
+                ],
             ),
             (
                 DdlKind2::Subscription,
                 "sub_tree_test2",
-                &["CREATE SUBSCRIPTION sub_tree_test2", "password=********", "PUBLICATION pub_tree_test2"],
+                &[
+                    "CREATE SUBSCRIPTION sub_tree_test2",
+                    "password=********",
+                    "PUBLICATION pub_tree_test2",
+                ],
             ),
             (
                 DdlKind2::ForeignServer,
@@ -1698,7 +1616,11 @@ mod tests {
             (
                 DdlKind2::UserMapping,
                 "postgres",
-                &["CREATE USER MAPPING FOR postgres", "SERVER srv_tree_test2", "password '********'"],
+                &[
+                    "CREATE USER MAPPING FOR postgres",
+                    "SERVER srv_tree_test2",
+                    "password '********'",
+                ],
             ),
         ];
         for (kind, name, needles) in ddl_checks {
@@ -1719,25 +1641,22 @@ mod tests {
         }
 
         // 4. Recherche `/`
-        let (found_cfg, _) = fetch_objects(&conn, &tpl, "cfg_fr_test")
-            .await
-            .expect("search cfg_fr_test");
+        let (found_cfg, _) =
+            fetch_objects(&conn, &tpl, "cfg_fr_test").await.expect("search cfg_fr_test");
         assert!(
             found_cfg
                 .iter()
                 .any(|r| r.kind == ObjectKind::FtsConfiguration && r.name == "cfg_fr_test")
         );
-        let (found_srv, _) = fetch_objects(&conn, &tpl, "srv_tree_test2")
-            .await
-            .expect("search srv_tree_test2");
+        let (found_srv, _) =
+            fetch_objects(&conn, &tpl, "srv_tree_test2").await.expect("search srv_tree_test2");
         assert!(
             found_srv
                 .iter()
                 .any(|r| r.kind == ObjectKind::ForeignServer && r.name == "srv_tree_test2")
         );
-        let (found_sub, _) = fetch_objects(&conn, &tpl, "sub_tree_test2")
-            .await
-            .expect("search sub_tree_test2");
+        let (found_sub, _) =
+            fetch_objects(&conn, &tpl, "sub_tree_test2").await.expect("search sub_tree_test2");
         assert!(
             found_sub
                 .iter()
@@ -1759,9 +1678,7 @@ mod tests {
         let target = DependsTarget::from_node(&cfg_node, "postgres", None).expect("target");
         let (qr, _view, _status) = fetch_depends(&conn, &tpl, &target).await.expect("depends");
         assert!(
-            qr.rows
-                .iter()
-                .any(|r| r.iter().flatten().any(|v| v.contains("dict_fr_simple"))),
+            qr.rows.iter().any(|r| r.iter().flatten().any(|v| v.contains("dict_fr_simple"))),
             "cfg_fr_test devrait dépendre de dict_fr_simple: {:?}",
             qr.rows
         );

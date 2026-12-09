@@ -56,12 +56,7 @@ pub struct Pending {
 
 impl Pending {
     pub fn start(sql: String, server: String, database: String) -> Self {
-        Self {
-            sql,
-            server,
-            database,
-            timestamp: now_iso_utc(),
-        }
+        Self { sql, server, database, timestamp: now_iso_utc() }
     }
 
     pub fn finish_ok(self, res: &QueryResult, duration_ms: u64) -> Entry {
@@ -318,10 +313,7 @@ pub fn matches_filter(entry: &Entry, needle_lower: &str) -> bool {
     entry.sql.to_lowercase().contains(needle_lower)
         || entry.server.to_lowercase().contains(needle_lower)
         || entry.database.to_lowercase().contains(needle_lower)
-        || entry
-            .error
-            .as_deref()
-            .is_some_and(|err| err.to_lowercase().contains(needle_lower))
+        || entry.error.as_deref().is_some_and(|err| err.to_lowercase().contains(needle_lower))
 }
 
 /// Extrait le nombre de lignes depuis le résultat (tag `CommandComplete` si présent).
@@ -335,9 +327,7 @@ pub fn extract_row_count(res: &QueryResult) -> u64 {
 
 /// Horodatage UTC courant au format ISO 8601 (`AAAA-MM-JJTHH:MM:SSZ`).
 pub fn now_iso_utc() -> String {
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |d| d.as_secs());
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
     format_unix_utc(secs)
 }
 
@@ -674,9 +664,7 @@ fn draw_detail(f: &mut Frame, entry: Option<&Entry>, tz: &TimeZone, area: Rect) 
         Some(e) => format!(" Aperçu · {} ", format_date_detail_in_tz(&e.timestamp, tz)),
         None => " Aperçu de la requête sélectionnée ".into(),
     };
-    let block = Block::bordered()
-        .border_style(Style::default().fg(Color::DarkGray))
-        .title(title);
+    let block = Block::bordered().border_style(Style::default().fg(Color::DarkGray)).title(title);
     let Some(e) = entry else {
         f.render_widget(block, area);
         return;
@@ -715,7 +703,13 @@ mod tests {
             .join(format!("{name}.jsonl"))
     }
 
-    fn sample_entry(sql: &str, server: &str, db: &str, rows: Option<u64>, error: Option<&str>) -> Entry {
+    fn sample_entry(
+        sql: &str,
+        server: &str,
+        db: &str,
+        rows: Option<u64>,
+        error: Option<&str>,
+    ) -> Entry {
         Entry {
             sql: sql.into(),
             server: server.into(),
@@ -784,13 +778,19 @@ mod tests {
         // Heure d'hiver (CET, UTC+1)
         let winter: Timestamp = "2026-01-15T12:00:00Z".parse().unwrap();
         assert_eq!(format_date_in_tz("2026-01-15T12:00:00Z", &paris), "2026-01-15 13:00:00");
-        assert_eq!(format_date_detail_in_tz("2026-01-15T12:00:00Z", &paris), "2026-01-15 13:00:00 CET");
+        assert_eq!(
+            format_date_detail_in_tz("2026-01-15T12:00:00Z", &paris),
+            "2026-01-15 13:00:00 CET"
+        );
         assert_eq!(date_column_header(&paris, winter), "Date (CET)");
 
         // Heure d'été (CEST, UTC+2)
         let summer: Timestamp = "2026-07-15T12:00:00Z".parse().unwrap();
         assert_eq!(format_date_in_tz("2026-07-15T12:00:00Z", &paris), "2026-07-15 14:00:00");
-        assert_eq!(format_date_detail_in_tz("2026-07-15T12:00:00Z", &paris), "2026-07-15 14:00:00 CEST");
+        assert_eq!(
+            format_date_detail_in_tz("2026-07-15T12:00:00Z", &paris),
+            "2026-07-15 14:00:00 CEST"
+        );
         assert_eq!(date_column_header(&paris, summer), "Date (CEST)");
     }
 
@@ -803,7 +803,10 @@ mod tests {
         assert_eq!(format_duration(1530), "1.53 s");
         assert_eq!(format_duration(125_000), "2m 05s");
 
-        assert_eq!(sql_preview("SELECT *\n  FROM   ventes.clients\n\tWHERE id = 1;"), "SELECT * FROM ventes.clients WHERE id = 1;");
+        assert_eq!(
+            sql_preview("SELECT *\n  FROM   ventes.clients\n\tWHERE id = 1;"),
+            "SELECT * FROM ventes.clients WHERE id = 1;"
+        );
     }
 
     #[test]
@@ -816,10 +819,7 @@ mod tests {
         };
         assert_eq!(extract_row_count(&res), 15_000);
 
-        let dml = QueryResult {
-            message: "3 ligne(s)".into(),
-            ..QueryResult::default()
-        };
+        let dml = QueryResult { message: "3 ligne(s)".into(), ..QueryResult::default() };
         assert_eq!(extract_row_count(&dml), 3);
 
         let fallback = QueryResult {
@@ -838,7 +838,13 @@ mod tests {
         assert_eq!(h.len(), 0);
 
         let e1 = sample_entry("SELECT 1;\nSELECT 2;", "local", "demo", Some(1), None);
-        let e2 = sample_entry("SELECT * FROM inexistant;", "prod", "app", None, Some("relation inexistante"));
+        let e2 = sample_entry(
+            "SELECT * FROM inexistant;",
+            "prod",
+            "app",
+            None,
+            Some("relation inexistante"),
+        );
         h.record(e1.clone()).unwrap();
         h.record(e2.clone()).unwrap();
 
@@ -857,7 +863,9 @@ mod tests {
     fn ignores_corrupted_jsonl_lines() {
         let p = temp_history_path("corrupted");
         fs::create_dir_all(p.parent().unwrap()).unwrap();
-        let valid = serde_json::to_string(&sample_entry("SELECT 42;", "local", "demo", Some(1), None)).unwrap();
+        let valid =
+            serde_json::to_string(&sample_entry("SELECT 42;", "local", "demo", Some(1), None))
+                .unwrap();
         fs::write(&p, format!("{valid}\nligne invalide\n\n{{\"incomplet\": true}}\n")).unwrap();
 
         let h = History::load_from(p.clone());
@@ -899,8 +907,10 @@ mod tests {
         let _ = fs::remove_dir_all(p.parent().unwrap());
 
         let mut h = History::load_from(p.clone());
-        h.record(sample_entry("SELECT * FROM ventes.clients;", "local", "demo", Some(5), None)).unwrap();
-        h.record(sample_entry("SELECT * FROM ventes.produits;", "local", "demo", Some(10), None)).unwrap();
+        h.record(sample_entry("SELECT * FROM ventes.clients;", "local", "demo", Some(5), None))
+            .unwrap();
+        h.record(sample_entry("SELECT * FROM ventes.produits;", "local", "demo", Some(10), None))
+            .unwrap();
         h.record(sample_entry("SELECT version();", "recette", "postgres", Some(1), None)).unwrap();
 
         h.toggle();
@@ -950,8 +960,16 @@ mod tests {
         let _ = fs::remove_dir_all(p.parent().unwrap());
 
         let mut h = History::load_from(p.clone());
-        h.record(sample_entry("SELECT * FROM ventes.clients;", "local", "demo", Some(5), None)).unwrap();
-        h.record(sample_entry("SELECT * FROM boom;", "local", "demo", None, Some("relation boom absente"))).unwrap();
+        h.record(sample_entry("SELECT * FROM ventes.clients;", "local", "demo", Some(5), None))
+            .unwrap();
+        h.record(sample_entry(
+            "SELECT * FROM boom;",
+            "local",
+            "demo",
+            None,
+            Some("relation boom absente"),
+        ))
+        .unwrap();
         h.toggle();
 
         for (w, ht) in [(120, 35), (80, 24), (20, 8)] {
@@ -962,13 +980,8 @@ mod tests {
         // Vérifie la présence des colonnes et du contenu sur un terminal 100×30.
         let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
         terminal.draw(|f| draw(f, &mut h, f.area())).unwrap();
-        let screen: String = terminal
-            .backend()
-            .buffer()
-            .content()
-            .iter()
-            .map(|c| c.symbol())
-            .collect();
+        let screen: String =
+            terminal.backend().buffer().content().iter().map(|c| c.symbol()).collect();
         assert!(screen.contains("Historique des requêtes"));
         assert!(screen.contains("Date ("));
         assert!(screen.contains("Serveur/Base"));
@@ -1023,16 +1036,9 @@ mod tests {
         h.toggle(); // sélectionne la plus récente ajoutée (summer_entry)
 
         let mut terminal = Terminal::new(TestBackend::new(100, 30)).unwrap();
-        terminal
-            .draw(|f| draw_with_tz(f, &mut h, f.area(), &paris, now_winter))
-            .unwrap();
-        let screen: String = terminal
-            .backend()
-            .buffer()
-            .content()
-            .iter()
-            .map(|c| c.symbol())
-            .collect();
+        terminal.draw(|f| draw_with_tz(f, &mut h, f.area(), &paris, now_winter)).unwrap();
+        let screen: String =
+            terminal.backend().buffer().content().iter().map(|c| c.symbol()).collect();
         assert!(screen.contains("Date (CET)"));
         assert!(screen.contains("2026-12-07 22:00:00"));
         assert!(screen.contains("2026-07-15 14:00:00"));
@@ -1042,16 +1048,9 @@ mod tests {
 
         // En descendant sur la requête d'hiver, l'aperçu passe en CET.
         h.on_key(key(KeyCode::Down));
-        terminal
-            .draw(|f| draw_with_tz(f, &mut h, f.area(), &paris, now_winter))
-            .unwrap();
-        let screen_winter: String = terminal
-            .backend()
-            .buffer()
-            .content()
-            .iter()
-            .map(|c| c.symbol())
-            .collect();
+        terminal.draw(|f| draw_with_tz(f, &mut h, f.area(), &paris, now_winter)).unwrap();
+        let screen_winter: String =
+            terminal.backend().buffer().content().iter().map(|c| c.symbol()).collect();
         assert!(screen_winter.contains("Aperçu · 2026-12-07 22:00:00 CET"));
 
         let _ = fs::remove_dir_all(p.parent().unwrap());

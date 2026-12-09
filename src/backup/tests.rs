@@ -19,7 +19,17 @@ fn restauration_options_avancees() {
     let spec = build_restore_command(&server, "demo", p, ResolvedRestoreFormat::Custom, &opts);
     assert_eq!(
         spec.args,
-        ["--verbose", "-d", "demo", "--format=c", "--no-privileges", "--data-only", "--exit-on-error", "--jobs=4", "/tmp/d.dump"]
+        [
+            "--verbose",
+            "-d",
+            "demo",
+            "--format=c",
+            "--no-privileges",
+            "--data-only",
+            "--exit-on-error",
+            "--jobs=4",
+            "/tmp/d.dump"
+        ]
     );
     // Tar ou transaction unique : pas de --jobs.
     let spec = build_restore_command(&server, "demo", p, ResolvedRestoreFormat::Tar, &opts);
@@ -29,7 +39,13 @@ fn restauration_options_avancees() {
     assert!(!spec.args.iter().any(|a| a.starts_with("--jobs")));
     // psql : arrêt à la première erreur sans transaction unique.
     let o = RestoreOptions { exit_on_error: true, ..Default::default() };
-    let spec = build_restore_command(&server, "demo", Path::new("/tmp/d.sql"), ResolvedRestoreFormat::PlainSql, &o);
+    let spec = build_restore_command(
+        &server,
+        "demo",
+        Path::new("/tmp/d.sql"),
+        ResolvedRestoreFormat::PlainSql,
+        &o,
+    );
     assert_eq!(spec.args, ["-X", "-d", "demo", "-v", "ON_ERROR_STOP=1", "-f", "/tmp/d.sql"]);
 }
 
@@ -37,7 +53,8 @@ fn restauration_options_avancees() {
 fn commande_pg_dumpall() {
     let server = sample_server();
     let target = BackupTarget::Server { name: "prod".into(), db: "postgres".into() };
-    let mut opts = BackupOptions { format: DumpFormat::Plain, schema_only: true, ..Default::default() };
+    let mut opts =
+        BackupOptions { format: DumpFormat::Plain, schema_only: true, ..Default::default() };
     let spec = build_backup_command(&server, &target, Path::new("/tmp/x.sql"), &opts);
     assert_eq!(spec.tool, PgTool::PgDumpall);
     assert_eq!(spec.args, ["--verbose", "-l", "postgres", "--schema-only", "-f", "/tmp/x.sql"]);
@@ -47,14 +64,24 @@ fn commande_pg_dumpall() {
     let spec = build_backup_command(&server, &target, Path::new("/tmp/x.sql"), &opts);
     assert_eq!(
         spec.args,
-        ["--verbose", "-l", "postgres", "--globals-only", "--clean", "--if-exists", "-f", "/tmp/x.sql"]
+        [
+            "--verbose",
+            "-l",
+            "postgres",
+            "--globals-only",
+            "--clean",
+            "--if-exists",
+            "-f",
+            "/tmp/x.sql"
+        ]
     );
     assert!(!BackupField::SchemaOnly.is_enabled(&opts));
     assert_eq!(target.display(), "Serveur « prod » (pg_dumpall)");
 }
 
 fn sample_server() -> Server {
-    Server { group: None,
+    Server {
+        group: None,
         name: "prod".into(),
         host: "db.example.org".into(),
         port: 55432,
@@ -210,11 +237,7 @@ fn builds_backup_command_for_database_schema_table_and_options() {
     // Table avec mot réservé et guillemet interne en format tar + --data-only
     let spec_table = build_backup_command(
         &server,
-        &BackupTarget::Table {
-            db: "demo".into(),
-            schema: "ventes".into(),
-            table: "a\"b".into(),
-        },
+        &BackupTarget::Table { db: "demo".into(), schema: "ventes".into(), table: "a\"b".into() },
         Path::new("/tmp/table.tar"),
         &BackupOptions {
             format: DumpFormat::Tar,
@@ -380,11 +403,7 @@ fn backup_form_navigation_mutual_exclusion_and_rendering() {
     panel.open_backup(
         server,
         Some(170012),
-        BackupTarget::Table {
-            db: "demo".into(),
-            schema: "ventes".into(),
-            table: "clients".into(),
-        },
+        BackupTarget::Table { db: "demo".into(), schema: "ventes".into(), table: "clients".into() },
         &rt,
     );
     assert!(panel.is_open());
@@ -554,7 +573,8 @@ fn probe_detects_missing_and_outdated_pg_dump_via_pg_bin_dir() {
         fs::set_permissions(&fake_dump, perms).unwrap();
     }
     let outdated = rt.block_on(probe_tool(PgTool::PgDump, Some(tmp_dir.clone()), Some(170012)));
-    let err = outdated.blocking_error().expect("version 15 doit être signalée incompatible avec PG 17");
+    let err =
+        outdated.blocking_error().expect("version 15 doit être signalée incompatible avec PG 17");
     assert!(err.contains("15.8"));
     assert!(err.contains("17.12"));
 
@@ -583,10 +603,7 @@ fn measures_file_and_directory_sizes_and_detects_pgdmp_magic() {
     fs::create_dir_all(&sub).unwrap();
     fs::write(sub.join("toc.dat"), b"1234").unwrap();
     fs::write(sub.join("1234.dat.gz"), b"123456").unwrap();
-    assert_eq!(
-        measure_path_size(&sub),
-        Some(FileSizeInfo::Directory { bytes: 10, files: 2 })
-    );
+    assert_eq!(measure_path_size(&sub), Some(FileSizeInfo::Directory { bytes: 10, files: 2 }));
     assert_eq!(
         resolve_restore_format(RestoreFormat::Auto, &sub).unwrap(),
         ResolvedRestoreFormat::Directory
@@ -597,9 +614,7 @@ fn measures_file_and_directory_sizes_and_detects_pgdmp_magic() {
 
 #[test]
 fn app_guards_reject_backup_and_restore_on_ineligible_nodes() {
-    let cfg = crate::config::Config {
-        servers: vec![sample_server()],
-    };
+    let cfg = crate::config::Config { servers: vec![sample_server()] };
     let mut app = crate::app::App::new(cfg).unwrap();
 
     // Curseur sur le nœud Serveur : b ouvre pg_dumpall, R affiche un message clair
@@ -619,11 +634,12 @@ fn app_guards_reject_backup_and_restore_on_ineligible_nodes() {
 fn integration_postgres_backup_and_restore_all_formats() {
     use crate::db::Db;
 
-    let bin_dir = PathBuf::from(
-        std::env::var("PGTUI_E2E_BIN_DIR")
-            .expect("définis PGTUI_E2E_BIN_DIR vers le dossier des binaires pg_dump/pg_restore/psql"),
-    );
-    let server = Server { group: None,
+    let bin_dir =
+        PathBuf::from(std::env::var("PGTUI_E2E_BIN_DIR").expect(
+            "définis PGTUI_E2E_BIN_DIR vers le dossier des binaires pg_dump/pg_restore/psql",
+        ));
+    let server = Server {
+        group: None,
         name: "test".into(),
         host: "localhost".into(),
         port: crate::testenv::port(),
@@ -758,11 +774,7 @@ fn integration_postgres_backup_and_restore_all_formats() {
     panel.open_backup(
         server.clone(),
         Some(server_ver),
-        BackupTarget::Table {
-            db: "demo".into(),
-            schema: "ventes".into(),
-            table: "clients".into(),
-        },
+        BackupTarget::Table { db: "demo".into(), schema: "ventes".into(), table: "clients".into() },
         &rt,
     );
     wait_probe_backup(&mut panel);
@@ -784,7 +796,11 @@ fn integration_postgres_backup_and_restore_all_formats() {
     // Supprime d'abord les vues qui dépendent de ventes.clients (tout en gardant la fonction trigger ventes.trg)
     rt.block_on(async {
         let db = Db::connect(&server, "backup_restore_test").await.unwrap();
-        db.run("DROP VIEW IF EXISTS ventes.v_clients; DROP MATERIALIZED VIEW IF EXISTS ventes.mv_nb;").await.unwrap();
+        db.run(
+            "DROP VIEW IF EXISTS ventes.v_clients; DROP MATERIALIZED VIEW IF EXISTS ventes.mv_nb;",
+        )
+        .await
+        .unwrap();
     });
     panel.open_restore(server.clone(), Some(server_ver), "backup_restore_test".into(), &rt);
     wait_probe_restore(&mut panel);
@@ -820,7 +836,9 @@ fn integration_postgres_backup_and_restore_all_formats() {
     panel.on_key(key(KeyCode::Enter), &rt);
     let sum = wait_finish(&mut panel);
     assert!(sum.success, "échec backup directory : {:?}", sum.errors);
-    assert!(matches!(sum.file_size, Some(FileSizeInfo::Directory { bytes, files }) if bytes > 0 && files >= 2));
+    assert!(
+        matches!(sum.file_size, Some(FileSizeInfo::Directory { bytes, files }) if bytes > 0 && files >= 2)
+    );
     panel.on_key(key(KeyCode::Esc), &rt);
 
     rt.block_on(async {
@@ -845,11 +863,7 @@ fn integration_postgres_backup_and_restore_all_formats() {
     panel.open_backup(
         server.clone(),
         Some(server_ver),
-        BackupTarget::Table {
-            db: "demo".into(),
-            schema: "ventes".into(),
-            table: "user".into(),
-        },
+        BackupTarget::Table { db: "demo".into(), schema: "ventes".into(), table: "user".into() },
         &rt,
     );
     wait_probe_backup(&mut panel);

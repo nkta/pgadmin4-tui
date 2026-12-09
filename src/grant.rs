@@ -14,8 +14,8 @@
 use std::collections::BTreeSet;
 
 use anyhow::{Result, anyhow};
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -233,15 +233,8 @@ pub fn applicable_privileges(
     version_num: u32,
 ) -> Vec<&'static str> {
     let relation_privs = || {
-        let mut list = vec![
-            "SELECT",
-            "INSERT",
-            "UPDATE",
-            "DELETE",
-            "TRUNCATE",
-            "REFERENCES",
-            "TRIGGER",
-        ];
+        let mut list =
+            vec!["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"];
         if version_num >= 170000 {
             list.push("MAINTAIN");
         }
@@ -279,11 +272,8 @@ fn normalize_func_args(args: &str) -> String {
 
 /// Trie et dédoublonne une liste de privilèges dans l'ordre canonique PostgreSQL.
 fn canonicalize_privileges(privs: &[String]) -> Vec<String> {
-    let mut normalized: Vec<String> = privs
-        .iter()
-        .map(|p| p.trim().to_ascii_uppercase())
-        .filter(|p| !p.is_empty())
-        .collect();
+    let mut normalized: Vec<String> =
+        privs.iter().map(|p| p.trim().to_ascii_uppercase()).filter(|p| !p.is_empty()).collect();
     normalized.sort_by_key(|p| {
         let rank = CANONICAL_PRIVS.iter().position(|&c| c == p.as_str()).unwrap_or(usize::MAX);
         (rank, p.clone())
@@ -318,14 +308,12 @@ pub fn generate_grant_sql(spec: &GrantSpec) -> Result<String> {
     let (prefix, target_clause) = match &spec.target {
         GrantTarget::Table { schema, name }
         | GrantTarget::View { schema, name }
-        | GrantTarget::MatView { schema, name } => (
-            String::new(),
-            format!("ON TABLE {}.{}", quote_ident(schema), quote_ident(name)),
-        ),
-        GrantTarget::Sequence { schema, name } => (
-            String::new(),
-            format!("ON SEQUENCE {}.{}", quote_ident(schema), quote_ident(name)),
-        ),
+        | GrantTarget::MatView { schema, name } => {
+            (String::new(), format!("ON TABLE {}.{}", quote_ident(schema), quote_ident(name)))
+        }
+        GrantTarget::Sequence { schema, name } => {
+            (String::new(), format!("ON SEQUENCE {}.{}", quote_ident(schema), quote_ident(name)))
+        }
         GrantTarget::Function { schema, name, args, is_procedure } => {
             let kw = if *is_procedure { "PROCEDURE" } else { "FUNCTION" };
             (
@@ -338,12 +326,16 @@ pub fn generate_grant_sql(spec: &GrantSpec) -> Result<String> {
                 ),
             )
         }
-        GrantTarget::Database { name } => (String::new(), format!("ON DATABASE {}", quote_ident(name))),
+        GrantTarget::Database { name } => {
+            (String::new(), format!("ON DATABASE {}", quote_ident(name)))
+        }
         GrantTarget::Schema { name } => {
             let qschema = quote_ident(name);
             match spec.schema_scope {
                 SchemaScope::SchemaItself => (String::new(), format!("ON SCHEMA {qschema}")),
-                SchemaScope::AllTables => (String::new(), format!("ON ALL TABLES IN SCHEMA {qschema}")),
+                SchemaScope::AllTables => {
+                    (String::new(), format!("ON ALL TABLES IN SCHEMA {qschema}"))
+                }
                 SchemaScope::AllSequences => {
                     (String::new(), format!("ON ALL SEQUENCES IN SCHEMA {qschema}"))
                 }
@@ -353,10 +345,11 @@ pub fn generate_grant_sql(spec: &GrantSpec) -> Result<String> {
                 SchemaScope::DefaultTables
                 | SchemaScope::DefaultSequences
                 | SchemaScope::DefaultFunctions => {
-                    let for_clause = match spec.for_role.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-                        Some(role) => format!(" FOR ROLE {}", quote_ident(role)),
-                        None => String::new(),
-                    };
+                    let for_clause =
+                        match spec.for_role.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+                            Some(role) => format!(" FOR ROLE {}", quote_ident(role)),
+                            None => String::new(),
+                        };
                     let obj_kw = match spec.schema_scope {
                         SchemaScope::DefaultTables => "TABLES",
                         SchemaScope::DefaultSequences => "SEQUENCES",
@@ -454,14 +447,7 @@ pub fn resolve_grant_node(node: &Node) -> std::result::Result<GrantFetchRequest,
         }
         GrantObjectKind::Schema | GrantObjectKind::Database => None,
     };
-    Ok(GrantFetchRequest {
-        server: node.server,
-        db,
-        kind,
-        oid,
-        schema,
-        label: node.label.clone(),
-    })
+    Ok(GrantFetchRequest { server: node.server, db, kind, oid, schema, label: node.label.clone() })
 }
 
 /// Charge les rôles du serveur, l'ACL courante (`aclexplode`) et la signature exacte (si fonction).
@@ -489,18 +475,15 @@ pub async fn fetch_grant_init(
     }
 
     let target = match req.kind {
-        GrantObjectKind::Table => GrantTarget::Table {
-            schema: req.schema.unwrap_or_default(),
-            name: req.label.clone(),
-        },
-        GrantObjectKind::View => GrantTarget::View {
-            schema: req.schema.unwrap_or_default(),
-            name: req.label.clone(),
-        },
-        GrantObjectKind::MatView => GrantTarget::MatView {
-            schema: req.schema.unwrap_or_default(),
-            name: req.label.clone(),
-        },
+        GrantObjectKind::Table => {
+            GrantTarget::Table { schema: req.schema.unwrap_or_default(), name: req.label.clone() }
+        }
+        GrantObjectKind::View => {
+            GrantTarget::View { schema: req.schema.unwrap_or_default(), name: req.label.clone() }
+        }
+        GrantObjectKind::MatView => {
+            GrantTarget::MatView { schema: req.schema.unwrap_or_default(), name: req.label.clone() }
+        }
         GrantObjectKind::Sequence => GrantTarget::Sequence {
             schema: req.schema.unwrap_or_default(),
             name: req.label.clone(),
@@ -817,11 +800,8 @@ impl ActiveGrant {
     fn step_focus(&mut self, forward: bool) {
         let order = self.focus_order();
         let pos = order.iter().position(|&f| f == self.focus).unwrap_or(0);
-        let next = if forward {
-            (pos + 1) % order.len()
-        } else {
-            (pos + order.len() - 1) % order.len()
-        };
+        let next =
+            if forward { (pos + 1) % order.len() } else { (pos + order.len() - 1) % order.len() };
         self.focus = order[next];
     }
 
@@ -956,7 +936,8 @@ impl ActiveGrant {
                         let prev_grantee = self.selected_grantee();
                         if self.grantee_filter.handle_key(key) {
                             let len = self.filtered_choices().len();
-                            self.grantee_idx = if len == 0 { 0 } else { self.grantee_idx.min(len - 1) };
+                            self.grantee_idx =
+                                if len == 0 { 0 } else { self.grantee_idx.min(len - 1) };
                             self.grantee_scroll = 0;
                             if self.selected_grantee() != prev_grantee {
                                 self.on_grantee_changed();
@@ -1173,11 +1154,7 @@ impl GrantPanel {
                 Constraint::Length(1),
             ]
         } else {
-            vec![
-                Constraint::Min(6),
-                Constraint::Length(sql_h),
-                Constraint::Length(1),
-            ]
+            vec![Constraint::Min(6), Constraint::Length(sql_h), Constraint::Length(1)]
         };
         let chunks = Layout::vertical(constraints).split(inner);
         let body_area = chunks[0];
@@ -1341,9 +1318,7 @@ fn draw_scope_row(f: &mut Frame, form: &ActiveGrant, area: Rect) {
 fn draw_for_role_row(f: &mut Frame, form: &ActiveGrant, area: Rect) {
     let focused = form.focus == GrantFocus::ForRole;
     let marker = if focused { "▸ " } else { "  " };
-    let text = form
-        .selected_for_role()
-        .unwrap_or_else(|| "(rôle courant)".into());
+    let text = form.selected_for_role().unwrap_or_else(|| "(rôle courant)".into());
     let val_style = if focused {
         Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
     } else {
@@ -1357,17 +1332,13 @@ fn draw_for_role_row(f: &mut Frame, form: &ActiveGrant, area: Rect) {
     f.render_widget(Paragraph::new(line), area);
 }
 
-fn draw_grantee_section(
-    f: &mut Frame,
-    form: &mut ActiveGrant,
-    filter_area: Rect,
-    list_area: Rect,
-) {
+fn draw_grantee_section(f: &mut Frame, form: &mut ActiveGrant, filter_area: Rect, list_area: Rect) {
     let focused = form.focus == GrantFocus::Grantee;
     let marker = if focused { "▸ " } else { "  " };
 
     // Ligne du filtre + résumé du bénéficiaire sélectionné.
-    let [lbl, inp] = Layout::horizontal([Constraint::Length(17), Constraint::Min(1)]).areas(filter_area);
+    let [lbl, inp] =
+        Layout::horizontal([Constraint::Length(17), Constraint::Min(1)]).areas(filter_area);
     f.render_widget(
         Paragraph::new(format!("{marker}Bénéficiaire : ")).style(label_style(focused, false)),
         lbl,
@@ -1489,7 +1460,9 @@ fn draw_privileges_section(f: &mut Frame, form: &ActiveGrant, area: Rect) {
     let show_acl = form.acl_applies_to_current_scope();
     let (held, grantable) = if show_acl {
         match form.selected_grantee() {
-            Some(g) => (current_privileges_for(&form.acl, &g), current_grantable_for(&form.acl, &g)),
+            Some(g) => {
+                (current_privileges_for(&form.acl, &g), current_grantable_for(&form.acl, &g))
+            }
             None => (BTreeSet::new(), BTreeSet::new()),
         }
     } else {
@@ -1538,7 +1511,10 @@ fn draw_privileges_section(f: &mut Frame, form: &ActiveGrant, area: Rect) {
                 Span::styled(format!(" {name}"), name_style),
             ];
             if grantable.contains(name) {
-                spans.push(Span::styled(" (actuel · GRANT OPT)", Style::default().fg(Color::Yellow)));
+                spans.push(Span::styled(
+                    " (actuel · GRANT OPT)",
+                    Style::default().fg(Color::Yellow),
+                ));
             } else if held.contains(name) {
                 spans.push(Span::styled(" (actuel)", Style::default().fg(Color::DarkGray)));
             }
@@ -1558,10 +1534,9 @@ fn draw_grant_option_row(f: &mut Frame, form: &ActiveGrant, area: Rect) {
             "WITH GRANT OPTION — autoriser le bénéficiaire à transmettre ces droits",
         ),
         (GrantMode::Revoke, true) => ("Grant Option : ", "indisponible pour PUBLIC"),
-        (GrantMode::Revoke, false) => (
-            "Grant Option : ",
-            "GRANT OPTION FOR — retirer uniquement le droit de délégation",
-        ),
+        (GrantMode::Revoke, false) => {
+            ("Grant Option : ", "GRANT OPTION FOR — retirer uniquement le droit de délégation")
+        }
     };
 
     let box_str = if is_public {
@@ -1996,8 +1971,12 @@ mod tests {
     #[test]
     fn applicable_privileges_respect_pg_version_for_maintain() {
         let tbl = GrantTarget::Table { schema: "s".into(), name: "t".into() };
-        assert!(!applicable_privileges(&tbl, SchemaScope::SchemaItself, 160000).contains(&"MAINTAIN"));
-        assert!(applicable_privileges(&tbl, SchemaScope::SchemaItself, 170000).contains(&"MAINTAIN"));
+        assert!(
+            !applicable_privileges(&tbl, SchemaScope::SchemaItself, 160000).contains(&"MAINTAIN")
+        );
+        assert!(
+            applicable_privileges(&tbl, SchemaScope::SchemaItself, 170000).contains(&"MAINTAIN")
+        );
 
         let db = GrantTarget::Database { name: "demo".into() };
         assert_eq!(
@@ -2018,23 +1997,15 @@ mod tests {
 
         // Passage en mode REVOKE : SELECT et INSERT doivent être pré-cochés, pas UPDATE (colonne seule).
         form.set_mode(GrantMode::Revoke);
-        let checked: Vec<&str> = form
-            .privileges
-            .iter()
-            .filter(|(_, c)| *c)
-            .map(|(n, _)| *n)
-            .collect();
+        let checked: Vec<&str> =
+            form.privileges.iter().filter(|(_, c)| *c).map(|(n, _)| *n).collect();
         assert_eq!(checked, vec!["SELECT", "INSERT"]);
 
         // Changement vers PUBLIC (indice 0) : seul SELECT est pré-coché.
         form.move_grantee(-1);
         assert_eq!(form.selected_grantee(), Some(Grantee::Public));
-        let checked_pub: Vec<&str> = form
-            .privileges
-            .iter()
-            .filter(|(_, c)| *c)
-            .map(|(n, _)| *n)
-            .collect();
+        let checked_pub: Vec<&str> =
+            form.privileges.iter().filter(|(_, c)| *c).map(|(n, _)| *n).collect();
         assert_eq!(checked_pub, vec!["SELECT"]);
 
         // Changement vers grant_role_b (aucun droit) : rien n'est coché.
@@ -2074,7 +2045,8 @@ mod tests {
 
     #[test]
     fn resolve_grant_node_checks_supported_kinds() {
-        let tbl = make_test_node(NodeKind::Table, Some("demo"), Some("grant_test"), "items", Some(12));
+        let tbl =
+            make_test_node(NodeKind::Table, Some("demo"), Some("grant_test"), "items", Some(12));
         let req = resolve_grant_node(&tbl).unwrap();
         assert_eq!(req.kind, GrantObjectKind::Table);
         assert_eq!(req.schema.as_deref(), Some("grant_test"));
@@ -2084,7 +2056,8 @@ mod tests {
         assert_eq!(req_db.kind, GrantObjectKind::Database);
         assert_eq!(req_db.schema, None);
 
-        let col = make_test_node(NodeKind::Column, Some("demo"), Some("grant_test"), "id : int4", None);
+        let col =
+            make_test_node(NodeKind::Column, Some("demo"), Some("grant_test"), "id : int4", None);
         assert!(resolve_grant_node(&col).is_err());
     }
 
@@ -2139,7 +2112,10 @@ mod tests {
         let mut panel = GrantPanel::new();
         panel.open(init);
         let form = panel.active.as_mut().unwrap();
-        assert_eq!(form.privileges.iter().map(|(n, _)| *n).collect::<Vec<_>>(), vec!["USAGE", "CREATE"]);
+        assert_eq!(
+            form.privileges.iter().map(|(n, _)| *n).collect::<Vec<_>>(),
+            vec!["USAGE", "CREATE"]
+        );
 
         // Passe à AllTables puis DefaultTables.
         form.schema_scope = SchemaScope::AllTables;
@@ -2162,7 +2138,8 @@ mod tests {
         use crate::config::Server;
 
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let srv = Server { group: None,
+        let srv = Server {
+            group: None,
             name: "test".into(),
             host: "localhost".into(),
             port: crate::testenv::port(),
@@ -2426,7 +2403,8 @@ mod tests {
         }
 
         let cfg = Config {
-            servers: vec![Server { group: None,
+            servers: vec![Server {
+                group: None,
                 name: "local".into(),
                 host: "localhost".into(),
                 port: crate::testenv::port(),
@@ -2550,9 +2528,7 @@ mod tests {
 
         let rows_after = &app.active_tab().result.rows;
         assert!(
-            !rows_after
-                .iter()
-                .any(|r| r.iter().any(|c| c.as_deref() == Some("grant_role_a"))),
+            !rows_after.iter().any(|r| r.iter().any(|c| c.as_deref() == Some("grant_role_a"))),
             "grant_role_a ne devrait plus avoir de droits : {rows_after:?}"
         );
     }

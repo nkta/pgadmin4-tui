@@ -199,12 +199,10 @@ impl GridExport {
                         }
                     };
                     if resolved_path.exists() {
-                        let msg = format!("Le fichier « {display_path} » existe déjà. Écraser ? (o/n)");
-                        self.mode = ExportMode::ConfirmOverwrite {
-                            display_path,
-                            resolved_path,
-                            format,
-                        };
+                        let msg =
+                            format!("Le fichier « {display_path} » existe déjà. Écraser ? (o/n)");
+                        self.mode =
+                            ExportMode::ConfirmOverwrite { display_path, resolved_path, format };
                         return Some(msg);
                     }
                     return match write_export(&resolved_path, res, format) {
@@ -229,25 +227,23 @@ impl GridExport {
                 prompt.input.input(key);
                 None
             }
-            ExportMode::ConfirmOverwrite {
-                display_path,
-                resolved_path,
-                format,
-            } => match key.code {
-                KeyCode::Char('o') | KeyCode::Char('O') => {
-                    let msg = match write_export(resolved_path, res, *format) {
-                        Ok(()) => format_export_status(res.rows.len(), display_path),
-                        Err(e) => format!("Erreur d'export : {e:#}"),
-                    };
-                    self.mode = ExportMode::Idle;
-                    Some(msg)
+            ExportMode::ConfirmOverwrite { display_path, resolved_path, format } => {
+                match key.code {
+                    KeyCode::Char('o') | KeyCode::Char('O') => {
+                        let msg = match write_export(resolved_path, res, *format) {
+                            Ok(()) => format_export_status(res.rows.len(), display_path),
+                            Err(e) => format!("Erreur d'export : {e:#}"),
+                        };
+                        self.mode = ExportMode::Idle;
+                        Some(msg)
+                    }
+                    KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+                        self.mode = ExportMode::Idle;
+                        Some("Export annulé.".into())
+                    }
+                    _ => None,
                 }
-                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
-                    self.mode = ExportMode::Idle;
-                    Some("Export annulé.".into())
-                }
-                _ => None,
-            },
+            }
         }
     }
 
@@ -343,14 +339,7 @@ impl GridExport {
 /// Propose le chemin par défaut `~/pgadmin4-tui-export-AAAAMMJJ-HHMMSS.csv` à l'heure locale.
 pub fn default_export_path() -> String {
     let dt = Zoned::now().datetime();
-    format_default_export_path(
-        dt.year(),
-        dt.month(),
-        dt.day(),
-        dt.hour(),
-        dt.minute(),
-        dt.second(),
-    )
+    format_default_export_path(dt.year(), dt.month(), dt.day(), dt.hour(), dt.minute(), dt.second())
 }
 
 /// Construit le nom de fichier d'export par défaut à partir des composants de date/heure.
@@ -392,11 +381,7 @@ pub fn write_export(path: &Path, res: &QueryResult, format: ExportFormat) -> Res
 
 /// Message de confirmation pour la barre d'état après un export réussi.
 pub fn format_export_status(row_count: usize, display_path: &str) -> String {
-    let unit = if row_count <= 1 {
-        "ligne exportée"
-    } else {
-        "lignes exportées"
-    };
+    let unit = if row_count <= 1 { "ligne exportée" } else { "lignes exportées" };
     format!("{row_count} {unit} vers {display_path}")
 }
 
@@ -572,11 +557,7 @@ fn unique_json_keys(columns: &[String]) -> Vec<String> {
     for col in columns {
         let count = seen.entry(col.as_str()).or_insert(0);
         *count += 1;
-        let mut candidate = if *count == 1 {
-            col.clone()
-        } else {
-            format!("{col}_{count}")
-        };
+        let mut candidate = if *count == 1 { col.clone() } else { format!("{col}_{count}") };
         while used.contains_key(&candidate) {
             *count += 1;
             candidate = format!("{col}_{count}");
@@ -693,16 +674,14 @@ fn try_system_clipboard_async(text: String) {
     if !wayland && !x11 {
         return;
     }
-    let _ = std::thread::Builder::new()
-        .name("clipboard".into())
-        .spawn(move || {
-            if wayland && pipe_to_cmd("wl-copy", &[], &text) {
-                return;
-            }
-            if x11 {
-                let _ = pipe_to_cmd("xclip", &["-selection", "clipboard"], &text);
-            }
-        });
+    let _ = std::thread::Builder::new().name("clipboard".into()).spawn(move || {
+        if wayland && pipe_to_cmd("wl-copy", &[], &text) {
+            return;
+        }
+        if x11 {
+            let _ = pipe_to_cmd("xclip", &["-selection", "clipboard"], &text);
+        }
+    });
 }
 
 fn pipe_to_cmd(program: &str, args: &[&str], text: &str) -> bool {
@@ -746,12 +725,7 @@ mod tests {
 
     fn sample_result() -> QueryResult {
         QueryResult {
-            columns: vec![
-                "id".into(),
-                "nom".into(),
-                "commentaire".into(),
-                "note".into(),
-            ],
+            columns: vec!["id".into(), "nom".into(), "commentaire".into(), "note".into()],
             rows: vec![
                 vec![
                     Some("1".into()),
@@ -777,7 +751,10 @@ mod tests {
         assert_eq!(ExportFormat::from_path(Path::new("out.CSV")).unwrap(), ExportFormat::Csv);
         assert_eq!(ExportFormat::from_path(Path::new("/tmp/a.tsv")).unwrap(), ExportFormat::Tsv);
         assert_eq!(ExportFormat::from_path(Path::new("data.json")).unwrap(), ExportFormat::Json);
-        assert_eq!(ExportFormat::from_path(Path::new("rapport.md")).unwrap(), ExportFormat::Markdown);
+        assert_eq!(
+            ExportFormat::from_path(Path::new("rapport.md")).unwrap(),
+            ExportFormat::Markdown
+        );
         assert_eq!(
             ExportFormat::from_path(Path::new("rapport.MARKDOWN")).unwrap(),
             ExportFormat::Markdown
@@ -822,11 +799,7 @@ mod tests {
 
     #[test]
     fn tsv_single_row_for_clipboard() {
-        let row = vec![
-            Some("10".into()),
-            None,
-            Some("café\tcrème\nchaud".into()),
-        ];
+        let row = vec![Some("10".into()), None, Some("café\tcrème\nchaud".into())];
         assert_eq!(format_tsv_row(&row, 3), "10\t\tcafé\\tcrème\\nchaud");
     }
 
@@ -857,11 +830,8 @@ mod tests {
 
     #[test]
     fn json_empty_and_duplicate_columns() {
-        let empty = QueryResult {
-            columns: vec!["a".into()],
-            rows: vec![],
-            ..QueryResult::default()
-        };
+        let empty =
+            QueryResult { columns: vec!["a".into()], rows: vec![], ..QueryResult::default() };
         assert_eq!(format_json(&empty), "[]\n");
 
         let dup = QueryResult {
@@ -950,10 +920,7 @@ mod tests {
 
     #[test]
     fn modal_writes_all_formats_without_prompt_when_new() {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let dir = std::env::temp_dir().join(format!("pgadmin4-tui-export-all-{nanos}"));
         fs::create_dir_all(&dir).unwrap();
         let res = sample_result();
@@ -979,10 +946,7 @@ mod tests {
 
     #[test]
     fn modal_overwrite_confirmation_flow() {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         let dir = std::env::temp_dir().join(format!("pgadmin4-tui-export-test-{nanos}"));
         fs::create_dir_all(&dir).unwrap();
         let file = dir.join("test.csv");
@@ -1055,16 +1019,13 @@ mod tests {
         let res = sample_result();
         let mut export = prompt_with("/tmp/demo.json");
         let mut terminal = Terminal::new(TestBackend::new(80, 12)).unwrap();
-        terminal
-            .draw(|f| export.draw_overlay(f, f.area()))
-            .unwrap();
+        terminal.draw(|f| export.draw_overlay(f, f.area())).unwrap();
 
         // Avec erreur affichée dans l'invite.
         let mut export_err = prompt_with("/tmp/demo.xyz");
-        let _ = export_err.handle_modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), &res);
-        terminal
-            .draw(|f| export_err.draw_overlay(f, f.area()))
-            .unwrap();
+        let _ =
+            export_err.handle_modal_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), &res);
+        terminal.draw(|f| export_err.draw_overlay(f, f.area())).unwrap();
 
         // Confirmation d'écrasement.
         let mut export_confirm = GridExport {
@@ -1074,9 +1035,7 @@ mod tests {
                 format: ExportFormat::Csv,
             },
         };
-        terminal
-            .draw(|f| export_confirm.draw_overlay(f, f.area()))
-            .unwrap();
+        terminal.draw(|f| export_confirm.draw_overlay(f, f.area())).unwrap();
 
         // Zone minuscule : ne doit pas paniquer.
         let mut tiny = Terminal::new(TestBackend::new(4, 2)).unwrap();
@@ -1087,7 +1046,8 @@ mod tests {
     #[tokio::test]
     #[ignore = "nécessite PostgreSQL sur localhost:55432 (base demo)"]
     async fn integration_postgres_export_all_formats() {
-        let srv = crate::config::Server { group: None,
+        let srv = crate::config::Server {
+            group: None,
             name: "test".into(),
             host: "localhost".into(),
             port: crate::testenv::port(),

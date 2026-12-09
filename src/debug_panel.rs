@@ -146,7 +146,13 @@ enum Event {
     StartFailed(String),
 }
 
-async fn worker(server: Server, db: String, oid: u32, mut cmds: UnboundedReceiver<Cmd>, ev: Sender<Event>) {
+async fn worker(
+    server: Server,
+    db: String,
+    oid: u32,
+    mut cmds: UnboundedReceiver<Cmd>,
+    ev: Sender<Event>,
+) {
     let connect = || Db::connect_with_password(&server, &db, None);
     let proxy = match connect().await {
         Ok(p) => p,
@@ -241,7 +247,9 @@ async fn worker(server: Server, db: String, oid: u32, mut cmds: UnboundedReceive
                 Cmd::Deposit { var, value, frame } => {
                     eng.deposit(&var, &value, frame).await.map(|s| StepOutcome::Paused(Box::new(s)))
                 }
-                Cmd::Frame(level) => eng.select_frame(level).await.map(|s| StepOutcome::Paused(Box::new(s))),
+                Cmd::Frame(level) => {
+                    eng.select_frame(level).await.map(|s| StepOutcome::Paused(Box::new(s)))
+                }
                 Cmd::Abort => {
                     let r = eng.abort().await;
                     let _ = ev.send(Event::Finished(match r {
@@ -312,7 +320,13 @@ pub struct DebugPanel {
 
 impl DebugPanel {
     /// Ouvre une session : `server` doit déjà porter le mot de passe et l'adresse du tunnel.
-    pub fn open(rt: &tokio::runtime::Handle, server: Server, db: String, oid: u32, title: String) -> Self {
+    pub fn open(
+        rt: &tokio::runtime::Handle,
+        server: Server,
+        db: String,
+        oid: u32,
+        title: String,
+    ) -> Self {
         let (cmd_tx, cmd_rx) = unbounded_channel();
         let (ev_tx, ev_rx) = channel();
         rt.spawn(worker(server, db, oid, cmd_rx, ev_tx));
@@ -356,7 +370,8 @@ impl DebugPanel {
                 Event::Info(info) => {
                     self.values = vec![String::new(); info.args.len()];
                     self.indirect = info.is_trigger;
-                    self.field = info.args.iter().position(FuncArg::is_input).unwrap_or(info.args.len());
+                    self.field =
+                        info.args.iter().position(FuncArg::is_input).unwrap_or(info.args.len());
                     self.info = Some(*info);
                     self.phase = Phase::Args;
                     self.set_msg(
@@ -381,7 +396,8 @@ impl DebugPanel {
                     );
                 }
                 Event::Paused(s) => {
-                    let new_pos = self.snap.as_ref().map(|o| (o.frame.func, o.frame.line)) != Some((s.frame.func, s.frame.line));
+                    let new_pos = self.snap.as_ref().map(|o| (o.frame.func, o.frame.line))
+                        != Some((s.frame.func, s.frame.line));
                     if new_pos {
                         self.cursor = usize::try_from(s.frame.line - 1).unwrap_or(0);
                     }
@@ -398,7 +414,9 @@ impl DebugPanel {
                 Event::Finished(r) => {
                     self.set_msg(
                         match &r {
-                            Ok(_) => "Exécution terminée. r : relancer · Échap : fermer".to_string(),
+                            Ok(_) => {
+                                "Exécution terminée. r : relancer · Échap : fermer".to_string()
+                            }
                             Err(e) => format!("Exécution terminée avec erreur : {e}"),
                         },
                         r.is_err(),
@@ -529,7 +547,9 @@ impl DebugPanel {
             KeyCode::Backspace if self.field < n => {
                 self.values[self.field].pop();
             }
-            KeyCode::Char(c) if self.field < n && !key.modifiers.contains(KeyModifiers::CONTROL) => {
+            KeyCode::Char(c)
+                if self.field < n && !key.modifiers.contains(KeyModifiers::CONTROL) =>
+            {
                 self.values[self.field].push(c);
             }
             _ => {}
@@ -609,7 +629,8 @@ impl DebugPanel {
         let inner = block.inner(area);
         f.render_widget(block, area);
         let [body, status, help] =
-            Layout::vertical([Constraint::Fill(1), Constraint::Length(1), Constraint::Length(1)]).areas(inner);
+            Layout::vertical([Constraint::Fill(1), Constraint::Length(1), Constraint::Length(1)])
+                .areas(inner);
 
         match self.phase {
             Phase::Loading => {}
@@ -617,7 +638,11 @@ impl DebugPanel {
             _ if self.snap.is_some() || self.result.is_some() => self.draw_session(f, body),
             _ => {}
         }
-        let style = if self.error { Style::default().fg(Color::Red) } else { Style::default().fg(Color::Yellow) };
+        let style = if self.error {
+            Style::default().fg(Color::Red)
+        } else {
+            Style::default().fg(Color::Yellow)
+        };
         f.render_widget(Paragraph::new(self.message.as_str()).style(style), status);
         let keys = match (&self.phase, &self.edit) {
             (_, Some(_)) => "Entrée valider · Échap annuler",
@@ -647,7 +672,8 @@ impl DebugPanel {
         ];
         if !self.indirect {
             if info.args.iter().all(|a| !a.is_input()) {
-                lines.push(Line::styled("  (aucun argument)", Style::default().fg(Color::DarkGray)));
+                lines
+                    .push(Line::styled("  (aucun argument)", Style::default().fg(Color::DarkGray)));
             }
             for (i, a) in info.args.iter().enumerate().filter(|(_, a)| a.is_input()) {
                 let sel = self.field == i;
@@ -660,9 +686,16 @@ impl DebugPanel {
                 lines.push(Line::from(vec![
                     Span::raw(if sel { "▸ " } else { "  " }),
                     Span::styled(format!("{name:<20}"), Style::default().fg(Color::Cyan)),
-                    Span::styled(format!("{:<22}", format!("{}{mode}", a.dtype)), Style::default().fg(Color::DarkGray)),
                     Span::styled(
-                        if self.values[i].is_empty() && !sel { "NULL".to_string() } else { self.values[i].clone() },
+                        format!("{:<22}", format!("{}{mode}", a.dtype)),
+                        Style::default().fg(Color::DarkGray),
+                    ),
+                    Span::styled(
+                        if self.values[i].is_empty() && !sel {
+                            "NULL".to_string()
+                        } else {
+                            self.values[i].clone()
+                        },
                         if sel {
                             Style::default().add_modifier(Modifier::REVERSED)
                         } else if self.values[i].is_empty() {
@@ -686,32 +719,45 @@ impl DebugPanel {
                 } else {
                     "direct (exécuter la fonction ici)"
                 },
-                if sel { Style::default().add_modifier(Modifier::REVERSED) } else { Style::default() },
+                if sel {
+                    Style::default().add_modifier(Modifier::REVERSED)
+                } else {
+                    Style::default()
+                },
             ),
         ]));
         if !self.indirect {
             lines.push(Line::default());
-            lines.push(Line::styled(build_call(info, &self.values), Style::default().fg(Color::Green)));
+            lines.push(Line::styled(
+                build_call(info, &self.values),
+                Style::default().fg(Color::Green),
+            ));
         }
         f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), area);
     }
 
     fn draw_session(&mut self, f: &mut Frame, area: Rect) {
-        let [left, right] = Layout::horizontal([Constraint::Percentage(60), Constraint::Percentage(40)]).areas(area);
-        let [vars_a, stack_a] = Layout::vertical([Constraint::Percentage(65), Constraint::Percentage(35)]).areas(right);
+        let [left, right] =
+            Layout::horizontal([Constraint::Percentage(60), Constraint::Percentage(40)])
+                .areas(area);
+        let [vars_a, stack_a] =
+            Layout::vertical([Constraint::Percentage(65), Constraint::Percentage(35)]).areas(right);
         let border = |focus: Focus, title: String, me: &Self| {
-            Block::bordered().title(title).border_style(if me.focus == focus && matches!(me.phase, Phase::Paused) {
-                Style::default().fg(Color::Cyan)
-            } else {
-                Style::default().fg(Color::DarkGray)
-            })
+            Block::bordered().title(title).border_style(
+                if me.focus == focus && matches!(me.phase, Phase::Paused) {
+                    Style::default().fg(Color::Cyan)
+                } else {
+                    Style::default().fg(Color::DarkGray)
+                },
+            )
         };
 
         // Source.
         if let Some(snap) = self.snap.clone() {
             let func = snap.frame.func;
             if self.highlighted.as_ref().map(|(f, _)| *f) != Some(func) {
-                self.highlighted = Some((func, crate::highlight::highlight_sql_lines(&snap.source.join("\n"))));
+                self.highlighted =
+                    Some((func, crate::highlight::highlight_sql_lines(&snap.source.join("\n"))));
             }
             let hl = &self.highlighted.as_ref().unwrap().1;
             let b = border(Focus::Source, format!(" {} ", snap.frame.target), self);
@@ -767,7 +813,10 @@ impl DebugPanel {
                             .zip(row)
                             .map(|(c, v)| {
                                 Line::from(vec![
-                                    Span::styled(format!("{c} = "), Style::default().fg(Color::Cyan)),
+                                    Span::styled(
+                                        format!("{c} = "),
+                                        Style::default().fg(Color::Cyan),
+                                    ),
                                     Span::raw(v.clone().unwrap_or_else(|| "NULL".into())),
                                 ])
                             })
@@ -801,11 +850,18 @@ impl DebugPanel {
                     let mut line = Line::from(vec![
                         Span::styled(format!("{class} "), Style::default().fg(Color::DarkGray)),
                         Span::styled(v.name.clone(), Style::default().fg(Color::Cyan)),
-                        Span::styled(format!(" {} ", v.dtype), Style::default().fg(Color::DarkGray)),
+                        Span::styled(
+                            format!(" {} ", v.dtype),
+                            Style::default().fg(Color::DarkGray),
+                        ),
                         Span::raw("= "),
                         Span::styled(
                             value,
-                            if v.value.is_none() { Style::default().fg(Color::DarkGray) } else { Style::default() },
+                            if v.value.is_none() {
+                                Style::default().fg(Color::DarkGray)
+                            } else {
+                                Style::default()
+                            },
                         ),
                     ]);
                     if i == self.var_sel && self.focus == Focus::Vars {
@@ -828,11 +884,18 @@ impl DebugPanel {
                 .enumerate()
                 .map(|(i, s)| {
                     let mut line = Line::from(vec![
-                        Span::styled(format!("#{} ", s.level), Style::default().fg(Color::DarkGray)),
+                        Span::styled(
+                            format!("#{} ", s.level),
+                            Style::default().fg(Color::DarkGray),
+                        ),
                         Span::styled(s.target.clone(), Style::default().fg(Color::Cyan)),
                         Span::raw(format!(" ligne {}", s.line)),
                         Span::styled(
-                            if s.args.is_empty() { String::new() } else { format!("  ({})", s.args) },
+                            if s.args.is_empty() {
+                                String::new()
+                            } else {
+                                format!("  ({})", s.args)
+                            },
                             Style::default().fg(Color::DarkGray),
                         ),
                     ]);
@@ -854,9 +917,9 @@ impl Drop for DebugPanel {
     fn drop(&mut self) {
         let _ = self.cmd_tx.send(Cmd::Abort);
         if let Some(c) = self.canceller.take() {
-            let _ = self
-                .rt
-                .block_on(async move { tokio::time::timeout(std::time::Duration::from_secs(2), c.cancel()).await });
+            let _ = self.rt.block_on(async move {
+                tokio::time::timeout(std::time::Duration::from_secs(2), c.cancel()).await
+            });
         }
     }
 }
@@ -889,7 +952,10 @@ mod tests {
     #[test]
     fn appel_fonction_et_procedure() {
         let v = vec!["3".to_string(), String::new(), "{1,2}".to_string()];
-        assert_eq!(build_call(&info(false), &v), "SELECT * FROM \"s\".\"f\"('3'::integer, VARIADIC '{1,2}'::integer[])");
+        assert_eq!(
+            build_call(&info(false), &v),
+            "SELECT * FROM \"s\".\"f\"('3'::integer, VARIADIC '{1,2}'::integer[])"
+        );
         assert_eq!(
             build_call(&info(true), &v),
             "CALL \"s\".\"f\"('3'::integer, NULL::text, VARIADIC '{1,2}'::integer[])"

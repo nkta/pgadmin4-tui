@@ -493,11 +493,7 @@ pub fn parse_proconfig_json(json_str: &str) -> Vec<SetParam> {
 
 /// Formate la liste de paramètres `SET` pour l'affichage dans le champ texte.
 pub fn format_set_params(params: &[SetParam]) -> String {
-    params
-        .iter()
-        .map(|p| format!("{} = {}", p.name, p.value))
-        .collect::<Vec<_>>()
-        .join("; ")
+    params.iter().map(|p| format!("{} = {}", p.name, p.value)).collect::<Vec<_>>().join("; ")
 }
 
 /// Analyse la saisie utilisateur des paramètres `SET` (`param1 = val1; param2 = val2`).
@@ -609,11 +605,7 @@ pub fn parse_owned_by(raw: &str) -> Result<Option<OwnedBy>, String> {
     }
     let parts = split_qualified_ident(trimmed)?;
     match parts.len() {
-        2 => Ok(Some(OwnedBy {
-            schema: None,
-            table: parts[0].clone(),
-            column: parts[1].clone(),
-        })),
+        2 => Ok(Some(OwnedBy { schema: None, table: parts[0].clone(), column: parts[1].clone() })),
         3 => Ok(Some(OwnedBy {
             schema: Some(parts[0].clone()),
             table: parts[1].clone(),
@@ -624,10 +616,7 @@ pub fn parse_owned_by(raw: &str) -> Result<Option<OwnedBy>, String> {
 }
 
 fn parse_positive_f64(raw: &str, label: &str) -> Result<f64, String> {
-    let v: f64 = raw
-        .trim()
-        .parse()
-        .map_err(|_| format!("{label} doit être un nombre positif."))?;
+    let v: f64 = raw.trim().parse().map_err(|_| format!("{label} doit être un nombre positif."))?;
     if !v.is_finite() || v <= 0.0 {
         return Err(format!("{label} doit être strictement positif."));
     }
@@ -635,10 +624,8 @@ fn parse_positive_f64(raw: &str, label: &str) -> Result<f64, String> {
 }
 
 fn parse_non_negative_f64(raw: &str, label: &str) -> Result<f64, String> {
-    let v: f64 = raw
-        .trim()
-        .parse()
-        .map_err(|_| format!("{label} doit être un nombre positif ou nul."))?;
+    let v: f64 =
+        raw.trim().parse().map_err(|_| format!("{label} doit être un nombre positif ou nul."))?;
     if !v.is_finite() || v < 0.0 {
         return Err(format!("{label} doit être supérieur ou égal à 0."));
     }
@@ -719,7 +706,8 @@ pub fn render_function_update(
             || (orig.returns_set && f64_differs(&rows_str, &orig.rows))
     };
 
-    let recreate = body_changed || lang_changed || secdef_changed || params_changed || func_attrs_changed;
+    let recreate =
+        body_changed || lang_changed || secdef_changed || params_changed || func_attrs_changed;
 
     if !rename_changed && !schema_changed && !owner_changed && !comment_changed && !recreate {
         return Ok(None);
@@ -747,11 +735,8 @@ pub fn render_function_update(
         })
         .collect();
 
-    let new_comment: Option<&str> = if edited.comment.is_empty() {
-        None
-    } else {
-        Some(edited.comment.as_str())
-    };
+    let new_comment: Option<&str> =
+        if edited.comment.is_empty() { None } else { Some(edited.comment.as_str()) };
 
     let sql = tpl
         .render(
@@ -848,11 +833,8 @@ pub fn render_view_update(
         with_options.push(format!("check_option={co}"));
     }
 
-    let new_comment: Option<&str> = if edited.comment.is_empty() {
-        None
-    } else {
-        Some(edited.comment.as_str())
-    };
+    let new_comment: Option<&str> =
+        if edited.comment.is_empty() { None } else { Some(edited.comment.as_str()) };
 
     let sql = tpl
         .render(
@@ -931,11 +913,8 @@ pub fn render_mview_update(
         return Ok(None);
     }
 
-    let new_comment: Option<&str> = if edited.comment.is_empty() {
-        None
-    } else {
-        Some(edited.comment.as_str())
-    };
+    let new_comment: Option<&str> =
+        if edited.comment.is_empty() { None } else { Some(edited.comment.as_str()) };
     let effective_comment = edited.comment.as_str();
 
     let sql = tpl
@@ -1017,11 +996,8 @@ pub fn render_sequence_update(
     let orig_min = orig.min_value.trim().parse::<i64>().ok();
     let orig_max = orig.max_value.trim().parse::<i64>().ok();
 
-    let start_val: i64 = edited
-        .start_value
-        .trim()
-        .parse()
-        .map_err(|_| "START doit être un entier.".to_string())?;
+    let start_val: i64 =
+        edited.start_value.trim().parse().map_err(|_| "START doit être un entier.".to_string())?;
     if let Some(mn) = min_val
         && start_val < mn
     {
@@ -1034,11 +1010,8 @@ pub fn render_sequence_update(
     }
     let orig_start = orig.start_value.trim().parse::<i64>().ok();
 
-    let cache_val: i64 = edited
-        .cache
-        .trim()
-        .parse()
-        .map_err(|_| "CACHE doit être un entier >= 1.".to_string())?;
+    let cache_val: i64 =
+        edited.cache.trim().parse().map_err(|_| "CACHE doit être un entier >= 1.".to_string())?;
     if cache_val < 1 {
         return Err("CACHE doit être supérieur ou égal à 1.".into());
     }
@@ -1119,19 +1092,11 @@ pub fn render_sequence_update(
 
     let (owned_by_none, owned_by_schema, owned_by_table, owned_by_column) = match &new_owned {
         None => (true, "", "", ""),
-        Some(o) => (
-            false,
-            o.schema.as_deref().unwrap_or(""),
-            o.table.as_str(),
-            o.column.as_str(),
-        ),
+        Some(o) => (false, o.schema.as_deref().unwrap_or(""), o.table.as_str(), o.column.as_str()),
     };
 
-    let new_comment: Option<&str> = if edited.comment.is_empty() {
-        None
-    } else {
-        Some(edited.comment.as_str())
-    };
+    let new_comment: Option<&str> =
+        if edited.comment.is_empty() { None } else { Some(edited.comment.as_str()) };
 
     let sql = tpl
         .render(
@@ -1200,11 +1165,8 @@ pub fn render_index_update(
         return Ok(None);
     }
 
-    let new_comment: Option<&str> = if edited.comment.is_empty() {
-        None
-    } else {
-        Some(edited.comment.as_str())
-    };
+    let new_comment: Option<&str> =
+        if edited.comment.is_empty() { None } else { Some(edited.comment.as_str()) };
     let ff_str = new_ff.map(|v| v.to_string()).unwrap_or_default();
 
     let sql = tpl
@@ -1253,11 +1215,7 @@ fn format_pg_error(err: anyhow::Error) -> anyhow::Error {
 
 async fn fetch_single_col(conn: &Db, sql: &str) -> Vec<String> {
     match conn.run(sql).await {
-        Ok(res) => res
-            .rows
-            .into_iter()
-            .filter_map(|r| r.into_iter().next().flatten())
-            .collect(),
+        Ok(res) => res.rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect(),
         Err(_) => Vec::new(),
     }
 }
@@ -1271,11 +1229,9 @@ async fn fetch_catalogs(conn: &Db, kind: AlterTargetKind) -> AlterCatalogs {
             | AlterTargetKind::MatView
             | AlterTargetKind::Sequence
     ) {
-        cat.roles = fetch_single_col(
-            conn,
-            "SELECT rolname FROM pg_catalog.pg_roles ORDER BY rolname",
-        )
-        .await;
+        cat.roles =
+            fetch_single_col(conn, "SELECT rolname FROM pg_catalog.pg_roles ORDER BY rolname")
+                .await;
         cat.schemas = fetch_single_col(
             conn,
             "SELECT nspname FROM pg_catalog.pg_namespace \
@@ -1285,18 +1241,14 @@ async fn fetch_catalogs(conn: &Db, kind: AlterTargetKind) -> AlterCatalogs {
         .await;
     }
     if kind == AlterTargetKind::Function {
-        cat.languages = fetch_single_col(
-            conn,
-            "SELECT lanname FROM pg_catalog.pg_language ORDER BY lanname",
-        )
-        .await;
+        cat.languages =
+            fetch_single_col(conn, "SELECT lanname FROM pg_catalog.pg_language ORDER BY lanname")
+                .await;
     }
     if matches!(kind, AlterTargetKind::MatView | AlterTargetKind::Index) {
-        cat.tablespaces = fetch_single_col(
-            conn,
-            "SELECT spcname FROM pg_catalog.pg_tablespace ORDER BY spcname",
-        )
-        .await;
+        cat.tablespaces =
+            fetch_single_col(conn, "SELECT spcname FROM pg_catalog.pg_tablespace ORDER BY spcname")
+                .await;
     }
     cat
 }

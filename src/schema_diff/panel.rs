@@ -81,18 +81,10 @@ impl SchemaDiffModal {
         self.server_idx = source.server_idx.min(servers.len().saturating_sub(1));
         self.servers = servers;
         self.databases = initial_databases;
-        self.db_idx = self
-            .databases
-            .iter()
-            .position(|d| d == &source.db)
-            .unwrap_or(0);
+        self.db_idx = self.databases.iter().position(|d| d == &source.db).unwrap_or(0);
         self.schemas = initial_schemas;
         // Pré-sélectionne un autre schéma que la source si disponible.
-        self.schema_idx = self
-            .schemas
-            .iter()
-            .position(|s| s != &source.schema)
-            .unwrap_or(0);
+        self.schema_idx = self.schemas.iter().position(|s| s != &source.schema).unwrap_or(0);
         self.source = Some(source);
         self.error = None;
 
@@ -288,8 +280,7 @@ impl SchemaDiffModal {
             schema: self.schemas[self.schema_idx].clone(),
         };
         if source.same_target(&target) {
-            self.error =
-                Some("La source et la cible doivent être deux schémas distincts.".into());
+            self.error = Some("La source et la cible doivent être deux schémas distincts.".into());
             return SchemaDiffAction::Consumed;
         }
         self.close();
@@ -316,11 +307,8 @@ impl SchemaDiffModal {
         ])
         .areas(inner);
 
-        let src_label = self
-            .source
-            .as_ref()
-            .map(SchemaEndpoint::display_label)
-            .unwrap_or_else(|| "—".into());
+        let src_label =
+            self.source.as_ref().map(SchemaEndpoint::display_label).unwrap_or_else(|| "—".into());
         let tgt_label = match (
             self.servers.get(self.server_idx),
             self.databases.get(self.db_idx),

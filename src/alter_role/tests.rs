@@ -32,7 +32,10 @@ fn alter_options_complet() -> (RoleFormData, RoleFormData) {
     let mut r = role("app");
     r.createdb = true;
     r.member_of = vec![RoleMembershipChoice { role: "lecteurs".into(), admin: false }];
-    r.settings = vec![setting("search_path", "ventes, public", None), setting("work_mem", "64MB", Some("demo"))];
+    r.settings = vec![
+        setting("search_path", "ventes, public", None),
+        setting("work_mem", "64MB", Some("demo")),
+    ];
     r.comment = Some("compte appli".into());
     let mut c = r.clone();
     c.name = "app2".into();
@@ -56,7 +59,10 @@ fn creation_de_role() {
         RoleMembershipChoice { role: "app".into(), admin: true },
         RoleMembershipChoice { role: "lecteurs".into(), admin: true },
     ];
-    r.settings = vec![setting("search_path", "ventes, public", None), setting("work_mem", "64MB", Some("demo"))];
+    r.settings = vec![
+        setting("search_path", "ventes, public", None),
+        setting("work_mem", "64MB", Some("demo")),
+    ];
     r.comment = Some("compte appli".into());
     let sql = render_create_role_sql(&tpl(), &r, 170000, false).unwrap();
     assert_eq!(
@@ -122,7 +128,10 @@ fn validation_et_utilitaires() {
     assert_eq!(choose_maintenance_db("demo", "demo", true), "postgres");
     assert_eq!(choose_maintenance_db("postgres", "postgres", true), "template1");
     assert_eq!(choose_maintenance_db("demo", "demo", false), "demo");
-    assert_eq!(render_drop_role_sql(&tpl(), " app ", true, 170000).unwrap(), "DROP ROLE IF EXISTS app;");
+    assert_eq!(
+        render_drop_role_sql(&tpl(), " app ", true, 170000).unwrap(),
+        "DROP ROLE IF EXISTS app;"
+    );
 }
 
 #[test]
@@ -148,14 +157,26 @@ fn modification_de_base_et_de_schema() {
     );
     let mut reset = d.clone();
     reset.settings.clear();
-    assert_eq!(render_alter_database_sql(&tpl(), &d, &reset, 170000).unwrap(), "ALTER DATABASE demo2\n    RESET work_mem;");
+    assert_eq!(
+        render_alter_database_sql(&tpl(), &d, &reset, 170000).unwrap(),
+        "ALTER DATABASE demo2\n    RESET work_mem;"
+    );
     let mut bad = o.clone();
     bad.owner = " ".into();
-    assert_eq!(validate_database_data(&bad).unwrap_err(), "Le propriétaire de la base est obligatoire.");
+    assert_eq!(
+        validate_database_data(&bad).unwrap_err(),
+        "Le propriétaire de la base est obligatoire."
+    );
 
-    let s = SchemaFormData { oid: 1, name: "ventes".into(), owner: "postgres".into(), comment: Some("x".into()) };
+    let s = SchemaFormData {
+        oid: 1,
+        name: "ventes".into(),
+        owner: "postgres".into(),
+        comment: Some("x".into()),
+    };
     assert_eq!(render_alter_schema_sql(&tpl(), &s, &s, 170000).unwrap(), NO_CHANGE_SQL);
-    let s2 = SchemaFormData { name: "Ventes".into(), owner: "app".into(), comment: None, ..s.clone() };
+    let s2 =
+        SchemaFormData { name: "Ventes".into(), owner: "app".into(), comment: None, ..s.clone() };
     assert_eq!(
         render_alter_schema_sql(&tpl(), &s, &s2, 170000).unwrap(),
         "ALTER SCHEMA ventes\n    RENAME TO \"Ventes\";\nALTER SCHEMA \"Ventes\"\n    OWNER TO app;\n\

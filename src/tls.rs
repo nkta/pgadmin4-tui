@@ -15,7 +15,9 @@ use anyhow::{Context, Result, anyhow};
 use rustls::client::WebPkiServerVerifier;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::crypto::{WebPkiSupportedAlgorithms, verify_tls12_signature, verify_tls13_signature};
-use rustls::{CertificateError, ClientConfig, DigitallySignedStruct, Error, RootCertStore, SignatureScheme};
+use rustls::{
+    CertificateError, ClientConfig, DigitallySignedStruct, Error, RootCertStore, SignatureScheme,
+};
 use rustls_pki_types::pem::PemObject;
 use rustls_pki_types::{CertificateDer, PrivateKeyDer, ServerName, UnixTime};
 use serde::Deserialize;
@@ -61,12 +63,15 @@ impl SslMode {
 /// Connecteur TLS pour un serveur de la config.
 pub fn connector(server: &Server) -> Result<MakeRustlsConnect> {
     let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
-    let builder = ClientConfig::builder_with_provider(provider.clone()).with_safe_default_protocol_versions()?;
+    let builder = ClientConfig::builder_with_provider(provider.clone())
+        .with_safe_default_protocol_versions()?;
 
     let builder = match server.sslmode {
-        SslMode::Disable | SslMode::Prefer | SslMode::Require => builder
-            .dangerous()
-            .with_custom_certificate_verifier(Arc::new(NoVerify(provider.signature_verification_algorithms))),
+        SslMode::Disable | SslMode::Prefer | SslMode::Require => {
+            builder.dangerous().with_custom_certificate_verifier(Arc::new(NoVerify(
+                provider.signature_verification_algorithms,
+            )))
+        }
         SslMode::VerifyCa | SslMode::VerifyFull => {
             let roots = Arc::new(root_store(server)?);
             let webpki = WebPkiServerVerifier::builder_with_provider(roots, provider.clone())
@@ -81,7 +86,9 @@ pub fn connector(server: &Server) -> Result<MakeRustlsConnect> {
     };
 
     let config = match client_cert(server)? {
-        Some((certs, key)) => builder.with_client_auth_cert(certs, key).context("certificat client")?,
+        Some((certs, key)) => {
+            builder.with_client_auth_cert(certs, key).context("certificat client")?
+        }
         None => builder.with_no_client_auth(),
     };
     Ok(MakeRustlsConnect::new(config))
@@ -107,8 +114,12 @@ fn root_store(server: &Server) -> Result<RootCertStore> {
     let file = server.sslrootcert.as_deref().map(expand).or_else(|| libpq_default("root.crt"));
     match file {
         Some(path) => {
-            for cert in CertificateDer::pem_file_iter(&path).with_context(|| format!("lecture de {}", path.display()))? {
-                roots.add(cert.with_context(|| format!("certificat invalide dans {}", path.display()))?)?;
+            for cert in CertificateDer::pem_file_iter(&path)
+                .with_context(|| format!("lecture de {}", path.display()))?
+            {
+                roots.add(
+                    cert.with_context(|| format!("certificat invalide dans {}", path.display()))?,
+                )?;
             }
         }
         None => {
@@ -117,13 +128,17 @@ fn root_store(server: &Server) -> Result<RootCertStore> {
         }
     }
     if roots.is_empty() {
-        return Err(anyhow!("aucune autorité de certification (CA) trouvée : renseigne sslrootcert"));
+        return Err(anyhow!(
+            "aucune autorité de certification (CA) trouvée : renseigne sslrootcert"
+        ));
     }
     Ok(roots)
 }
 
 /// Certificat client : `sslcert` + `sslkey`, sinon ceux de `~/.postgresql/` s'ils existent.
-fn client_cert(server: &Server) -> Result<Option<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)>> {
+fn client_cert(
+    server: &Server,
+) -> Result<Option<(Vec<CertificateDer<'static>>, PrivateKeyDer<'static>)>> {
     let (cert, key) = match (&server.sslcert, &server.sslkey) {
         (Some(c), Some(k)) => (expand(c), expand(k)),
         (None, None) => match (libpq_default("postgresql.crt"), libpq_default("postgresql.key")) {
@@ -135,7 +150,8 @@ fn client_cert(server: &Server) -> Result<Option<(Vec<CertificateDer<'static>>, 
     let certs = CertificateDer::pem_file_iter(&cert)
         .and_then(|it| it.collect::<Result<Vec<_>, _>>())
         .with_context(|| format!("lecture de {}", cert.display()))?;
-    let key = PrivateKeyDer::from_pem_file(&key).with_context(|| format!("lecture de {}", key.display()))?;
+    let key = PrivateKeyDer::from_pem_file(&key)
+        .with_context(|| format!("lecture de {}", key.display()))?;
     Ok(Some((certs, key)))
 }
 
@@ -192,7 +208,8 @@ impl ServerCertVerifier for IgnoreName {
         ocsp_response: &[u8],
         now: UnixTime,
     ) -> Result<ServerCertVerified, Error> {
-        match self.0.verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now) {
+        match self.0.verify_server_cert(end_entity, intermediates, server_name, ocsp_response, now)
+        {
             Err(Error::InvalidCertificate(
                 CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. },
             )) => Ok(ServerCertVerified::assertion()),

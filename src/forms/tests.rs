@@ -297,9 +297,7 @@ fn sql_add_column_quoting_and_comment() {
     )
     .unwrap();
 
-    assert!(sql.contains(
-        r#"ALTER TABLE IF EXISTS forms_test."user""#
-    ));
+    assert!(sql.contains(r#"ALTER TABLE IF EXISTS forms_test."user""#));
     assert!(sql.contains(r#"ADD COLUMN "catégorie" text NOT NULL DEFAULT 'standard';"#));
     assert!(sql.contains(
         "COMMENT ON COLUMN forms_test.\"user\".\"catégorie\"\n    IS 'Catégorie d''abonnement';"
@@ -434,7 +432,9 @@ fn sql_drop_all_objects_with_and_without_cascade() {
         render_drop(
             &t,
             170000,
-            &DropSpec::View { schema: "forms_test".into(), name: "vue_été".into(), cascade: true }
+            &DropSpec::View {
+                schema: "forms_test".into(), name: "vue_été".into(), cascade: true
+            }
         )
         .unwrap(),
         r#"DROP VIEW IF EXISTS forms_test."vue_été" CASCADE;"#
@@ -443,7 +443,11 @@ fn sql_drop_all_objects_with_and_without_cascade() {
         render_drop(
             &t,
             170000,
-            &DropSpec::MatView { schema: "forms_test".into(), name: "mv_stats".into(), cascade: false }
+            &DropSpec::MatView {
+                schema: "forms_test".into(),
+                name: "mv_stats".into(),
+                cascade: false
+            }
         )
         .unwrap(),
         "DROP MATERIALIZED VIEW IF EXISTS forms_test.mv_stats;"
@@ -466,18 +470,18 @@ fn sql_drop_all_objects_with_and_without_cascade() {
         render_drop(
             &t,
             170000,
-            &DropSpec::Index { schema: "forms_test".into(), name: "idx_été".into(), cascade: false }
+            &DropSpec::Index {
+                schema: "forms_test".into(),
+                name: "idx_été".into(),
+                cascade: false
+            }
         )
         .unwrap(),
         r#"DROP INDEX IF EXISTS forms_test."idx_été";"#
     );
     assert_eq!(
-        render_drop(
-            &t,
-            170000,
-            &DropSpec::Schema { name: "schéma_été".into(), cascade: true }
-        )
-        .unwrap(),
+        render_drop(&t, 170000, &DropSpec::Schema { name: "schéma_été".into(), cascade: true })
+            .unwrap(),
         r#"DROP SCHEMA IF EXISTS "schéma_été" CASCADE;"#
     );
     assert_eq!(
@@ -514,7 +518,11 @@ fn sql_drop_all_objects_with_and_without_cascade() {
         render_drop(
             &t,
             170000,
-            &DropSpec::Sequence { schema: "forms_test".into(), name: "seq_id".into(), cascade: true }
+            &DropSpec::Sequence {
+                schema: "forms_test".into(),
+                name: "seq_id".into(),
+                cascade: true
+            }
         )
         .unwrap(),
         "DROP SEQUENCE IF EXISTS forms_test.seq_id CASCADE;"
@@ -542,7 +550,10 @@ fn helpers_column_function_type_suggestions() {
     assert_eq!(extract_column_name("a : b : text"), "a : b");
     assert_eq!(extract_column_name("simple"), "simple");
 
-    assert_eq!(parse_function_label("calc(integer, text)"), ("calc".into(), "(integer, text)".into()));
+    assert_eq!(
+        parse_function_label("calc(integer, text)"),
+        ("calc".into(), "(integer, text)".into())
+    );
     assert_eq!(parse_function_label("ping()"), ("ping".into(), "()".into()));
 
     assert_eq!(format_type_sql("TEXT"), "text");
@@ -604,7 +615,10 @@ fn tree_resolution_and_refresh_selection() {
     assert!(matches!(resolve_drop(&nodes, 6, 170000), DropResolution::Open(_)));
     assert!(matches!(resolve_drop(&nodes, 8, 170000), DropResolution::Open(_)));
     assert!(matches!(resolve_drop(&nodes, 10, 170000), DropResolution::Rejected(_)));
-    assert!(matches!(resolve_drop(&nodes, 12, 170000), DropResolution::FetchFunction { oid: 300, .. }));
+    assert!(matches!(
+        resolve_drop(&nodes, 12, 170000),
+        DropResolution::FetchFunction { oid: 300, .. }
+    ));
 
     // Sélection après rafraîchissement
     let plan_col = RefreshPlan {
@@ -632,7 +646,8 @@ fn interactive_create_table_and_drop_workflows() {
     let mut panel = FormPanel::new(tpl());
 
     // 1. Créer une table
-    let CreateResolution::Open(init) = resolve_create(&nodes, 3, "postgres", "postgres", 170000) else {
+    let CreateResolution::Open(init) = resolve_create(&nodes, 3, "postgres", "postgres", 170000)
+    else {
         panic!("ouverture attendue");
     };
     panel.open(*init);
@@ -744,9 +759,11 @@ fn render_all_forms_without_panicking() {
                     FormInitKind::AddColumn { schema, table } => {
                         FormInitKind::AddColumn { schema: schema.clone(), table: table.clone() }
                     }
-                    FormInitKind::CreateSchema { default_owner_hint } => FormInitKind::CreateSchema {
-                        default_owner_hint: default_owner_hint.clone(),
-                    },
+                    FormInitKind::CreateSchema { default_owner_hint } => {
+                        FormInitKind::CreateSchema {
+                            default_owner_hint: default_owner_hint.clone(),
+                        }
+                    }
                     FormInitKind::CreateDatabase { default_owner_hint } => {
                         FormInitKind::CreateDatabase {
                             default_owner_hint: default_owner_hint.clone(),
@@ -776,7 +793,8 @@ fn pg17_forms_end_to_end() {
 
     let rt = tokio::runtime::Runtime::new().unwrap();
     let t = tpl();
-    let srv = Server { group: None,
+    let srv = Server {
+        group: None,
         name: "test".into(),
         host: "127.0.0.1".into(),
         port: crate::testenv::port(),
@@ -1041,7 +1059,8 @@ fn integration_app_forms_create_rename_drop() {
         }
     }
 
-    let srv = Server { group: None,
+    let srv = Server {
+        group: None,
         name: "pg17".into(),
         host: "127.0.0.1".into(),
         port: crate::testenv::port(),
@@ -1135,11 +1154,9 @@ fn integration_app_forms_create_rename_drop() {
     wait_idle(&mut app); // DROP TABLE
     wait_idle(&mut app); // Rafraîchissement dossier Tables
     assert_eq!(app.nodes[app.selected].kind, NodeKind::Folder(Coll::Tables));
-    assert!(
-        !app.nodes
-            .iter()
-            .any(|n| n.kind == NodeKind::Table && n.schema.as_deref() == Some("forms_test") && n.label == "produits")
-    );
+    assert!(!app.nodes.iter().any(|n| n.kind == NodeKind::Table
+        && n.schema.as_deref() == Some("forms_test")
+        && n.label == "produits"));
 
     // 5. `Suppr` sur le schéma `forms_test` avec CASCADE (nettoyage complet)
     let sch_idx = app

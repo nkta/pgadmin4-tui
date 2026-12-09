@@ -18,7 +18,8 @@ use crate::config::Server;
 use crate::db::Db;
 use crate::forms::TextInput;
 use crate::pgagent::{
-    self as pga, Cron, Job, JobDetail, JobDraft, Overview, Run, Schedule, ScheduleDraft, Step, StepDraft, StepRun,
+    self as pga, Cron, Job, JobDetail, JobDraft, Overview, Run, Schedule, ScheduleDraft, Step,
+    StepDraft, StepRun,
 };
 
 /// Rafraîchissement automatique de la liste et du détail.
@@ -80,13 +81,23 @@ struct Field {
 }
 
 impl Field {
-    fn text(key: &'static str, label: &'static str, value: &str, placeholder: &'static str) -> Self {
+    fn text(
+        key: &'static str,
+        label: &'static str,
+        value: &str,
+        placeholder: &'static str,
+    ) -> Self {
         Field { key, label, kind: FieldKind::Text(TextInput::new(value), placeholder) }
     }
     fn boolean(key: &'static str, label: &'static str, v: bool) -> Self {
         Field { key, label, kind: FieldKind::Bool(v) }
     }
-    fn choice(key: &'static str, label: &'static str, opts: Vec<(String, String)>, current: &str) -> Self {
+    fn choice(
+        key: &'static str,
+        label: &'static str,
+        opts: Vec<(String, String)>,
+        current: &str,
+    ) -> Self {
         let idx = opts.iter().position(|(k, _)| k == current).unwrap_or(0);
         Field { key, label, kind: FieldKind::Choice(opts, idx) }
     }
@@ -135,7 +146,12 @@ fn step_fields(s: &StepDraft, prefix_name: &'static str) -> Vec<Field> {
         Field::boolean("step_enabled", "Activée", s.enabled),
         Field::choice("step_kind", "Type", kinds(), &s.kind.to_string()),
         Field::text("step_db", "Base", &s.dbname, "(SQL : base locale)"),
-        Field::text("step_connstr", "Connexion distante", &s.connstr, "(sinon : host=… dbname=… user=…)"),
+        Field::text(
+            "step_connstr",
+            "Connexion distante",
+            &s.connstr,
+            "(sinon : host=… dbname=… user=…)",
+        ),
         Field::choice("step_onerror", "En cas d'erreur", on_errors(), &s.on_error.to_string()),
         Field::text("step_desc", "Description", &s.desc, ""),
         Field::code("step_code", "Code", &s.code),
@@ -155,9 +171,20 @@ fn schedule_fields(s: &ScheduleDraft, cron: &str, name_label: &'static str) -> V
 
 impl Form {
     fn new(target: Target, classes: &[(i32, String)], default_db: &str) -> Self {
-        let classes: Vec<(String, String)> = classes.iter().map(|(id, n)| (id.to_string(), n.clone())).collect();
-        let misc = classes.iter().find(|(_, n)| n == "Miscellaneous").map(|(k, _)| k.clone()).unwrap_or_default();
-        let new_step = StepDraft { enabled: true, kind: 's', dbname: default_db.into(), on_error: 'f', ..Default::default() };
+        let classes: Vec<(String, String)> =
+            classes.iter().map(|(id, n)| (id.to_string(), n.clone())).collect();
+        let misc = classes
+            .iter()
+            .find(|(_, n)| n == "Miscellaneous")
+            .map(|(k, _)| k.clone())
+            .unwrap_or_default();
+        let new_step = StepDraft {
+            enabled: true,
+            kind: 's',
+            dbname: default_db.into(),
+            on_error: 'f',
+            ..Default::default()
+        };
         let new_sched = ScheduleDraft { enabled: true, ..Default::default() };
         let job_fields = |j: &JobDraft| {
             vec![
@@ -170,7 +197,11 @@ impl Form {
         };
         let fields = match &target {
             Target::NewJob => {
-                let j = JobDraft { enabled: true, class_id: misc.parse().unwrap_or(0), ..Default::default() };
+                let j = JobDraft {
+                    enabled: true,
+                    class_id: misc.parse().unwrap_or(0),
+                    ..Default::default()
+                };
                 let mut f = job_fields(&j);
                 f.push(Field::section("Première étape (facultative : code vide = aucune)"));
                 let mut s = step_fields(&new_step, "Nom de l'étape");
@@ -183,7 +214,9 @@ impl Form {
             Target::NewStep(_) => step_fields(&new_step, "Nom"),
             Target::EditStep(s) => step_fields(&StepDraft::from_step(s), "Nom"),
             Target::NewSchedule(_) => schedule_fields(&new_sched, "0 3 * * *", "Nom"),
-            Target::EditSchedule(s) => schedule_fields(&ScheduleDraft::from_schedule(s), &s.cron.format(), "Nom"),
+            Target::EditSchedule(s) => {
+                schedule_fields(&ScheduleDraft::from_schedule(s), &s.cron.format(), "Nom")
+            }
         };
         Form { target, fields, sel: 0 }
     }
@@ -318,7 +351,9 @@ impl Form {
             Target::EditJob(_) => "Tâche modifiée.".into(),
             Target::NewStep(_) => format!("Étape « {} » créée.", self.text("step_name").trim()),
             Target::EditStep(..) => "Étape modifiée.".into(),
-            Target::NewSchedule(_) => format!("Planification « {} » créée.", self.text("sc_name").trim()),
+            Target::NewSchedule(_) => {
+                format!("Planification « {} » créée.", self.text("sc_name").trim())
+            }
             Target::EditSchedule(..) => "Planification modifiée.".into(),
         }
     }
@@ -388,7 +423,9 @@ impl Form {
             _ => 2,
         };
         let code_h = 7u16;
-        let simple: Vec<usize> = (0..self.fields.len()).filter(|&i| !matches!(self.fields[i].kind, FieldKind::Code(_))).collect();
+        let simple: Vec<usize> = (0..self.fields.len())
+            .filter(|&i| !matches!(self.fields[i].kind, FieldKind::Code(_)))
+            .collect();
         let [fields_a, code_a, preview_a, help_a] = Layout::vertical([
             Constraint::Length(simple.len() as u16),
             Constraint::Length(code_h),
@@ -417,11 +454,19 @@ impl Form {
                 FieldKind::Text(t, ph) => spans.extend(t.render_line(width, sel, ph).spans),
                 FieldKind::Bool(b) => spans.push(Span::styled(
                     if *b { "[x] oui" } else { "[ ] non" },
-                    if sel { Style::default().add_modifier(Modifier::REVERSED) } else { Style::default() },
+                    if sel {
+                        Style::default().add_modifier(Modifier::REVERSED)
+                    } else {
+                        Style::default()
+                    },
                 )),
                 FieldKind::Choice(o, idx) => spans.push(Span::styled(
                     format!("‹ {} ›", o.get(*idx).map(|(_, l)| l.as_str()).unwrap_or("")),
-                    if sel { Style::default().add_modifier(Modifier::REVERSED) } else { Style::default() },
+                    if sel {
+                        Style::default().add_modifier(Modifier::REVERSED)
+                    } else {
+                        Style::default()
+                    },
                 )),
                 _ => {}
             }
@@ -433,16 +478,21 @@ impl Form {
             let sel = ci == self.sel;
             let label = self.fields[ci].label;
             if let FieldKind::Code(ta) = &mut self.fields[ci].kind {
-                let b = Block::bordered()
-                    .title(format!(" {label} "))
-                    .border_style(if sel { Style::default().fg(Color::Cyan) } else { Style::default().fg(Color::DarkGray) });
+                let b = Block::bordered().title(format!(" {label} ")).border_style(if sel {
+                    Style::default().fg(Color::Cyan)
+                } else {
+                    Style::default().fg(Color::DarkGray)
+                });
                 if sel {
                     ta.set_cursor_style(Style::default().add_modifier(Modifier::REVERSED));
                     ta.set_block(b);
                     f.render_widget(&**ta, code_a);
                 } else {
                     let text = ta.lines().join("\n");
-                    f.render_widget(Paragraph::new(crate::highlight::highlight_sql_lines(&text)).block(b), code_a);
+                    f.render_widget(
+                        Paragraph::new(crate::highlight::highlight_sql_lines(&text)).block(b),
+                        code_a,
+                    );
                 }
             }
         } else {
@@ -452,7 +502,9 @@ impl Form {
         let b = Block::bordered().title(" SQL ").border_style(Style::default().fg(Color::DarkGray));
         let p = match &sql {
             Ok(Some(s)) => Paragraph::new(crate::highlight::highlight_sql_lines(s)),
-            Ok(None) => Paragraph::new("-- Aucun changement").style(Style::default().fg(Color::DarkGray)),
+            Ok(None) => {
+                Paragraph::new("-- Aucun changement").style(Style::default().fg(Color::DarkGray))
+            }
             Err(e) => Paragraph::new(e.as_str()).style(Style::default().fg(Color::Red)),
         };
         f.render_widget(p.block(b).wrap(Wrap { trim: false }), preview_a);
@@ -558,7 +610,9 @@ impl PgAgentPanel {
     fn refresh(&mut self) {
         self.last_refresh = Instant::now();
         self.spawn(|db, tx| async move {
-            let _ = tx.send(Event::Overview(pga::fetch_overview(&db).await.map_err(|e| format!("{e:#}"))));
+            let _ = tx.send(Event::Overview(
+                pga::fetch_overview(&db).await.map_err(|e| format!("{e:#}")),
+            ));
         });
         if let Some(id) = self.current_job().map(|j| j.id) {
             self.load_detail(id);
@@ -567,7 +621,10 @@ impl PgAgentPanel {
 
     fn load_detail(&mut self, id: i32) {
         self.spawn(move |db, tx| async move {
-            let _ = tx.send(Event::Detail(id, pga::fetch_detail(&db, id).await.map_err(|e| format!("{e:#}"))));
+            let _ = tx.send(Event::Detail(
+                id,
+                pga::fetch_detail(&db, id).await.map_err(|e| format!("{e:#}")),
+            ));
         });
     }
 
@@ -696,16 +753,18 @@ impl PgAgentPanel {
         if let Some(form) = &mut self.form {
             match key.code {
                 KeyCode::Esc => self.form = None,
-                KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => match form.build() {
-                    Ok(Some(sql)) => {
-                        let done = form.done_message();
-                        let new_job = matches!(form.target, Target::NewJob);
-                        self.form = None;
-                        self.execute(sql, done, new_job);
+                KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                    match form.build() {
+                        Ok(Some(sql)) => {
+                            let done = form.done_message();
+                            let new_job = matches!(form.target, Target::NewJob);
+                            self.form = None;
+                            self.execute(sql, done, new_job);
+                        }
+                        Ok(None) => self.set_msg("Aucun changement.", false),
+                        Err(e) => self.set_msg(e, true),
                     }
-                    Ok(None) => self.set_msg("Aucun changement.", false),
-                    Err(e) => self.set_msg(e, true),
-                },
+                }
                 _ => form.on_key(key),
             }
             return false;
@@ -741,7 +800,11 @@ impl PgAgentPanel {
                 }
                 self.set_msg("Création de l'extension…", false);
                 self.spawn(|db, tx| async move {
-                    let r = db.run("CREATE EXTENSION pgagent").await.map(|_| ()).map_err(|e| format!("{e:#}"));
+                    let r = db
+                        .run("CREATE EXTENSION pgagent")
+                        .await
+                        .map(|_| ())
+                        .map_err(|e| format!("{e:#}"));
                     let _ = tx.send(Event::Installed(r));
                 });
                 return false;
@@ -762,17 +825,29 @@ impl PgAgentPanel {
             KeyCode::Char(c @ '1'..='4') => {
                 self.tab = Tab::ALL[(c as u8 - b'1') as usize];
             }
-            KeyCode::Tab | KeyCode::Right | KeyCode::Char('l') if !self.right_focus => self.right_focus = true,
-            KeyCode::Tab | KeyCode::Left | KeyCode::Char('h') if self.right_focus => self.right_focus = false,
+            KeyCode::Tab | KeyCode::Right | KeyCode::Char('l') if !self.right_focus => {
+                self.right_focus = true
+            }
+            KeyCode::Tab | KeyCode::Left | KeyCode::Char('h') if self.right_focus => {
+                self.right_focus = false
+            }
             KeyCode::Up | KeyCode::Char('k') | KeyCode::Down | KeyCode::Char('j') => {
                 let down = matches!(key.code, KeyCode::Down | KeyCode::Char('j'));
                 if self.right_focus {
                     let s = &mut self.sel_item[ti];
-                    *s = if down { (*s + 1).min(nitems.saturating_sub(1)) } else { s.saturating_sub(1) };
+                    *s = if down {
+                        (*s + 1).min(nitems.saturating_sub(1))
+                    } else {
+                        s.saturating_sub(1)
+                    };
                 } else {
                     let n = self.overview.jobs.len();
                     let old = self.sel_job;
-                    self.sel_job = if down { (old + 1).min(n.saturating_sub(1)) } else { old.saturating_sub(1) };
+                    self.sel_job = if down {
+                        (old + 1).min(n.saturating_sub(1))
+                    } else {
+                        old.saturating_sub(1)
+                    };
                     if old != self.sel_job {
                         self.sel_item = [0; 4];
                         if let Some(id) = self.current_job().map(|j| j.id) {
@@ -789,10 +864,12 @@ impl PgAgentPanel {
                 if !self.right_focus {
                     self.right_focus = true;
                 } else if self.tab == Tab::History
-                    && let Some(run) = self.current_detail().and_then(|d| d.runs.get(self.sel_item[ti])).cloned()
+                    && let Some(run) =
+                        self.current_detail().and_then(|d| d.runs.get(self.sel_item[ti])).cloned()
                 {
                     self.spawn(move |db, tx| async move {
-                        let r = pga::fetch_step_runs(&db, run.id).await.map_err(|e| format!("{e:#}"));
+                        let r =
+                            pga::fetch_step_runs(&db, run.id).await.map_err(|e| format!("{e:#}"));
                         let _ = tx.send(Event::StepRuns(run, r));
                     });
                 } else if matches!(self.tab, Tab::Steps | Tab::Schedules) {
@@ -802,7 +879,10 @@ impl PgAgentPanel {
             KeyCode::Char('r') => {
                 if let Some(j) = self.current_job() {
                     let msg = if self.overview.agents.is_empty() {
-                        format!("Tâche « {} » programmée maintenant, mais aucun agent n'est connecté.", j.name)
+                        format!(
+                            "Tâche « {} » programmée maintenant, mais aucun agent n'est connecté.",
+                            j.name
+                        )
                     } else {
                         format!("Tâche « {} » programmée maintenant.", j.name)
                     };
@@ -853,7 +933,10 @@ impl PgAgentPanel {
         let Some(job) = self.current_job().cloned() else { return };
         let (sql, msg) = match (self.right_focus, self.tab) {
             (true, Tab::Steps) => match self.focused_step() {
-                Some(s) => (pga::toggle_step_sql(s.id, !s.enabled), format!("Étape « {} » {}.", s.name, onoff(!s.enabled))),
+                Some(s) => (
+                    pga::toggle_step_sql(s.id, !s.enabled),
+                    format!("Étape « {} » {}.", s.name, onoff(!s.enabled)),
+                ),
                 None => return,
             },
             (true, Tab::Schedules) => match self.focused_schedule() {
@@ -864,7 +947,10 @@ impl PgAgentPanel {
                 None => return,
             },
             (true, _) => return,
-            (false, _) => (pga::toggle_job_sql(job.id, !job.enabled), format!("Tâche « {} » {}.", job.name, onoff(!job.enabled))),
+            (false, _) => (
+                pga::toggle_job_sql(job.id, !job.enabled),
+                format!("Tâche « {} » {}.", job.name, onoff(!job.enabled)),
+            ),
         };
         self.execute(sql, msg, false);
     }
@@ -877,7 +963,11 @@ impl PgAgentPanel {
         let Some(job) = self.current_job().cloned() else { return };
         self.confirm = match (self.right_focus, self.tab) {
             (true, Tab::Steps) => self.focused_step().map(|s| {
-                (format!("Supprimer l'étape « {} » ?", s.name), pga::delete_step_sql(s.id), "Étape supprimée.".into())
+                (
+                    format!("Supprimer l'étape « {} » ?", s.name),
+                    pga::delete_step_sql(s.id),
+                    "Étape supprimée.".into(),
+                )
             }),
             (true, Tab::Schedules) => self.focused_schedule().map(|s| {
                 (
@@ -888,7 +978,10 @@ impl PgAgentPanel {
             }),
             (true, _) => None,
             (false, _) => Some((
-                format!("Supprimer la tâche « {} » avec ses étapes, planifications et historique ?", job.name),
+                format!(
+                    "Supprimer la tâche « {} » avec ses étapes, planifications et historique ?",
+                    job.name
+                ),
                 pga::delete_job_sql(job.id),
                 format!("Tâche « {} » supprimée.", job.name),
             )),
@@ -905,9 +998,13 @@ impl PgAgentPanel {
             .border_style(Style::default().fg(Color::Magenta));
         let inner = block.inner(area);
         f.render_widget(block, area);
-        let [head, body, status, help] =
-            Layout::vertical([Constraint::Length(1), Constraint::Fill(1), Constraint::Length(1), Constraint::Length(1)])
-                .areas(inner);
+        let [head, body, status, help] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Fill(1),
+            Constraint::Length(1),
+            Constraint::Length(1),
+        ])
+        .areas(inner);
 
         match self.phase {
             Phase::Connecting => {}
@@ -915,9 +1012,15 @@ impl PgAgentPanel {
             Phase::Missing(avail) => {
                 let text = if avail {
                     vec![
-                        Line::raw(format!("L'extension pgagent n'est pas installée dans la base « {} ».", self.dbname)),
+                        Line::raw(format!(
+                            "L'extension pgagent n'est pas installée dans la base « {} ».",
+                            self.dbname
+                        )),
                         Line::raw(""),
-                        Line::styled("i : créer l'extension (CREATE EXTENSION pgagent)", Style::default().fg(Color::Yellow)),
+                        Line::styled(
+                            "i : créer l'extension (CREATE EXTENSION pgagent)",
+                            Style::default().fg(Color::Yellow),
+                        ),
                         Line::raw(""),
                         Line::styled(
                             "Le démon pgagent doit aussi tourner sur une machine pour exécuter les tâches.",
@@ -948,7 +1051,9 @@ impl PgAgentPanel {
                         Span::styled(
                             agents
                                 .iter()
-                                .map(|a| format!("{} (pid {}, depuis {})", a.station, a.pid, a.since))
+                                .map(|a| {
+                                    format!("{} (pid {}, depuis {})", a.station, a.pid, a.since)
+                                })
                                 .collect::<Vec<_>>()
                                 .join(" · "),
                             Style::default().fg(Color::Green),
@@ -959,7 +1064,11 @@ impl PgAgentPanel {
                 self.draw_main(f, body);
             }
         }
-        let style = if self.error { Style::default().fg(Color::Red) } else { Style::default().fg(Color::Yellow) };
+        let style = if self.error {
+            Style::default().fg(Color::Red)
+        } else {
+            Style::default().fg(Color::Yellow)
+        };
         let msg = match &self.confirm {
             Some((q, _, _)) => format!("{q} (o / n)"),
             None => self.message.clone(),
@@ -970,7 +1079,9 @@ impl PgAgentPanel {
                 Tab::Steps | Tab::Schedules => {
                     "↑↓ · n nouveau · Entrée/F4 modifier · Espace activer · Suppr supprimer · r lancer · 1-4 onglet · ← tâches · Échap"
                 }
-                Tab::History => "↑↓ · Entrée détail des étapes · r lancer · F5 rafraîchir · 1-4 onglet · ← tâches · Échap",
+                Tab::History => {
+                    "↑↓ · Entrée détail des étapes · r lancer · F5 rafraîchir · 1-4 onglet · ← tâches · Échap"
+                }
                 Tab::Props => "1-4 onglet · ← tâches · Échap",
             },
             Phase::Ready => {
@@ -996,8 +1107,12 @@ impl PgAgentPanel {
     }
 
     fn draw_main(&self, f: &mut Frame, area: Rect) {
-        let [left, right] = Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)]).areas(area);
-        let focus_style = |on: bool| if on { Style::default().fg(Color::Cyan) } else { Style::default().fg(Color::DarkGray) };
+        let [left, right] =
+            Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)])
+                .areas(area);
+        let focus_style = |on: bool| {
+            if on { Style::default().fg(Color::Cyan) } else { Style::default().fg(Color::DarkGray) }
+        };
 
         // Tâches.
         let b = Block::bordered()
@@ -1007,7 +1122,8 @@ impl PgAgentPanel {
         f.render_widget(b, left);
         if self.overview.jobs.is_empty() {
             f.render_widget(
-                Paragraph::new("Aucune tâche. n : nouvelle tâche").style(Style::default().fg(Color::DarkGray)),
+                Paragraph::new("Aucune tâche. n : nouvelle tâche")
+                    .style(Style::default().fg(Color::DarkGray)),
                 inner,
             );
         } else {
@@ -1028,14 +1144,20 @@ impl PgAgentPanel {
                     };
                     let mut line = Line::from(vec![
                         enabled_span(j.enabled),
-                        Span::styled(format!("{:<24} ", trunc(&j.name, 24)), if j.enabled {
-                            Style::default()
-                        } else {
-                            Style::default().fg(Color::DarkGray)
-                        }),
+                        Span::styled(
+                            format!("{:<24} ", trunc(&j.name, 24)),
+                            if j.enabled {
+                                Style::default()
+                            } else {
+                                Style::default().fg(Color::DarkGray)
+                            },
+                        ),
                         Span::styled(format!("{st:<14}"), Style::default().fg(color)),
                         Span::styled(
-                            j.next_run.as_deref().map(|n| format!("→ {}", n.get(5..16).unwrap_or(n))).unwrap_or_default(),
+                            j.next_run
+                                .as_deref()
+                                .map(|n| format!("→ {}", n.get(5..16).unwrap_or(n)))
+                                .unwrap_or_default(),
                             Style::default().fg(Color::DarkGray),
                         ),
                     ]);
@@ -1065,25 +1187,37 @@ impl PgAgentPanel {
                 [Span::styled(format!(" {} {} ", i + 1, t.title()), st), Span::raw(" ")]
             })
             .collect();
-        let b = Block::bordered().title(Line::from(tabs)).border_style(focus_style(self.right_focus));
+        let b =
+            Block::bordered().title(Line::from(tabs)).border_style(focus_style(self.right_focus));
         let inner = b.inner(right);
         f.render_widget(b, right);
         let Some(job) = self.current_job() else { return };
         let Some(d) = self.current_detail() else {
-            f.render_widget(Paragraph::new("Chargement…").style(Style::default().fg(Color::DarkGray)), inner);
+            f.render_widget(
+                Paragraph::new("Chargement…").style(Style::default().fg(Color::DarkGray)),
+                inner,
+            );
             return;
         };
         let sel = self.sel_item[self.tab_idx()];
         let mark = |i: usize, line: Line<'static>| {
-            if i == sel && self.right_focus { line.style(Style::default().add_modifier(Modifier::REVERSED)) } else { line }
+            if i == sel && self.right_focus {
+                line.style(Style::default().add_modifier(Modifier::REVERSED))
+            } else {
+                line
+            }
         };
         match self.tab {
             Tab::Steps => {
-                let [list, code] = Layout::vertical([Constraint::Percentage(45), Constraint::Percentage(55)]).areas(inner);
+                let [list, code] =
+                    Layout::vertical([Constraint::Percentage(45), Constraint::Percentage(55)])
+                        .areas(inner);
                 if d.steps.is_empty() {
                     f.render_widget(
-                        Paragraph::new("Aucune étape : la tâche ne fait rien. → puis n : nouvelle étape")
-                            .style(Style::default().fg(Color::DarkGray)),
+                        Paragraph::new(
+                            "Aucune étape : la tâche ne fait rien. → puis n : nouvelle étape",
+                        )
+                        .style(Style::default().fg(Color::DarkGray)),
                         list,
                     );
                 }
@@ -1103,8 +1237,14 @@ impl PgAgentPanel {
                             i,
                             Line::from(vec![
                                 enabled_span(s.enabled),
-                                Span::styled(format!("{:<22} ", trunc(&s.name, 22)), Style::default()),
-                                Span::styled(format!("{:<18} ", trunc(&target, 18)), Style::default().fg(Color::Cyan)),
+                                Span::styled(
+                                    format!("{:<22} ", trunc(&s.name, 22)),
+                                    Style::default(),
+                                ),
+                                Span::styled(
+                                    format!("{:<18} ", trunc(&target, 18)),
+                                    Style::default().fg(Color::Cyan),
+                                ),
                                 Span::styled(
                                     format!("erreur → {}", pga::on_error_label(s.on_error)),
                                     Style::default().fg(Color::DarkGray),
@@ -1115,7 +1255,9 @@ impl PgAgentPanel {
                     .collect();
                 f.render_widget(Paragraph::new(lines), list);
                 if let Some(s) = d.steps.get(sel) {
-                    let b = Block::bordered().title(" Code ").border_style(Style::default().fg(Color::DarkGray));
+                    let b = Block::bordered()
+                        .title(" Code ")
+                        .border_style(Style::default().fg(Color::DarkGray));
                     let p = if s.kind == 's' {
                         Paragraph::new(crate::highlight::highlight_sql_lines(&s.code))
                     } else {
@@ -1142,8 +1284,14 @@ impl PgAgentPanel {
                             i,
                             Line::from(vec![
                                 enabled_span(s.enabled),
-                                Span::styled(format!("{:<20} ", trunc(&s.name, 20)), Style::default()),
-                                Span::styled(format!("{:<18} ", s.cron.format()), Style::default().fg(Color::Cyan)),
+                                Span::styled(
+                                    format!("{:<20} ", trunc(&s.name, 20)),
+                                    Style::default(),
+                                ),
+                                Span::styled(
+                                    format!("{:<18} ", s.cron.format()),
+                                    Style::default().fg(Color::Cyan),
+                                ),
                                 Span::styled(
                                     format!(
                                         "du {} au {}",
@@ -1161,7 +1309,8 @@ impl PgAgentPanel {
             Tab::History => {
                 if d.runs.is_empty() {
                     f.render_widget(
-                        Paragraph::new("Aucune exécution.").style(Style::default().fg(Color::DarkGray)),
+                        Paragraph::new("Aucune exécution.")
+                            .style(Style::default().fg(Color::DarkGray)),
                         inner,
                     );
                     return;
@@ -1178,13 +1327,19 @@ impl PgAgentPanel {
                         mark(
                             i,
                             Line::from(vec![
-                                Span::styled(format!("#{:<6}", r.id), Style::default().fg(Color::DarkGray)),
+                                Span::styled(
+                                    format!("#{:<6}", r.id),
+                                    Style::default().fg(Color::DarkGray),
+                                ),
                                 Span::styled(
                                     format!("{:<15}", pga::status_label(r.status)),
                                     Style::default().fg(status_color(r.status)),
                                 ),
                                 Span::raw(format!("{}  ", r.start)),
-                                Span::styled(r.duration.clone().unwrap_or_default(), Style::default().fg(Color::DarkGray)),
+                                Span::styled(
+                                    r.duration.clone().unwrap_or_default(),
+                                    Style::default().fg(Color::DarkGray),
+                                ),
                             ]),
                         )
                     })
@@ -1197,7 +1352,14 @@ impl PgAgentPanel {
                     ("Nom", job.name.clone()),
                     ("Activée", if job.enabled { "oui" } else { "non" }.into()),
                     ("Classe", job.class.clone()),
-                    ("Agent hôte", if job.host_agent.is_empty() { "(tous)".into() } else { job.host_agent.clone() }),
+                    (
+                        "Agent hôte",
+                        if job.host_agent.is_empty() {
+                            "(tous)".into()
+                        } else {
+                            job.host_agent.clone()
+                        },
+                    ),
                     ("Créée", job.created.clone()),
                     ("Modifiée", job.changed.clone()),
                     ("Prochaine exécution", job.next_run.clone().unwrap_or_else(|| "—".into())),
@@ -1248,7 +1410,11 @@ fn status_color(c: char) -> Color {
 }
 
 fn trunc(s: &str, n: usize) -> String {
-    if s.chars().count() <= n { s.to_string() } else { format!("{}…", s.chars().take(n - 1).collect::<String>()) }
+    if s.chars().count() <= n {
+        s.to_string()
+    } else {
+        format!("{}…", s.chars().take(n - 1).collect::<String>())
+    }
 }
 
 fn draw_runs(f: &mut Frame, area: Rect, run: &Run, steps: &[StepRun], scroll: u16) {
@@ -1271,7 +1437,10 @@ fn draw_runs(f: &mut Frame, area: Rect, run: &Run, steps: &[StepRun], scroll: u1
     for s in steps {
         lines.push(Line::from(vec![
             Span::styled(format!("{} ", s.step), Style::default().add_modifier(Modifier::BOLD)),
-            Span::styled(format!("{} ", pga::step_status_label(s.status)), Style::default().fg(status_color(s.status))),
+            Span::styled(
+                format!("{} ", pga::step_status_label(s.status)),
+                Style::default().fg(status_color(s.status)),
+            ),
             Span::styled(
                 format!(
                     "· code {} · {} · {}",
@@ -1287,7 +1456,10 @@ fn draw_runs(f: &mut Frame, area: Rect, run: &Run, steps: &[StepRun], scroll: u1
         }
         lines.push(Line::raw(""));
     }
-    f.render_widget(Paragraph::new(lines).block(b).wrap(Wrap { trim: false }).scroll((scroll, 0)), area);
+    f.render_widget(
+        Paragraph::new(lines).block(b).wrap(Wrap { trim: false }).scroll((scroll, 0)),
+        area,
+    );
 }
 
 #[cfg(test)]
@@ -1316,7 +1488,10 @@ mod tests {
         type_text(&mut form, "step_code", "SELECT 1");
         type_text(&mut form, "sc_cron", "0 3 * * *");
         let sql = form.build().unwrap().unwrap();
-        assert!(sql.contains("'étape 1'") && sql.contains("'demo'") && sql.contains("'planification'"), "{sql}");
+        assert!(
+            sql.contains("'étape 1'") && sql.contains("'demo'") && sql.contains("'planification'"),
+            "{sql}"
+        );
         type_text(&mut form, "sc_cron", " x");
         assert!(form.build().is_err());
     }

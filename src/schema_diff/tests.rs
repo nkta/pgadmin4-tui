@@ -86,7 +86,8 @@ fn identical_schemas_with_different_names_report_all_identical() {
             }],
             vec![IndexDef {
                 name: "idx_users_email".into(),
-                definition: "CREATE UNIQUE INDEX idx_users_email ON s_src.users USING btree (email)".into(),
+                definition:
+                    "CREATE UNIQUE INDEX idx_users_email ON s_src.users USING btree (email)".into(),
                 comment: None,
             }],
         ),
@@ -108,7 +109,8 @@ fn identical_schemas_with_different_names_report_all_identical() {
             }],
             vec![IndexDef {
                 name: "idx_users_email".into(),
-                definition: "CREATE UNIQUE INDEX idx_users_email ON s_tgt.users USING btree (email)".into(),
+                definition:
+                    "CREATE UNIQUE INDEX idx_users_email ON s_tgt.users USING btree (email)".into(),
                 comment: None,
             }],
         ),
@@ -116,11 +118,17 @@ fn identical_schemas_with_different_names_report_all_identical() {
 
     src.views.insert(
         "v_users".into(),
-        ViewDef { name: "v_users".into(), definition: " SELECT id, email FROM s_src.users;".into() },
+        ViewDef {
+            name: "v_users".into(),
+            definition: " SELECT id, email FROM s_src.users;".into(),
+        },
     );
     tgt.views.insert(
         "v_users".into(),
-        ViewDef { name: "v_users".into(), definition: " SELECT id, email FROM s_tgt.users;".into() },
+        ViewDef {
+            name: "v_users".into(),
+            definition: " SELECT id, email FROM s_tgt.users;".into(),
+        },
     );
 
     let report = compare_schemas(&src, &tgt, endpoint("s_src"), endpoint("s_tgt"));
@@ -248,7 +256,8 @@ fn compare_all_object_kinds_and_generate_migration() {
             ],
             vec![IndexDef {
                 name: "idx_items_legacy".into(),
-                definition: "CREATE INDEX idx_items_legacy ON s_tgt.items USING btree (legacy)".into(),
+                definition: "CREATE INDEX idx_items_legacy ON s_tgt.items USING btree (legacy)"
+                    .into(),
                 comment: None,
             }],
         ),
@@ -260,10 +269,7 @@ fn compare_all_object_kinds_and_generate_migration() {
         make_table(
             "s_src",
             "orders",
-            vec![
-                make_col("id", "integer", true, None),
-                make_col("item_id", "integer", true, None),
-            ],
+            vec![make_col("id", "integer", true, None), make_col("item_id", "integer", true, None)],
             vec![
                 ConstraintDef {
                     name: "orders_pkey".into(),
@@ -284,7 +290,13 @@ fn compare_all_object_kinds_and_generate_migration() {
     // Table uniquement cible
     tgt.tables.insert(
         "obsolete".into(),
-        make_table("s_tgt", "obsolete", vec![make_col("id", "integer", true, None)], vec![], vec![]),
+        make_table(
+            "s_tgt",
+            "obsolete",
+            vec![make_col("id", "integer", true, None)],
+            vec![],
+            vec![],
+        ),
     );
 
     // Fonction modifiée + procédure seulement source
@@ -370,7 +382,9 @@ fn compare_all_object_kinds_and_generate_migration() {
     assert!(sql.contains("DROP SEQUENCE IF EXISTS s_tgt.seq_old;"));
     assert!(sql.contains("DROP TABLE IF EXISTS s_tgt.obsolete;"));
     assert!(sql.contains("CREATE TABLE s_tgt.orders"));
-    assert!(sql.contains("ADD CONSTRAINT orders_item_fk FOREIGN KEY (item_id) REFERENCES s_tgt.items(id);"));
+    assert!(sql.contains(
+        "ADD CONSTRAINT orders_item_fk FOREIGN KEY (item_id) REFERENCES s_tgt.items(id);"
+    ));
     assert!(sql.contains("ALTER TABLE s_tgt.items ADD COLUMN sku text DEFAULT 'N/A'::text;"));
     assert!(sql.contains("ALTER TABLE s_tgt.items ALTER COLUMN price TYPE numeric(12,2);"));
     assert!(sql.contains("ALTER TABLE s_tgt.items ALTER COLUMN price SET DEFAULT 0;"));
@@ -421,13 +435,7 @@ fn modal_prevents_identical_source_and_target() {
     // Avec un second schéma → validation OK
     modal.set_schemas(0, "demo", vec!["public".into(), "staging".into()]);
     let res = modal.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE));
-    assert_eq!(
-        res,
-        SchemaDiffAction::RunDiff {
-            source: src,
-            target: endpoint("staging"),
-        }
-    );
+    assert_eq!(res, SchemaDiffAction::RunDiff { source: src, target: endpoint("staging") });
     assert!(!modal.is_open());
 }
 
@@ -551,10 +559,7 @@ fn modal_navigation_and_rendering_without_panicking() {
     assert_eq!(act, SchemaDiffAction::LoadDatabases { server_idx: 1 });
 
     let next = modal.set_databases(1, vec!["prod".into()]);
-    assert_eq!(
-        next,
-        Some(SchemaDiffAction::LoadSchemas { server_idx: 1, db: "prod".into() })
-    );
+    assert_eq!(next, Some(SchemaDiffAction::LoadSchemas { server_idx: 1, db: "prod".into() }));
     modal.set_schemas(1, "prod", vec!["public".into()]);
 
     // Rendu sur grand et petit terminal sans panique

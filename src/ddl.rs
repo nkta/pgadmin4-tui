@@ -11,16 +11,8 @@ use crate::db::{Db, QueryResult};
 use crate::templates::{Templates, quote_ident, quote_literal};
 
 /// Privilèges de table PostgreSQL dans l'ordre canonique.
-const TABLE_PRIVS_ORDER: &[&str] = &[
-    "SELECT",
-    "INSERT",
-    "UPDATE",
-    "DELETE",
-    "TRUNCATE",
-    "REFERENCES",
-    "TRIGGER",
-    "MAINTAIN",
-];
+const TABLE_PRIVS_ORDER: &[&str] =
+    &["SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN"];
 
 /// Privilèges de colonne PostgreSQL dans l'ordre canonique.
 const COLUMN_PRIVS_ORDER: &[&str] = &["SELECT", "INSERT", "UPDATE", "REFERENCES"];
@@ -282,8 +274,7 @@ fn cell_i64(row: &[Option<String>], idx: usize) -> Option<i64> {
 }
 
 fn parse_json_strings(raw: Option<&str>) -> Vec<String> {
-    raw.and_then(|s| serde_json::from_str::<Vec<String>>(s).ok())
-        .unwrap_or_default()
+    raw.and_then(|s| serde_json::from_str::<Vec<String>>(s).ok()).unwrap_or_default()
 }
 
 pub fn parse_table_meta(res: &QueryResult) -> Result<Option<TableMeta>> {
@@ -513,11 +504,7 @@ fn fq_ident(schema: &str, name: &str) -> String {
 
 fn ensure_semicolon(sql: &str) -> String {
     let trimmed = sql.trim_end();
-    if trimmed.ends_with(';') {
-        trimmed.to_string()
-    } else {
-        format!("{trimmed};")
-    }
+    if trimmed.ends_with(';') { trimmed.to_string() } else { format!("{trimmed};") }
 }
 
 /// Formate les options de séquence d'une colonne IDENTITY si elles diffèrent des défauts PG.
@@ -556,11 +543,7 @@ fn format_identity_options(id: &IdentitySpec) -> Option<String> {
         parts.push("CYCLE".into());
     }
 
-    if parts.is_empty() {
-        None
-    } else {
-        Some(format!("( {} )", parts.join(" ")))
-    }
+    if parts.is_empty() { None } else { Some(format!("( {} )", parts.join(" "))) }
 }
 
 /// Formate une définition de colonne pour le bloc `CREATE TABLE`.
@@ -613,15 +596,16 @@ fn priv_rank(order: &[&str], priv_name: &str) -> (usize, String) {
 }
 
 fn format_grantee(is_public: bool, grantee: &str) -> String {
-    if is_public {
-        "PUBLIC".into()
-    } else {
-        quote_ident(grantee)
-    }
+    if is_public { "PUBLIC".into() } else { quote_ident(grantee) }
 }
 
 /// Formate les instructions `REVOKE` / `GRANT` de niveau table et colonne.
-fn format_grants(fq_table: &str, owner: &str, grants: &[GrantRow], version_num: u32) -> Vec<String> {
+fn format_grants(
+    fq_table: &str,
+    owner: &str,
+    grants: &[GrantRow],
+    version_num: u32,
+) -> Vec<String> {
     let mut out = Vec::new();
     if grants.is_empty() {
         return out;
@@ -649,7 +633,8 @@ fn format_grants(fq_table: &str, owner: &str, grants: &[GrantRow], version_num: 
         } else {
             2
         };
-        let key = (bucket, if g.is_public { String::new() } else { g.grantee.clone() }, g.is_grantable);
+        let key =
+            (bucket, if g.is_public { String::new() } else { g.grantee.clone() }, g.is_grantable);
         let entry = table_groups.entry(key).or_default();
         if !entry.contains(&g.privilege) {
             entry.push(g.privilege.clone());
@@ -682,7 +667,8 @@ fn format_grants(fq_table: &str, owner: &str, grants: &[GrantRow], version_num: 
     for g in grants.iter().filter(|g| g.column_name.is_some()) {
         let Some(col) = &g.column_name else { continue };
         let bucket = if g.is_public { 1 } else { 0 };
-        let key = (bucket, if g.is_public { String::new() } else { g.grantee.clone() }, g.is_grantable);
+        let key =
+            (bucket, if g.is_public { String::new() } else { g.grantee.clone() }, g.is_grantable);
         let priv_key = priv_rank(COLUMN_PRIVS_ORDER, &g.privilege);
         let cols = col_groups.entry(key).or_default().entry(priv_key).or_default();
         if !cols.contains(col) {
@@ -726,11 +712,7 @@ pub fn render_table_ddl(ddl: &TableDdl) -> String {
         body_items.push(format!("    {}", format_column(col)));
     }
     for con in &ddl.constraints {
-        body_items.push(format!(
-            "    CONSTRAINT {} {}",
-            quote_ident(&con.name),
-            con.definition
-        ));
+        body_items.push(format!("    CONSTRAINT {} {}", quote_ident(&con.name), con.definition));
     }
 
     if body_items.is_empty() {
@@ -917,9 +899,7 @@ pub fn render_table_ddl(ddl: &TableDdl) -> String {
             quote_ident(&stat.owner)
         ));
         if let Some(target) = stat.stat_target {
-            s.push_str(&format!(
-                "\n\nALTER STATISTICS {stat_fq}\n    SET STATISTICS {target};"
-            ));
+            s.push_str(&format!("\n\nALTER STATISTICS {stat_fq}\n    SET STATISTICS {target};"));
         }
         if let Some(desc) = &stat.comment {
             s.push_str(&format!(
@@ -947,15 +927,9 @@ pub fn render_table_ddl(ddl: &TableDdl) -> String {
             s.push_str(&format!("\n    TABLESPACE {}", quote_ident(ts)));
         }
         s.push(';');
-        s.push_str(&format!(
-            "\n\nALTER TABLE {p_fq}\n    OWNER TO {};",
-            quote_ident(&part.owner)
-        ));
+        s.push_str(&format!("\n\nALTER TABLE {p_fq}\n    OWNER TO {};", quote_ident(&part.owner)));
         if let Some(desc) = &part.comment {
-            s.push_str(&format!(
-                "\n\nCOMMENT ON TABLE {p_fq}\n    IS {};",
-                quote_literal(desc)
-            ));
+            s.push_str(&format!("\n\nCOMMENT ON TABLE {p_fq}\n    IS {};", quote_literal(desc)));
         }
         blocks.push(s);
     }
@@ -1146,14 +1120,26 @@ mod tests {
         assert!(sql.contains("WITH (fillfactor=80);"));
         assert!(sql.contains("ALTER TABLE ddl_test.commandes\n    OWNER TO postgres;"));
         assert!(sql.contains("ENABLE ROW LEVEL SECURITY;"));
-        assert!(sql.contains("COMMENT ON TABLE ddl_test.commandes\n    IS 'Table d''essai « commandes »';"));
-        assert!(sql.contains("COMMENT ON COLUMN ddl_test.commandes.id\n    IS 'Identifiant unique';"));
-        assert!(sql.contains("COMMENT ON CONSTRAINT commandes_client_fk ON ddl_test.commandes\n    IS 'Lien client';"));
+        assert!(sql.contains(
+            "COMMENT ON TABLE ddl_test.commandes\n    IS 'Table d''essai « commandes »';"
+        ));
+        assert!(
+            sql.contains("COMMENT ON COLUMN ddl_test.commandes.id\n    IS 'Identifiant unique';")
+        );
+        assert!(sql.contains(
+            "COMMENT ON CONSTRAINT commandes_client_fk ON ddl_test.commandes\n    IS 'Lien client';"
+        ));
         assert!(sql.contains("GRANT ALL ON TABLE ddl_test.commandes TO postgres;"));
         assert!(sql.contains("GRANT SELECT ON TABLE ddl_test.commandes TO PUBLIC;"));
-        assert!(sql.contains("GRANT UPDATE (montant) ON TABLE ddl_test.commandes TO PUBLIC WITH GRANT OPTION;"));
-        assert!(sql.contains("CREATE INDEX idx_commandes_client ON ddl_test.commandes USING btree (client_id);"));
-        assert!(sql.contains("COMMENT ON INDEX ddl_test.idx_commandes_client\n    IS 'Accélère la jointure';"));
+        assert!(sql.contains(
+            "GRANT UPDATE (montant) ON TABLE ddl_test.commandes TO PUBLIC WITH GRANT OPTION;"
+        ));
+        assert!(sql.contains(
+            "CREATE INDEX idx_commandes_client ON ddl_test.commandes USING btree (client_id);"
+        ));
+        assert!(sql.contains(
+            "COMMENT ON INDEX ddl_test.idx_commandes_client\n    IS 'Accélère la jointure';"
+        ));
         assert!(sql.contains("CREATE TRIGGER trg_audit BEFORE INSERT ON ddl_test.commandes FOR EACH ROW EXECUTE FUNCTION ddl_test.fn_audit();"));
         assert!(sql.contains("DISABLE TRIGGER trg_audit;"));
     }
@@ -1196,7 +1182,9 @@ mod tests {
         let sql = render_table_ddl(&ddl);
         assert!(sql.contains("CREATE UNLOGGED TABLE ddl_test.\"user\""));
         assert!(sql.contains(")\nPARTITION BY RANGE (cree_le);"));
-        assert!(sql.contains("CREATE UNLOGGED TABLE ddl_test.user_2025 PARTITION OF ddl_test.\"user\""));
+        assert!(
+            sql.contains("CREATE UNLOGGED TABLE ddl_test.user_2025 PARTITION OF ddl_test.\"user\"")
+        );
         assert!(sql.contains("FOR VALUES FROM ('2025-01-01') TO ('2026-01-01');"));
         assert!(sql.contains("COMMENT ON TABLE ddl_test.user_2025\n    IS 'Année 2025';"));
     }
@@ -1204,8 +1192,20 @@ mod tests {
     #[test]
     fn grants_revoke_owner_when_reduced() {
         let grants = vec![
-            GrantRow { grantee: "postgres".into(), is_public: false, column_name: None, privilege: "SELECT".into(), is_grantable: false },
-            GrantRow { grantee: "".into(), is_public: true, column_name: None, privilege: "SELECT".into(), is_grantable: false },
+            GrantRow {
+                grantee: "postgres".into(),
+                is_public: false,
+                column_name: None,
+                privilege: "SELECT".into(),
+                is_grantable: false,
+            },
+            GrantRow {
+                grantee: "".into(),
+                is_public: true,
+                column_name: None,
+                privilege: "SELECT".into(),
+                is_grantable: false,
+            },
         ];
         let out = format_grants("ddl_test.t", "postgres", &grants, 170000);
         assert_eq!(
@@ -1358,8 +1358,10 @@ mod tests {
 
         let pos_idx = sql.find("CREATE INDEX idx_dossiers_prop").unwrap();
         let pos_trg = sql.find("CREATE TRIGGER trg_maj").unwrap();
-        let pos_enable_rls = sql.find("ALTER TABLE ddl_test2.dossiers\n    ENABLE ROW LEVEL SECURITY;").unwrap();
-        let pos_force_rls = sql.find("ALTER TABLE ddl_test2.dossiers\n    FORCE ROW LEVEL SECURITY;").unwrap();
+        let pos_enable_rls =
+            sql.find("ALTER TABLE ddl_test2.dossiers\n    ENABLE ROW LEVEL SECURITY;").unwrap();
+        let pos_force_rls =
+            sql.find("ALTER TABLE ddl_test2.dossiers\n    FORCE ROW LEVEL SECURITY;").unwrap();
         let pos_pol1 = sql.find("CREATE POLICY p_lecture").unwrap();
         let pos_pol2 = sql.find("CREATE POLICY p_strict").unwrap();
         let pos_rule = sql.find("CREATE RULE r_bloque_del").unwrap();
@@ -1382,21 +1384,15 @@ mod tests {
         assert!(sql.contains(
             "COMMENT ON POLICY p_strict ON ddl_test2.dossiers\n    IS 'Politique restrictive d''accès';"
         ));
-        assert!(sql.contains(
-            "ALTER TABLE ddl_test2.dossiers\n    DISABLE RULE r_bloque_del;"
-        ));
+        assert!(sql.contains("ALTER TABLE ddl_test2.dossiers\n    DISABLE RULE r_bloque_del;"));
         assert!(sql.contains(
             "COMMENT ON RULE r_bloque_del ON ddl_test2.dossiers\n    IS 'Empêche la suppression';"
         ));
         assert!(sql.contains(
             "CREATE STATISTICS ddl_test2.st_id_prop (dependencies, ndistinct) ON id, proprietaire FROM ddl_test2.dossiers;"
         ));
-        assert!(sql.contains(
-            "ALTER STATISTICS ddl_test2.st_id_prop\n    OWNER TO postgres;"
-        ));
-        assert!(sql.contains(
-            "ALTER STATISTICS ddl_test2.st_id_prop\n    SET STATISTICS 250;"
-        ));
+        assert!(sql.contains("ALTER STATISTICS ddl_test2.st_id_prop\n    OWNER TO postgres;"));
+        assert!(sql.contains("ALTER STATISTICS ddl_test2.st_id_prop\n    SET STATISTICS 250;"));
         assert!(sql.contains(
             "COMMENT ON STATISTICS ddl_test2.st_id_prop\n    IS 'Corrélation id / propriétaire';"
         ));
@@ -1554,7 +1550,8 @@ mod tests {
         use crate::config::Server;
         use crate::tls::SslMode;
 
-        let server = Server { group: None,
+        let server = Server {
+            group: None,
             name: "test".into(),
             host: "localhost".into(),
             port: crate::testenv::port(),
@@ -1599,7 +1596,9 @@ mod tests {
         assert!(ddl_orig.contains("AS PERMISSIVE"));
         assert!(ddl_orig.contains("CREATE POLICY p_ecriture_proprietaire"));
         assert!(ddl_orig.contains("AS RESTRICTIVE"));
-        assert!(ddl_orig.contains("COMMENT ON POLICY p_ecriture_proprietaire ON ddl_test2.dossiers"));
+        assert!(
+            ddl_orig.contains("COMMENT ON POLICY p_ecriture_proprietaire ON ddl_test2.dossiers")
+        );
         assert!(ddl_orig.contains("CREATE RULE r_interdire_suppression"));
         assert!(ddl_orig.contains("COMMENT ON RULE r_interdire_suppression ON ddl_test2.dossiers"));
         assert!(ddl_orig.contains("CREATE STATISTICS ddl_test2.st_cat_prop"));

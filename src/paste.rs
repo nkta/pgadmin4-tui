@@ -32,10 +32,7 @@ pub fn parse_tsv(text: &str) -> Vec<Vec<Option<String>>> {
     while lines.last().is_some_and(|l| l.is_empty()) {
         lines.pop();
     }
-    lines
-        .into_iter()
-        .map(|l| l.split('\t').map(unescape_field).collect())
-        .collect()
+    lines.into_iter().map(|l| l.split('\t').map(unescape_field).collect()).collect()
 }
 
 fn unescape_field(raw: &str) -> Option<String> {
@@ -191,11 +188,7 @@ impl PasteDialog {
             table: t.table.clone(),
             cols: keep.iter().map(|&i| self.mapping[i].clone()).collect(),
             all_cols: self.table_cols.clone(),
-            rows: self
-                .rows
-                .iter()
-                .map(|r| keep.iter().map(|&i| r[i].clone()).collect())
-                .collect(),
+            rows: self.rows.iter().map(|r| keep.iter().map(|&i| r[i].clone()).collect()).collect(),
         })
     }
 }
@@ -269,7 +262,12 @@ pub async fn paste_rows(db: &Db, req: &PasteRequest) -> Result<Vec<Vec<Option<St
 fn centered(area: Rect, w: u16, h: u16) -> Rect {
     let w = w.min(area.width);
     let h = h.min(area.height);
-    Rect { x: area.x + (area.width - w) / 2, y: area.y + (area.height - h) / 2, width: w, height: h }
+    Rect {
+        x: area.x + (area.width - w) / 2,
+        y: area.y + (area.height - h) / 2,
+        width: w,
+        height: h,
+    }
 }
 
 pub fn draw(f: &mut Frame, dlg: &PasteDialog, area: Rect) {
@@ -299,7 +297,10 @@ pub fn draw(f: &mut Frame, dlg: &PasteDialog, area: Rect) {
         ));
     }
     f.render_widget(
-        Paragraph::new(vec![Line::from(msg), Line::styled("Une seule transaction : tout ou rien.", Style::default().fg(Color::Gray))]),
+        Paragraph::new(vec![
+            Line::from(msg),
+            Line::styled("Une seule transaction : tout ou rien.", Style::default().fg(Color::Gray)),
+        ]),
         info,
     );
     let header = Row::new(dlg.mapping.iter().enumerate().map(|(i, c)| {
@@ -329,7 +330,14 @@ pub fn draw(f: &mut Frame, dlg: &PasteDialog, area: Rect) {
         .iter()
         .enumerate()
         .map(|(i, c)| {
-            let data = dlg.rows.iter().take(50).filter_map(|r| r[i].as_ref()).map(|v| v.chars().count()).max().unwrap_or(4);
+            let data = dlg
+                .rows
+                .iter()
+                .take(50)
+                .filter_map(|r| r[i].as_ref())
+                .map(|v| v.chars().count())
+                .max()
+                .unwrap_or(4);
             Constraint::Length(data.max(c.chars().count() + 2).clamp(7, 30) as u16)
         })
         .collect();
@@ -368,7 +376,8 @@ mod tests {
 
     #[test]
     fn entetes_par_nom_et_exclusion() {
-        let mut d = PasteDialog::new(target(), cols(), "VILLE\tnom\nLyon\tBob\nNantes\t\n").unwrap();
+        let mut d =
+            PasteDialog::new(target(), cols(), "VILLE\tnom\nLyon\tBob\nNantes\t\n").unwrap();
         assert!(d.header_used);
         assert_eq!(d.mapping, ["ville", "nom"]);
         assert_eq!(d.rows.len(), 2);

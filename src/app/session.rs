@@ -47,12 +47,8 @@ impl App {
     }
 
     pub(super) fn own_server_pids(&self, srv: usize) -> Vec<i32> {
-        let mut pids: Vec<i32> = self
-            .conns
-            .iter()
-            .filter(|((s, _), _)| *s == srv)
-            .map(|(_, d)| d.backend_pid)
-            .collect();
+        let mut pids: Vec<i32> =
+            self.conns.iter().filter(|((s, _), _)| *s == srv).map(|(_, d)| d.backend_pid).collect();
         pids.extend(self.transactions.pids_for_server(srv));
         pids
     }
@@ -78,10 +74,15 @@ impl App {
                 true
             }
             DashboardKeyAction::FetchDetail { pid } => {
-                self.spawn(srv, &db, format!("Détail session PID {pid}"), move |conn, tpl| async move {
-                    let detail = sessions::fetch_detail(&conn, &tpl, pid, &own_pids).await?;
-                    Ok(Outcome::SessionDetailReady { pid, detail })
-                });
+                self.spawn(
+                    srv,
+                    &db,
+                    format!("Détail session PID {pid}"),
+                    move |conn, tpl| async move {
+                        let detail = sessions::fetch_detail(&conn, &tpl, pid, &own_pids).await?;
+                        Ok(Outcome::SessionDetailReady { pid, detail })
+                    },
+                );
                 true
             }
             DashboardKeyAction::FetchForConfirm { signal, pid } => {
@@ -137,7 +138,8 @@ impl App {
                     if had_cursor {
                         self.close_active_cursor_on_esc();
                     }
-                    self.status = "Mode transaction manuelle activé (F9 : COMMIT · F10 : ROLLBACK).".into();
+                    self.status =
+                        "Mode transaction manuelle activé (F9 : COMMIT · F10 : ROLLBACK).".into();
                 } else if tab.tx.has_open_tx() {
                     let id = tab.id;
                     let title = tab.title();
@@ -192,7 +194,9 @@ impl App {
                 }
             }
             match post {
-                TxPostAction::None => self.status = format!("{} (aucune session active).", op.done_label()),
+                TxPostAction::None => {
+                    self.status = format!("{} (aucune session active).", op.done_label())
+                }
                 TxPostAction::SwitchToAutoCommit => self.status = "Mode auto-commit activé.".into(),
                 TxPostAction::CloseTab => {
                     self.transactions.remove_tab(tab_id);
@@ -208,7 +212,8 @@ impl App {
         };
         let util_conn = self.conns.get(&(srv, db.clone())).cloned();
         self.spawn_tab_query(tab_id, srv, &db, op.busy_label(), move |conn, _| async move {
-            let outcome = transaction::execute_control(&conn, util_conn.as_deref(), state, op, post).await;
+            let outcome =
+                transaction::execute_control(&conn, util_conn.as_deref(), state, op, post).await;
             Ok(Outcome::TxControl(outcome))
         });
     }
@@ -234,11 +239,8 @@ impl App {
         let mut items = Vec::new();
         for t in open_tabs {
             if let Some((_, conn)) = self.transactions.get_any_conn(t.tab_id) {
-                let effective_op = if t.status == TxStatus::Aborted {
-                    TxFinishOp::Rollback
-                } else {
-                    op
-                };
+                let effective_op =
+                    if t.status == TxStatus::Aborted { TxFinishOp::Rollback } else { op };
                 items.push(BatchFinishItem {
                     tab_id: t.tab_id,
                     title: t.title,
@@ -260,12 +262,7 @@ impl App {
             return;
         }
         let label = format!("{} des transactions ouvertes", op.busy_label());
-        self.busy = Some(Busy {
-            label,
-            started: Instant::now(),
-            tab_id: None,
-            cancel: None,
-        });
+        self.busy = Some(Busy { label, started: Instant::now(), tab_id: None, cancel: None });
         let tx = self.tx.clone();
         self.rt.spawn(async move {
             let start = Instant::now();
@@ -345,34 +342,32 @@ impl App {
                 }
                 self.status = "Clé d'hôte SSH refusée : connexion annulée.".into();
             }
-            HostKeyAction::Accept(prompt) => {
-                match ssh::save_accepted_host_key(&prompt) {
-                    Ok(()) => {
-                        self.status = format!(
-                            "Clé SSH enregistrée dans known_hosts ({}) ; reprise de la connexion…",
-                            prompt.known_host_pattern()
+            HostKeyAction::Accept(prompt) => match ssh::save_accepted_host_key(&prompt) {
+                Ok(()) => {
+                    self.status = format!(
+                        "Clé SSH enregistrée dans known_hosts ({}) ; reprise de la connexion…",
+                        prompt.known_host_pattern()
+                    );
+                    if let Some(pending) = self.pending_auth_job.take() {
+                        self.spawn_boxed(
+                            pending.key.0,
+                            &pending.key.1,
+                            pending.tab_id,
+                            pending.scope,
+                            pending.label,
+                            pending.job,
+                            None,
                         );
-                        if let Some(pending) = self.pending_auth_job.take() {
-                            self.spawn_boxed(
-                                pending.key.0,
-                                &pending.key.1,
-                                pending.tab_id,
-                                pending.scope,
-                                pending.label,
-                                pending.job,
-                                None,
-                            );
-                        }
-                    }
-                    Err(e) => {
-                        self.pending_auth_job = None;
-                        self.pending_history = None;
-                        self.search.cancel_reveal();
-                        self.forms.clear_submitting();
-                        self.status = format!("Impossible d'enregistrer la clé SSH : {e:#}");
                     }
                 }
-            }
+                Err(e) => {
+                    self.pending_auth_job = None;
+                    self.pending_history = None;
+                    self.search.cancel_reveal();
+                    self.forms.clear_submitting();
+                    self.status = format!("Impossible d'enregistrer la clé SSH : {e:#}");
+                }
+            },
         }
     }
 }

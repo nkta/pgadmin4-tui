@@ -171,7 +171,8 @@ pub(super) async fn fetch_column_owned_sequences(db: &Db, schema: &str) -> Resul
     let res = db.run(&sql).await?;
     let mut set = BTreeSet::new();
     for row in res.rows {
-        if let Some(oid) = row.first().and_then(|c| c.as_deref()).and_then(|s| s.parse::<u32>().ok())
+        if let Some(oid) =
+            row.first().and_then(|c| c.as_deref()).and_then(|s| s.parse::<u32>().ok())
         {
             set.insert(oid);
         }
@@ -186,7 +187,8 @@ pub(super) async fn fetch_sequence_def(
     name: &str,
     oid: u32,
 ) -> Result<Option<SequenceDef>> {
-    let sql = tpl.render("properties", "sequence.sql", db.version_num, minijinja::context! { oid })?;
+    let sql =
+        tpl.render("properties", "sequence.sql", db.version_num, minijinja::context! { oid })?;
     let res = db.run(&sql).await?;
     let Some(row) = res.rows.first() else {
         return Ok(None);

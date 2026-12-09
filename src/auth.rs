@@ -148,11 +148,7 @@ fn parse_pgpass_field(chars: &mut std::str::Chars<'_>) -> Option<Pattern> {
     if !found_sep {
         return None;
     }
-    if !had_escape && value == "*" {
-        Some(Pattern::Any)
-    } else {
-        Some(Pattern::Exact(value))
-    }
+    if !had_escape && value == "*" { Some(Pattern::Any) } else { Some(Pattern::Exact(value)) }
 }
 
 /// Recherche le premier mot de passe correspondant dans le contenu d'un fichier `.pgpass`.
@@ -191,18 +187,11 @@ pub fn format_pgpass_line(
     user: &str,
     password: &str,
 ) -> Result<String> {
-    if [host, database, user, password]
-        .iter()
-        .any(|s| s.contains('\n') || s.contains('\r'))
-    {
+    if [host, database, user, password].iter().any(|s| s.contains('\n') || s.contains('\r')) {
         return Err(anyhow!("Les retours à la ligne ne sont pas autorisés dans .pgpass."));
     }
     let effective_host = if host.is_empty() { "localhost" } else { host };
-    let db_field = if database == "*" {
-        "*".to_string()
-    } else {
-        escape_pgpass_field(database)
-    };
+    let db_field = if database == "*" { "*".to_string() } else { escape_pgpass_field(database) };
     Ok(format!(
         "{}:{}:{}:{}:{}",
         escape_pgpass_field(effective_host),
@@ -226,11 +215,8 @@ pub fn upsert_pgpass_content(
     let effective_host = if host.is_empty() { "localhost" } else { host };
     let target_host = Pattern::Exact(effective_host.to_string());
     let target_port = Pattern::Exact(port.to_string());
-    let target_db = if database == "*" {
-        Pattern::Any
-    } else {
-        Pattern::Exact(database.to_string())
-    };
+    let target_db =
+        if database == "*" { Pattern::Any } else { Pattern::Exact(database.to_string()) };
     let target_user = Pattern::Exact(user.to_string());
 
     let mut out = String::with_capacity(existing.len() + new_line.len() + 2);
@@ -310,9 +296,7 @@ pub fn pgpass_display_label() -> String {
     }
     #[cfg(not(unix))]
     {
-        pgpass_path()
-            .map(|p| p.display().to_string())
-            .unwrap_or_else(|| "pgpass.conf".to_string())
+        pgpass_path().map(|p| p.display().to_string()).unwrap_or_else(|| "pgpass.conf".to_string())
     }
 }
 
@@ -389,13 +373,10 @@ pub fn save_pgpass_entry(
         opts.mode(0o600);
     }
 
-    let mut file = opts
-        .open(path)
-        .with_context(|| format!("ouverture de {}", path.display()))?;
+    let mut file = opts.open(path).with_context(|| format!("ouverture de {}", path.display()))?;
     file.write_all(updated.as_bytes())
         .with_context(|| format!("écriture de {}", path.display()))?;
-    file.flush()
-        .with_context(|| format!("synchronisation de {}", path.display()))?;
+    file.flush().with_context(|| format!("synchronisation de {}", path.display()))?;
 
     #[cfg(unix)]
     {
@@ -715,9 +696,7 @@ impl AuthState {
         reason: Option<String>,
     ) {
         self.session_ssh_passwords.remove(&server_idx);
-        let is_error = reason
-            .as_deref()
-            .is_some_and(|r| r.to_ascii_lowercase().contains("refus"));
+        let is_error = reason.as_deref().is_some_and(|r| r.to_ascii_lowercase().contains("refus"));
         self.prompt = Some(PasswordPrompt {
             kind: PromptKind::SshPassword,
             server_idx,
@@ -743,9 +722,8 @@ impl AuthState {
         reason: Option<String>,
     ) {
         self.session_ssh_passphrases.remove(&server_idx);
-        let is_error = reason
-            .as_deref()
-            .is_some_and(|r| r.to_ascii_lowercase().contains("incorrect"));
+        let is_error =
+            reason.as_deref().is_some_and(|r| r.to_ascii_lowercase().contains("incorrect"));
         let notice = Some(match reason {
             Some(r) => format!("{r} ({key_path})"),
             None => format!("Clé : {key_path}"),
@@ -786,7 +764,14 @@ impl AuthState {
         let Some(path) = pgpass_path() else {
             return Some("Impossible de déterminer le chemin de ~/.pgpass.".to_string());
         };
-        match save_pgpass_entry(&path, &inflight.host, inflight.port, "*", &inflight.user, &password) {
+        match save_pgpass_entry(
+            &path,
+            &inflight.host,
+            inflight.port,
+            "*",
+            &inflight.user,
+            &password,
+        ) {
             Ok(()) => Some(format!("Mot de passe enregistré dans {}.", pgpass_display_label())),
             Err(e) => Some(format!("Mot de passe non enregistré dans .pgpass : {e:#}")),
         }
@@ -891,10 +876,7 @@ impl AuthState {
                 }
                 PromptKind::SshKeyPassphrase { .. } => {
                     self.session_ssh_passphrases.insert(server_idx, password.clone());
-                    AuthAction::SubmitSshPassphrase {
-                        server_idx,
-                        passphrase: password,
-                    }
+                    AuthAction::SubmitSshPassphrase { server_idx, passphrase: password }
                 }
             };
         }
@@ -1138,7 +1120,8 @@ mod tests {
     use crate::tls::SslMode;
 
     fn sample_server(password: Option<&str>) -> Server {
-        Server { group: None,
+        Server {
+            group: None,
             name: "test".into(),
             host: "localhost".into(),
             port: 55432,
@@ -1170,14 +1153,9 @@ mod tests {
     }
 
     fn temp_file_path(tag: &str) -> PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        std::env::temp_dir().join(format!(
-            "pgadmin4-tui-auth-{tag}-{}-{nanos}.pgpass",
-            std::process::id()
-        ))
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        std::env::temp_dir()
+            .join(format!("pgadmin4-tui-auth-{tag}-{}-{nanos}.pgpass", std::process::id()))
     }
 
     // ---------- Tests de parsing .pgpass ----------
@@ -1315,7 +1293,8 @@ db.prod:5432:app:admin:prod_pw
 
         // Ajout dans un fichier sans saut de ligne final.
         let initial = "# mes mots de passe\nother:5432:db:bob:old";
-        let added = upsert_pgpass_content(initial, "localhost", 55432, "*", "pw_test", "s1").unwrap();
+        let added =
+            upsert_pgpass_content(initial, "localhost", 55432, "*", "pw_test", "s1").unwrap();
         assert_eq!(
             added,
             "# mes mots de passe\nother:5432:db:bob:old\nlocalhost:55432:*:pw_test:s1\n"
@@ -1533,9 +1512,7 @@ db.prod:5432:app:admin:prod_pw
 
         let backend = TestBackend::new(80, 24);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal
-            .draw(|f| draw(f, &auth, f.area()))
-            .unwrap();
+        terminal.draw(|f| draw(f, &auth, f.area())).unwrap();
 
         let buf = terminal.backend().buffer();
         let mut rendered = String::new();
@@ -1582,7 +1559,11 @@ db.prod:5432:app:admin:prod_pw
 
         // 3. Base inexistante (avec bon mot de passe) -> PAS une erreur de mot de passe (3D000).
         let err_db = rt
-            .block_on(crate::db::Db::connect_with_password(&srv, "base_inexistante_xyz", Some("secret")))
+            .block_on(crate::db::Db::connect_with_password(
+                &srv,
+                "base_inexistante_xyz",
+                Some("secret"),
+            ))
             .err()
             .expect("base inexistante devrait échouer");
         assert_eq!(classify_connect_error(&err_db), None);
@@ -1667,8 +1648,10 @@ db.prod:5432:app:admin:prod_pw
             app.tick();
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(app.nodes[pg_idx].expanded, "la base postgres devrait se déplier sans redemander le mot de passe");
+        assert!(
+            app.nodes[pg_idx].expanded,
+            "la base postgres devrait se déplier sans redemander le mot de passe"
+        );
         assert!(!app.auth.is_open());
     }
 }
-

@@ -58,13 +58,8 @@ pub fn export_mermaid(diagram: &ErdDiagram) -> String {
 pub(super) fn mermaid_entity_id(table: &ErdTable, multi_schema: bool) -> String {
     let raw = table.display_title(multi_schema);
     if !raw.is_empty()
-        && raw
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
-        && raw
-            .chars()
-            .next()
-            .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && raw.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        && raw.chars().next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
     {
         raw
     } else {
@@ -81,22 +76,12 @@ pub(super) fn mermaid_type(short_type: &str) -> String {
             other => other,
         })
         .collect();
-    if cleaned.is_empty() {
-        "unknown".to_string()
-    } else {
-        cleaned
-    }
+    if cleaned.is_empty() { "unknown".to_string() } else { cleaned }
 }
 
 pub(super) fn mermaid_attr_name(name: &str) -> String {
     name.chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
-                c
-            } else {
-                '_'
-            }
-        })
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' })
         .collect()
 }
 
@@ -116,7 +101,9 @@ pub fn export_dot(diagram: &ErdDiagram) -> String {
     );
     out.push_str("digraph erd {\n");
     out.push_str("    rankdir=LR;\n");
-    out.push_str("    graph [fontname=\"monospace\", pad=\"0.4\", nodesep=\"0.5\", ranksep=\"0.9\"];\n");
+    out.push_str(
+        "    graph [fontname=\"monospace\", pad=\"0.4\", nodesep=\"0.5\", ranksep=\"0.9\"];\n",
+    );
     out.push_str("    node [shape=plain, fontname=\"monospace\", fontsize=10];\n");
     out.push_str("    edge [fontname=\"monospace\", fontsize=9];\n\n");
 
@@ -125,7 +112,9 @@ pub fn export_dot(diagram: &ErdDiagram) -> String {
         let node_id = dot_quote(&format!("{}.{}", table.schema, table.name));
         let title = escape_html(&table.display_title(multi_schema));
         let _ = writeln!(out, "    {node_id} [label=<");
-        out.push_str("        <TABLE BORDER=\"1\" CELLBORDER=\"0\" CELLSPACING=\"0\" CELLPADDING=\"4\">\n");
+        out.push_str(
+            "        <TABLE BORDER=\"1\" CELLBORDER=\"0\" CELLSPACING=\"0\" CELLPADDING=\"4\">\n",
+        );
         let _ = writeln!(
             out,
             "            <TR><TD COLSPAN=\"3\" BGCOLOR=\"#2b4c7e\"><FONT COLOR=\"white\"><B>{title}</B></FONT></TD></TR>"
@@ -135,11 +124,8 @@ pub fn export_dot(diagram: &ErdDiagram) -> String {
         } else {
             for col in &table.columns {
                 let badge = column_badge(col);
-                let badge_html = if badge.is_empty() {
-                    String::new()
-                } else {
-                    format!("<B>{badge}</B>")
-                };
+                let badge_html =
+                    if badge.is_empty() { String::new() } else { format!("<B>{badge}</B>") };
                 let cname = escape_html(&col.name);
                 let ctype = escape_html(&abbreviate_type(&col.data_type));
                 let nn = if col.not_null { " NN" } else { "" };
@@ -185,8 +171,5 @@ pub(super) fn dot_quote(s: &str) -> String {
 }
 
 pub(super) fn escape_html(s: &str) -> String {
-    s.replace('&', "&amp;")
-        .replace('<', "&lt;")
-        .replace('>', "&gt;")
-        .replace('"', "&quot;")
+    s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }

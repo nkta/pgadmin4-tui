@@ -922,11 +922,8 @@ pub fn tokenize_line(line: &str, state: &mut LexerState) -> Vec<Token> {
                         }
                     }
                     let word = &line[start..i];
-                    let kind = if is_sql_keyword(word) {
-                        TokenKind::Keyword
-                    } else {
-                        TokenKind::Plain
-                    };
+                    let kind =
+                        if is_sql_keyword(word) { TokenKind::Keyword } else { TokenKind::Plain };
                     push_token(&mut tokens, kind, start, i);
                     continue;
                 }
@@ -949,7 +946,12 @@ pub fn highlight_sql_lines(sql: &str) -> Vec<ratatui::text::Line<'static>> {
         .map(|(line, toks)| {
             ratatui::text::Line::from(
                 toks.iter()
-                    .map(|t| ratatui::text::Span::styled(line[t.start..t.end].to_string(), token_style(t.kind)))
+                    .map(|t| {
+                        ratatui::text::Span::styled(
+                            line[t.start..t.end].to_string(),
+                            token_style(t.kind),
+                        )
+                    })
                     .collect::<Vec<_>>(),
             )
         })
@@ -1281,9 +1283,7 @@ mod tests {
             .into_iter()
             .zip(lines)
             .map(|(toks, line)| {
-                toks.into_iter()
-                    .map(|t| (t.kind, line[t.start..t.end].to_string()))
-                    .collect()
+                toks.into_iter().map(|t| (t.kind, line[t.start..t.end].to_string())).collect()
             })
             .collect()
     }
@@ -1304,7 +1304,8 @@ mod tests {
 
     #[test]
     fn tokenize_basic_select_strings_identifiers_numbers() {
-        let sql = r#"SELECT "NomClient", 42, 3.14, 1e-5, 'l''été', E'a\'b', $1 FROM ventes.clients;"#;
+        let sql =
+            r#"SELECT "NomClient", 42, 3.14, 1e-5, 'l''été', E'a\'b', $1 FROM ventes.clients;"#;
         let res = kinds_and_texts(sql);
         assert_eq!(res.len(), 1);
         let row = &res[0];
@@ -1332,7 +1333,8 @@ mod tests {
 
     #[test]
     fn tokenize_dollar_quoting_simple_and_tagged() {
-        let sql = "SELECT $$bonjour\nSELECT 'pas un mot-clé'$$, $fn$BEGIN\nRETURN 1;\nEND;$fn$ FROM t;";
+        let sql =
+            "SELECT $$bonjour\nSELECT 'pas un mot-clé'$$, $fn$BEGIN\nRETURN 1;\nEND;$fn$ FROM t;";
         let res = kinds_and_texts(sql);
         assert_eq!(res.len(), 4);
         assert!(res[0].contains(&(TokenKind::DollarString, "$$bonjour".into())));

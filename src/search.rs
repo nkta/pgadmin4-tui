@@ -267,11 +267,7 @@ pub struct SearchResult {
 impl SearchResult {
     /// Nom affiché dans la colonne « Nom » (inclut la signature pour les fonctions surchargées).
     pub fn display_name(&self) -> &str {
-        if self.kind == ObjectKind::Function {
-            &self.node_label
-        } else {
-            &self.name
-        }
+        if self.kind == ObjectKind::Function { &self.node_label } else { &self.name }
     }
 
     /// Chemin lisible de l'objet dans l'arbre (ex. `ventes › Tables › clients › Index › clients_pkey`).
@@ -300,7 +296,8 @@ impl SearchResult {
             return format!("{} › {}", Coll::ForeignServers.title(), self.display_name());
         }
         if self.kind == ObjectKind::UserMapping {
-            if let Some((fdw, srv)) = self.parent_name.as_deref().and_then(|p| p.split_once('\x1f')) {
+            if let Some((fdw, srv)) = self.parent_name.as_deref().and_then(|p| p.split_once('\x1f'))
+            {
                 return format!(
                     "{} › {} › {} › {} › {} › {}",
                     Coll::ForeignDataWrappers.title(),
@@ -755,12 +752,7 @@ pub struct SearchQuery {
 pub enum SearchAction {
     None,
     Close,
-    Select {
-        server: usize,
-        db: String,
-        item: SearchResult,
-        status: String,
-    },
+    Select { server: usize, db: String, item: SearchResult, status: String },
 }
 
 #[derive(Debug, Clone)]
@@ -910,12 +902,7 @@ impl Search {
                     current: Some(pos),
                 });
                 self.open = false;
-                SearchAction::Select {
-                    server: self.server,
-                    db: self.db.clone(),
-                    item,
-                    status,
-                }
+                SearchAction::Select { server: self.server, db: self.db.clone(), item, status }
             }
             KeyCode::Up => {
                 self.move_selection(-1);
@@ -1060,7 +1047,9 @@ impl Search {
         delta: isize,
     ) -> std::result::Result<(usize, String, SearchResult, String), String> {
         let Some(last) = self.last_search.as_mut() else {
-            return Err("Aucune recherche récente (appuie sur / dans l'arbre pour chercher).".into());
+            return Err(
+                "Aucune recherche récente (appuie sur / dans l'arbre pour chercher).".into()
+            );
         };
         if last.results.is_empty() {
             return Err("Aucun résultat pour la dernière recherche.".into());
@@ -1192,15 +1181,7 @@ pub fn parse_results(res: &QueryResult) -> (Vec<SearchResult>, bool) {
             truncated = true;
             break;
         }
-        items.push(SearchResult {
-            kind,
-            schema,
-            parent_kind,
-            parent_name,
-            name,
-            node_label,
-            oid,
-        });
+        items.push(SearchResult { kind, schema, parent_kind, parent_name, name, node_label, oid });
     }
     (items, truncated)
 }
@@ -1237,9 +1218,7 @@ pub async fn fetch_objects(
 }
 
 fn char_to_byte_idx(s: &str, char_idx: usize) -> usize {
-    s.char_indices()
-        .nth(char_idx)
-        .map_or(s.len(), |(byte_idx, _)| byte_idx)
+    s.char_indices().nth(char_idx).map_or(s.len(), |(byte_idx, _)| byte_idx)
 }
 
 // ---------- Affichage du panneau ----------
@@ -1250,9 +1229,7 @@ pub fn draw(f: &mut Frame, search: &mut Search, area: Rect) {
         return;
     }
 
-    let panel_h = (area.height.saturating_mul(55) / 100)
-        .max(9)
-        .min(area.height);
+    let panel_h = (area.height.saturating_mul(55) / 100).max(9).min(area.height);
     let popup = Rect {
         x: area.x,
         y: area.y + area.height.saturating_sub(panel_h),
@@ -1286,15 +1263,13 @@ pub fn draw(f: &mut Frame, search: &mut Search, area: Rect) {
     }
 
     let (results_area, sep_area, prompt_area) = if inner.height >= 3 {
-        let [res, sep, prompt] = Layout::vertical([
-            Constraint::Min(1),
-            Constraint::Length(1),
-            Constraint::Length(1),
-        ])
-        .areas(inner);
+        let [res, sep, prompt] =
+            Layout::vertical([Constraint::Min(1), Constraint::Length(1), Constraint::Length(1)])
+                .areas(inner);
         (Some(res), Some(sep), prompt)
     } else if inner.height == 2 {
-        let [res, prompt] = Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).areas(inner);
+        let [res, prompt] =
+            Layout::vertical([Constraint::Length(1), Constraint::Length(1)]).areas(inner);
         (Some(res), None, prompt)
     } else {
         (None, None, inner)
@@ -1306,10 +1281,7 @@ pub fn draw(f: &mut Frame, search: &mut Search, area: Rect) {
 
     if let Some(sep) = sep_area {
         let line = "─".repeat(sep.width as usize);
-        f.render_widget(
-            Paragraph::new(line).style(Style::default().fg(Color::DarkGray)),
-            sep,
-        );
+        f.render_widget(Paragraph::new(line).style(Style::default().fg(Color::DarkGray)), sep);
     }
 
     draw_prompt(f, search, prompt_area);
@@ -1333,10 +1305,7 @@ fn draw_results(f: &mut Frame, search: &mut Search, area: Rect) {
         } else {
             format!("Aucun objet trouvé pour « {trimmed} ».")
         };
-        f.render_widget(
-            Paragraph::new(msg).style(Style::default().fg(Color::DarkGray)),
-            area,
-        );
+        f.render_widget(Paragraph::new(msg).style(Style::default().fg(Color::DarkGray)), area);
         return;
     }
 
@@ -1392,12 +1361,7 @@ fn draw_prompt(f: &mut Frame, search: &Search, area: Rect) {
     let split = char_to_byte_idx(&search.query, search.cursor);
     let (before, after) = search.query.split_at(split);
     let line = Line::from(vec![
-        Span::styled(
-            "/ ",
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-        ),
+        Span::styled("/ ", Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)),
         Span::raw(before),
         Span::styled("▏", Style::default().fg(Color::Yellow)),
         Span::raw(after),
@@ -1606,12 +1570,28 @@ mod tests {
 
         // 2. Serveur déplié → base demo repliée
         nodes[0].expanded = true;
-        nodes.push(make_node(NodeKind::Database, "demo", false, Some("demo"), None, None, Some(10)));
+        nodes.push(make_node(
+            NodeKind::Database,
+            "demo",
+            false,
+            Some("demo"),
+            None,
+            None,
+            Some(10),
+        ));
         assert_eq!(next_reveal_step(&nodes, &steps), RevealAction::Expand(1));
 
         // 3. Base dépliée → schéma ventes replié
         nodes[1].expanded = true;
-        nodes.push(make_node(NodeKind::Schema, "ventes", false, Some("demo"), Some("ventes"), None, Some(20)));
+        nodes.push(make_node(
+            NodeKind::Schema,
+            "ventes",
+            false,
+            Some("demo"),
+            Some("ventes"),
+            None,
+            Some(20),
+        ));
         assert_eq!(next_reveal_step(&nodes, &steps), RevealAction::Expand(2));
 
         // 4. Schéma déplié → dossier Tables replié
@@ -1669,36 +1649,87 @@ mod tests {
 
     #[test]
     fn tree_reveal_distinguishes_overloaded_functions_by_oid() {
-        let fn_text = sample_item(
-            ObjectKind::Function,
-            "ventes",
-            None,
-            "add",
-            "add(text, text)",
-            Some(202),
-        );
+        let fn_text =
+            sample_item(ObjectKind::Function, "ventes", None, "add", "add(text, text)", Some(202));
         let steps = fn_text.tree_steps(0, "demo");
         let nodes = vec![
             make_node(NodeKind::Server, "local", true, None, None, None, None),
             make_node(NodeKind::Database, "demo", true, Some("demo"), None, None, Some(1)),
-            make_node(NodeKind::Schema, "ventes", true, Some("demo"), Some("ventes"), None, Some(2)),
-            make_node(NodeKind::Folder(Coll::Functions), "Fonctions", true, Some("demo"), Some("ventes"), None, None),
-            make_node(NodeKind::Function, "add(integer, integer)", false, Some("demo"), Some("ventes"), None, Some(201)),
-            make_node(NodeKind::Function, "add(text, text)", false, Some("demo"), Some("ventes"), None, Some(202)),
+            make_node(
+                NodeKind::Schema,
+                "ventes",
+                true,
+                Some("demo"),
+                Some("ventes"),
+                None,
+                Some(2),
+            ),
+            make_node(
+                NodeKind::Folder(Coll::Functions),
+                "Fonctions",
+                true,
+                Some("demo"),
+                Some("ventes"),
+                None,
+                None,
+            ),
+            make_node(
+                NodeKind::Function,
+                "add(integer, integer)",
+                false,
+                Some("demo"),
+                Some("ventes"),
+                None,
+                Some(201),
+            ),
+            make_node(
+                NodeKind::Function,
+                "add(text, text)",
+                false,
+                Some("demo"),
+                Some("ventes"),
+                None,
+                Some(202),
+            ),
         ];
         assert_eq!(next_reveal_step(&nodes, &steps), RevealAction::Select(5));
     }
 
     #[test]
     fn tree_reveal_reports_not_found_when_target_missing() {
-        let item = sample_item(ObjectKind::Table, "ventes", None, "disparue", "disparue", Some(999));
+        let item =
+            sample_item(ObjectKind::Table, "ventes", None, "disparue", "disparue", Some(999));
         let steps = item.tree_steps(0, "demo");
         let nodes = vec![
             make_node(NodeKind::Server, "local", true, None, None, None, None),
             make_node(NodeKind::Database, "demo", true, Some("demo"), None, None, Some(1)),
-            make_node(NodeKind::Schema, "ventes", true, Some("demo"), Some("ventes"), None, Some(2)),
-            make_node(NodeKind::Folder(Coll::Tables), "Tables", true, Some("demo"), Some("ventes"), None, None),
-            make_node(NodeKind::Table, "clients", false, Some("demo"), Some("ventes"), Some("clients"), Some(100)),
+            make_node(
+                NodeKind::Schema,
+                "ventes",
+                true,
+                Some("demo"),
+                Some("ventes"),
+                None,
+                Some(2),
+            ),
+            make_node(
+                NodeKind::Folder(Coll::Tables),
+                "Tables",
+                true,
+                Some("demo"),
+                Some("ventes"),
+                None,
+                None,
+            ),
+            make_node(
+                NodeKind::Table,
+                "clients",
+                false,
+                Some("demo"),
+                Some("ventes"),
+                Some("clients"),
+                Some(100),
+            ),
         ];
         assert_eq!(next_reveal_step(&nodes, &steps), RevealAction::NotFound);
     }
@@ -1708,9 +1739,7 @@ mod tests {
         let mut s = Search::new();
         s.open(0, "local".into(), "demo".into());
         s.on_key(key(KeyCode::Char('m')));
-        let q = s
-            .take_pending_query(Instant::now() + DEBOUNCE + Duration::from_millis(1))
-            .unwrap();
+        let q = s.take_pending_query(Instant::now() + DEBOUNCE + Duration::from_millis(1)).unwrap();
         let mview = sample_item(ObjectKind::MatView, "ventes", None, "mv_nb", "mv_nb", Some(11));
         let seq = sample_item(ObjectKind::Sequence, "ventes", None, "my_seq", "my_seq", Some(12));
         s.apply_results(q.generation, "m".into(), vec![mview.clone(), seq.clone()], false);
@@ -1735,21 +1764,54 @@ mod tests {
         let cases = [
             (sample_item(ObjectKind::Table, "s", None, "t", "t", Some(1)), 5, NodeKind::Table),
             (sample_item(ObjectKind::View, "s", None, "v", "v", Some(2)), 5, NodeKind::View),
-            (sample_item(ObjectKind::MatView, "s", None, "mv", "mv", Some(3)), 5, NodeKind::MatView),
-            (sample_item(ObjectKind::Function, "s", None, "f", "f()", Some(4)), 5, NodeKind::Function),
-            (sample_item(ObjectKind::Sequence, "s", None, "sq", "sq", Some(5)), 5, NodeKind::Sequence),
             (
-                sample_item(ObjectKind::Column, "s", Some((ParentKind::MatView, "mv")), "c", "c : int", Some(1)),
+                sample_item(ObjectKind::MatView, "s", None, "mv", "mv", Some(3)),
+                5,
+                NodeKind::MatView,
+            ),
+            (
+                sample_item(ObjectKind::Function, "s", None, "f", "f()", Some(4)),
+                5,
+                NodeKind::Function,
+            ),
+            (
+                sample_item(ObjectKind::Sequence, "s", None, "sq", "sq", Some(5)),
+                5,
+                NodeKind::Sequence,
+            ),
+            (
+                sample_item(
+                    ObjectKind::Column,
+                    "s",
+                    Some((ParentKind::MatView, "mv")),
+                    "c",
+                    "c : int",
+                    Some(1),
+                ),
                 7,
                 NodeKind::Column,
             ),
             (
-                sample_item(ObjectKind::Index, "s", Some((ParentKind::Table, "t")), "ix", "ix", Some(6)),
+                sample_item(
+                    ObjectKind::Index,
+                    "s",
+                    Some((ParentKind::Table, "t")),
+                    "ix",
+                    "ix",
+                    Some(6),
+                ),
                 7,
                 NodeKind::Index,
             ),
             (
-                sample_item(ObjectKind::Trigger, "s", Some((ParentKind::Table, "t")), "tr", "tr", Some(7)),
+                sample_item(
+                    ObjectKind::Trigger,
+                    "s",
+                    Some((ParentKind::Table, "t")),
+                    "tr",
+                    "tr",
+                    Some(7),
+                ),
                 7,
                 NodeKind::Trigger,
             ),
@@ -1784,7 +1846,14 @@ mod tests {
         // Réponse périmée ignorée ; bonne génération appliquée.
         let r0 = sample_item(ObjectKind::Table, "ventes", None, "clients", "clients", Some(1));
         let r1 = sample_item(ObjectKind::View, "ventes", None, "v_clients", "v_clients", Some(2));
-        let r2 = sample_item(ObjectKind::Trigger, "ventes", Some((ParentKind::Table, "clients")), "t_clients", "t_clients", Some(3));
+        let r2 = sample_item(
+            ObjectKind::Trigger,
+            "ventes",
+            Some((ParentKind::Table, "clients")),
+            "t_clients",
+            "t_clients",
+            Some(3),
+        );
         s.apply_results(q.generation, "cl".into(), vec![r0.clone(), r1.clone(), r2.clone()], false);
         assert!(!s.is_stale());
         assert_eq!(s.table_state.selected(), Some(0));
@@ -1881,11 +1950,7 @@ mod tests {
             .unwrap();
         let buf = terminal.backend().buffer().clone();
         let rendered: String = (0..buf.area.height)
-            .map(|y| {
-                (0..buf.area.width)
-                    .map(|x| buf[(x, y)].symbol())
-                    .collect::<String>()
-            })
+            .map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect::<String>())
             .collect::<Vec<_>>()
             .join("\n");
         assert!(rendered.contains("Recherche dans local/demo"));
@@ -1910,7 +1975,8 @@ mod tests {
     fn integration_postgres_search_objects_in_demo() {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
-            let server = crate::config::Server { group: None,
+            let server = crate::config::Server {
+                group: None,
                 name: "test".into(),
                 host: "localhost".into(),
                 port: crate::testenv::port(),
@@ -1937,21 +2003,35 @@ mod tests {
             // Recherche insensible à la casse dans demo (schéma ventes)
             let (items, truncated) = fetch_objects(&db, &tpl, "CLIENTS").await.unwrap();
             assert!(!truncated);
-            assert!(items.iter().any(|r| r.kind == ObjectKind::Table && r.schema == "ventes" && r.name == "clients"));
-            assert!(items.iter().any(|r| r.kind == ObjectKind::View && r.schema == "ventes" && r.name == "v_clients"));
-            assert!(items.iter().any(|r| r.kind == ObjectKind::Sequence && r.schema == "ventes" && r.name == "clients_id_seq"));
-            assert!(items.iter().any(|r| r.kind == ObjectKind::Index && r.schema == "ventes" && r.name == "clients_nom_idx"));
-            assert!(items.iter().any(|r| r.kind == ObjectKind::Trigger && r.schema == "ventes" && r.name == "t_clients"));
+            assert!(items.iter().any(|r| r.kind == ObjectKind::Table
+                && r.schema == "ventes"
+                && r.name == "clients"));
+            assert!(items.iter().any(|r| r.kind == ObjectKind::View
+                && r.schema == "ventes"
+                && r.name == "v_clients"));
+            assert!(items.iter().any(|r| r.kind == ObjectKind::Sequence
+                && r.schema == "ventes"
+                && r.name == "clients_id_seq"));
+            assert!(items.iter().any(|r| r.kind == ObjectKind::Index
+                && r.schema == "ventes"
+                && r.name == "clients_nom_idx"));
+            assert!(items.iter().any(|r| r.kind == ObjectKind::Trigger
+                && r.schema == "ventes"
+                && r.name == "t_clients"));
 
             // Vue matérialisée
             let (mviews, _) = fetch_objects(&db, &tpl, "mv_nb").await.unwrap();
-            assert!(mviews.iter().any(|r| r.kind == ObjectKind::MatView && r.schema == "ventes" && r.name == "mv_nb"));
+            assert!(mviews.iter().any(|r| r.kind == ObjectKind::MatView
+                && r.schema == "ventes"
+                && r.name == "mv_nb"));
 
             // Fonctions surchargées
             let (funcs, _) = fetch_objects(&db, &tpl, "add").await.unwrap();
             let ventes_add: Vec<_> = funcs
                 .iter()
-                .filter(|r| r.kind == ObjectKind::Function && r.schema == "ventes" && r.name == "add")
+                .filter(|r| {
+                    r.kind == ObjectKind::Function && r.schema == "ventes" && r.name == "add"
+                })
                 .collect();
             assert_eq!(ventes_add.len(), 2);
             assert_ne!(ventes_add[0].oid, ventes_add[1].oid);
@@ -1973,7 +2053,11 @@ mod tests {
 
             // Aucun objet système retourné
             let (pg_objs, _) = fetch_objects(&db, &tpl, "pg_class").await.unwrap();
-            assert!(pg_objs.iter().all(|r| !r.schema.starts_with("pg_") && r.schema != "information_schema"));
+            assert!(
+                pg_objs
+                    .iter()
+                    .all(|r| !r.schema.starts_with("pg_") && r.schema != "information_schema")
+            );
         });
     }
 
@@ -1981,7 +2065,8 @@ mod tests {
     #[ignore = "nécessite PostgreSQL sur localhost:55432 (base demo, schéma ventes)"]
     fn integration_app_search_unfolds_tree_and_steps_next_prev() {
         let cfg = crate::config::Config {
-            servers: vec![crate::config::Server { group: None,
+            servers: vec![crate::config::Server {
+                group: None,
                 name: "local".into(),
                 host: "localhost".into(),
                 port: crate::testenv::port(),

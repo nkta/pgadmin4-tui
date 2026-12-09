@@ -2,16 +2,12 @@
 
 use super::*;
 
-
 /// Action remontée par la modale d'import vers `App`.
 #[derive(Debug)]
 pub enum ImportAction {
     None,
     Closed(String),
-    Execute {
-        spec: ImportSpec,
-        progress: ImportProgress,
-    },
+    Execute { spec: ImportSpec, progress: ImportProgress },
 }
 
 /// État de la modale d'import CSV / TSV / texte.
@@ -183,11 +179,8 @@ impl ImportPanel {
     pub(super) fn move_focus(&mut self, forward: bool) {
         let order = self.focus_order();
         let pos = order.iter().position(|&f| f == self.focus).unwrap_or(0);
-        let next = if forward {
-            (pos + 1) % order.len()
-        } else {
-            (pos + order.len() - 1) % order.len()
-        };
+        let next =
+            if forward { (pos + 1) % order.len() } else { (pos + order.len() - 1) % order.len() };
         self.focus = order[next];
         if self.focus != ImportFocus::Path {
             self.candidates.clear();
@@ -212,11 +205,7 @@ impl ImportPanel {
     }
 
     pub(super) fn selected_column_names(&self) -> Vec<&str> {
-        self.columns
-            .iter()
-            .filter(|c| c.checked)
-            .map(|c| c.name.as_str())
-            .collect()
+        self.columns.iter().filter(|c| c.checked).map(|c| c.name.as_str()).collect()
     }
 
     pub(super) fn current_copy_sql(&self) -> Result<String> {
@@ -570,11 +559,7 @@ impl ImportPanel {
                 }
             }
             KeyCode::Char('a') | KeyCode::Char('A') => {
-                let all_checked = self
-                    .columns
-                    .iter()
-                    .filter(|c| !c.generated)
-                    .all(|c| c.checked);
+                let all_checked = self.columns.iter().filter(|c| !c.generated).all(|c| c.checked);
                 for col in &mut self.columns {
                     if !col.generated {
                         col.checked = !all_checked;
@@ -588,12 +573,10 @@ impl ImportPanel {
 
     /// Dessine la modale d'import centrée sur la zone principale.
     pub fn draw(&mut self, f: &mut Frame, area: Rect) {
-        let w = ((u32::from(area.width) * 90) / 100)
-            .clamp(64, 130)
-            .min(u32::from(area.width)) as u16;
-        let h = ((u32::from(area.height) * 92) / 100)
-            .clamp(20, 42)
-            .min(u32::from(area.height)) as u16;
+        let w =
+            ((u32::from(area.width) * 90) / 100).clamp(64, 130).min(u32::from(area.width)) as u16;
+        let h =
+            ((u32::from(area.height) * 92) / 100).clamp(20, 42).min(u32::from(area.height)) as u16;
         let popup = Rect {
             x: area.x + (area.width.saturating_sub(w)) / 2,
             y: area.y + (area.height.saturating_sub(h)) / 2,
@@ -613,9 +596,7 @@ impl ImportPanel {
         let outer = Block::default()
             .title(Span::styled(
                 title,
-                Style::default()
-                    .fg(border_color)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(border_color).add_modifier(Modifier::BOLD),
             ))
             .borders(Borders::ALL)
             .border_type(BorderType::Thick)
@@ -630,22 +611,19 @@ impl ImportPanel {
         } else {
             0
         };
-        let cand_h: u16 = if self.candidates.is_empty() {
-            0
-        } else {
-            (self.candidates.len().min(5) as u16) + 2
-        };
+        let cand_h: u16 =
+            if self.candidates.is_empty() { 0 } else { (self.candidates.len().min(5) as u16) + 2 };
 
         let rows = Layout::default()
             .direction(Direction::Vertical)
             .constraints([
-                Constraint::Length(3),       // Fichier
-                Constraint::Length(cand_h),  // Candidats de complétion (optionnel)
-                Constraint::Length(9),       // Options (gauche) + Colonnes (droite)
-                Constraint::Min(6),          // Aperçu des 5 premières lignes
-                Constraint::Length(4),       // Aperçu commande COPY
-                Constraint::Length(banner_h),// Erreur ou progression
-                Constraint::Length(1),       // Pied de page
+                Constraint::Length(3),        // Fichier
+                Constraint::Length(cand_h),   // Candidats de complétion (optionnel)
+                Constraint::Length(9),        // Options (gauche) + Colonnes (droite)
+                Constraint::Min(6),           // Aperçu des 5 premières lignes
+                Constraint::Length(4),        // Aperçu commande COPY
+                Constraint::Length(banner_h), // Erreur ou progression
+                Constraint::Length(1),        // Pied de page
             ])
             .split(inner);
 
@@ -708,10 +686,7 @@ impl ImportPanel {
                     Color::Gray
                 };
                 let style = if selected {
-                    Style::default()
-                        .fg(Color::Black)
-                        .bg(Color::Cyan)
-                        .add_modifier(Modifier::BOLD)
+                    Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
                 } else {
                     Style::default().fg(color)
                 };
@@ -743,11 +718,7 @@ impl ImportPanel {
                 " Options ",
                 Style::default()
                     .fg(if any_opt_focused { Color::Yellow } else { Color::Gray })
-                    .add_modifier(if any_opt_focused {
-                        Modifier::BOLD
-                    } else {
-                        Modifier::empty()
-                    }),
+                    .add_modifier(if any_opt_focused { Modifier::BOLD } else { Modifier::empty() }),
             ))
             .borders(Borders::ALL)
             .border_style(Style::default().fg(if any_opt_focused {
@@ -760,9 +731,7 @@ impl ImportPanel {
             if disabled {
                 Style::default().fg(Color::DarkGray)
             } else if self.focus == f_target && !self.submitting {
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD)
+                Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(Color::Gray)
             }
@@ -779,14 +748,9 @@ impl ImportPanel {
             let active = self.options.format == fmt;
             let marker = if active { "●" } else { "○" };
             let st = if active && self.focus == ImportFocus::Format && !self.submitting {
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD)
+                Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
             } else if active {
-                Style::default()
-                    .fg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD)
+                Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(Color::DarkGray)
             };
@@ -795,26 +759,17 @@ impl ImportPanel {
         lines.push(Line::from(fmt_spans));
 
         // 2. En-tête
-        let hdr_text = if self.options.header {
-            "[x] Oui (ignorer la 1re ligne)"
-        } else {
-            "[ ] Non"
-        };
+        let hdr_text =
+            if self.options.header { "[x] Oui (ignorer la 1re ligne)" } else { "[ ] Non" };
         let hdr_style = if self.focus == ImportFocus::Header && !self.submitting {
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::Cyan)
-                .add_modifier(Modifier::BOLD)
+            Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
         } else if self.options.header {
             Style::default().fg(Color::Green)
         } else {
             Style::default().fg(Color::White)
         };
         lines.push(Line::from(vec![
-            Span::styled(
-                format!("{:<14}", "En-tête :"),
-                label_style(ImportFocus::Header, false),
-            ),
+            Span::styled(format!("{:<14}", "En-tête :"), label_style(ImportFocus::Header, false)),
             Span::styled(hdr_text, hdr_style),
         ]));
 
@@ -828,10 +783,8 @@ impl ImportPanel {
             ", ou \\t",
             false,
         ));
-        delim_spans.push(Span::styled(
-            "  (Ctrl+T : , ; \\t |)",
-            Style::default().fg(Color::DarkGray),
-        ));
+        delim_spans
+            .push(Span::styled("  (Ctrl+T : , ; \\t |)", Style::default().fg(Color::DarkGray)));
         lines.push(Line::from(delim_spans));
 
         // 4. Guillemet
@@ -843,9 +796,7 @@ impl ImportPanel {
         if qe_disabled {
             quote_spans.push(Span::styled(
                 "(CSV uniquement)",
-                Style::default()
-                    .fg(Color::DarkGray)
-                    .add_modifier(Modifier::ITALIC),
+                Style::default().fg(Color::DarkGray).add_modifier(Modifier::ITALIC),
             ));
         } else {
             quote_spans.extend(self.quote_input.render_spans(
@@ -864,9 +815,7 @@ impl ImportPanel {
         if qe_disabled {
             esc_spans.push(Span::styled(
                 "(backslash \\ en format texte)",
-                Style::default()
-                    .fg(Color::DarkGray)
-                    .add_modifier(Modifier::ITALIC),
+                Style::default().fg(Color::DarkGray).add_modifier(Modifier::ITALIC),
             ));
         } else {
             esc_spans.extend(self.escape_input.render_spans(
@@ -899,10 +848,7 @@ impl ImportPanel {
             "UTF8",
             false,
         ));
-        enc_spans.push(Span::styled(
-            "  (Ctrl+T : cycle)",
-            Style::default().fg(Color::DarkGray),
-        ));
+        enc_spans.push(Span::styled("  (Ctrl+T : cycle)", Style::default().fg(Color::DarkGray)));
         lines.push(Line::from(enc_spans));
 
         f.render_widget(Paragraph::new(lines).block(block), area);
@@ -965,17 +911,10 @@ impl ImportPanel {
                                     .bg(Color::Cyan)
                                     .add_modifier(Modifier::BOLD),
                             ),
-                            Span::styled(
-                                suffix,
-                                Style::default().fg(Color::Black).bg(Color::Cyan),
-                            ),
+                            Span::styled(suffix, Style::default().fg(Color::Black).bg(Color::Cyan)),
                         ])
                     } else {
-                        let name_color = if col.checked {
-                            Color::White
-                        } else {
-                            Color::DarkGray
-                        };
+                        let name_color = if col.checked { Color::White } else { Color::DarkGray };
                         Line::from(vec![
                             Span::styled(
                                 format!("{check} "),
@@ -1008,19 +947,14 @@ impl ImportPanel {
                 );
                 (t, fp.column_warning.as_deref())
             }
-            _ => (
-                format!(" Aperçu ({PREVIEW_MAX_ROWS} premières lignes) "),
-                None,
-            ),
+            _ => (format!(" Aperçu ({PREVIEW_MAX_ROWS} premières lignes) "), None),
         };
 
         let mut title_spans = vec![Span::styled(title, Style::default().fg(Color::Cyan))];
         if let Some(w) = warn {
             title_spans.push(Span::styled(
                 format!(" {w} "),
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
             ));
         }
 
@@ -1033,17 +967,16 @@ impl ImportPanel {
             PreviewState::Empty => {
                 let p = Paragraph::new(Span::styled(
                     "Indique un fichier existant pour afficher l'aperçu des 5 premières lignes.",
-                    Style::default()
-                        .fg(Color::DarkGray)
-                        .add_modifier(Modifier::ITALIC),
+                    Style::default().fg(Color::DarkGray).add_modifier(Modifier::ITALIC),
                 ))
                 .block(block);
                 f.render_widget(p, area);
             }
             PreviewState::Message(msg) => {
-                let p = Paragraph::new(Span::styled(msg.clone(), Style::default().fg(Color::Yellow)))
-                    .wrap(Wrap { trim: true })
-                    .block(block);
+                let p =
+                    Paragraph::new(Span::styled(msg.clone(), Style::default().fg(Color::Yellow)))
+                        .wrap(Wrap { trim: true })
+                        .block(block);
                 f.render_widget(p, area);
             }
             PreviewState::Ready(fp) => {
@@ -1083,11 +1016,8 @@ impl ImportPanel {
                         } else {
                             format!("col_{}", idx + 1)
                         };
-                        Cell::from(truncate_cell(&label, 28)).style(
-                            Style::default()
-                                .fg(Color::Yellow)
-                                .add_modifier(Modifier::BOLD),
-                        )
+                        Cell::from(truncate_cell(&label, 28))
+                            .style(Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD))
                     })
                     .collect();
 
@@ -1102,9 +1032,7 @@ impl ImportPanel {
                                 Cell::from(truncate_cell(&clean, 32))
                             }
                             Some(None) => Cell::from("NULL").style(
-                                Style::default()
-                                    .fg(Color::DarkGray)
-                                    .add_modifier(Modifier::ITALIC),
+                                Style::default().fg(Color::DarkGray).add_modifier(Modifier::ITALIC),
                             ),
                             None => Cell::from("∅").style(Style::default().fg(Color::Red)),
                         });
@@ -1113,9 +1041,8 @@ impl ImportPanel {
                     .collect();
 
                 let width_pct = (100 / col_count.max(1) as u16).max(8);
-                let widths: Vec<Constraint> = (0..col_count)
-                    .map(|_| Constraint::Percentage(width_pct))
-                    .collect();
+                let widths: Vec<Constraint> =
+                    (0..col_count).map(|_| Constraint::Percentage(width_pct)).collect();
 
                 let table = Table::new(body_rows, widths)
                     .header(Row::new(header_cells))
@@ -1158,14 +1085,9 @@ impl ImportPanel {
             let p = Paragraph::new(Line::from(vec![
                 Span::styled(
                     format!("⏳ {label}"),
-                    Style::default()
-                        .fg(Color::Green)
-                        .add_modifier(Modifier::BOLD),
+                    Style::default().fg(Color::Green).add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(
-                    "  ·  Échap pour annuler",
-                    Style::default().fg(Color::Gray),
-                ),
+                Span::styled("  ·  Échap pour annuler", Style::default().fg(Color::Gray)),
             ]))
             .wrap(Wrap { trim: true });
             f.render_widget(p, area);
@@ -1205,9 +1127,5 @@ impl ImportPanel {
 pub(super) fn truncate_cell(s: &str, max_chars: usize) -> String {
     let mut chars = s.chars();
     let collected: String = chars.by_ref().take(max_chars).collect();
-    if chars.next().is_some() {
-        format!("{collected}…")
-    } else {
-        collected
-    }
+    if chars.next().is_some() { format!("{collected}…") } else { collected }
 }

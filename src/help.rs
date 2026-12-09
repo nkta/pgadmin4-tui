@@ -484,11 +484,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
         keys: "f",
         description: "Filtrer les résultats (texte, col:texte, col=valeur, col:null)",
     },
-    Shortcut {
-        group: HelpGroup::Results,
-        keys: "F",
-        description: "Effacer le filtre actif",
-    },
+    Shortcut { group: HelpGroup::Results, keys: "F", description: "Effacer le filtre actif" },
     Shortcut {
         group: HelpGroup::Results,
         keys: "C",
@@ -812,10 +808,8 @@ impl HelpPanel {
             KeyCode::Esc => {
                 self.filter.clear();
                 self.filtering = false;
-                self.scroll = self
-                    .active_group
-                    .map(|g| group_offset(&build_rows(""), g))
-                    .unwrap_or(0);
+                self.scroll =
+                    self.active_group.map(|g| group_offset(&build_rows(""), g)).unwrap_or(0);
             }
             KeyCode::Enter => {
                 self.filtering = false;
@@ -903,9 +897,8 @@ pub fn shortcut_matches(shortcut: &Shortcut, filter: &str) -> bool {
 pub fn build_rows(filter: &str) -> Vec<HelpRow> {
     let mut rows = Vec::new();
     for &group in HelpGroup::ALL {
-        let matched: Vec<&'static Shortcut> = all_shortcuts()
-            .filter(|s| s.group == group && shortcut_matches(s, filter))
-            .collect();
+        let matched: Vec<&'static Shortcut> =
+            all_shortcuts().filter(|s| s.group == group && shortcut_matches(s, filter)).collect();
         if matched.is_empty() {
             continue;
         }
@@ -1046,7 +1039,11 @@ pub fn draw(f: &mut Frame, help: &mut HelpPanel, area: Rect) {
     }
 }
 
-fn render_row(row: &HelpRow, active_group: Option<HelpGroup>, key_col_width: usize) -> Line<'static> {
+fn render_row(
+    row: &HelpRow,
+    active_group: Option<HelpGroup>,
+    key_col_width: usize,
+) -> Line<'static> {
     match row {
         HelpRow::Spacer => Line::raw(""),
         HelpRow::Header { group, count } => {
@@ -1127,7 +1124,10 @@ mod tests {
         let rows_editor = build_rows("editeur autocompletion");
         assert!(entry_count(&rows_editor) >= 1);
         assert!(rows_editor.iter().all(|r| match r {
-            HelpRow::Header { group, .. } => *group == HelpGroup::Editor || *group == HelpGroup::Global || *group == HelpGroup::Tree,
+            HelpRow::Header { group, .. } =>
+                *group == HelpGroup::Editor
+                    || *group == HelpGroup::Global
+                    || *group == HelpGroup::Tree,
             HelpRow::Entry(s) => shortcut_matches(s, "editeur autocompletion"),
             HelpRow::Spacer => true,
         }));
@@ -1138,10 +1138,7 @@ mod tests {
 
     #[test]
     fn keys_handle_filtering_scrolling_and_closing() {
-        let mut panel = HelpPanel {
-            last_view_height: 10,
-            ..Default::default()
-        };
+        let mut panel = HelpPanel { last_view_height: 10, ..Default::default() };
         panel.open_for(HelpGroup::Global);
         assert_eq!(panel.scroll, 0);
 
@@ -1304,13 +1301,8 @@ mod tests {
         let backend = TestBackend::new(100, 30);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
-        let rendered: String = terminal
-            .backend()
-            .buffer()
-            .content()
-            .iter()
-            .map(|c| c.symbol())
-            .collect();
+        let rendered: String =
+            terminal.backend().buffer().content().iter().map(|c| c.symbol()).collect();
         assert!(rendered.contains("Aide · Raccourcis clavier"));
         assert!(rendered.contains("Arbre (Navigateur)"));
         assert!(rendered.contains("contexte actif"));

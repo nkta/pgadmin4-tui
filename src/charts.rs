@@ -30,13 +30,8 @@ use crate::tabs::ConnKey;
 pub const HISTORY_LEN: usize = 60;
 
 /// Noms des graphiques demandés au template `dashboard_stats.sql` de pgAdmin4.
-pub const CHART_NAMES: [&str; 5] = [
-    "session_stats",
-    "tps_stats",
-    "ti_stats",
-    "to_stats",
-    "bio_stats",
-];
+pub const CHART_NAMES: [&str; 5] =
+    ["session_stats", "tps_stats", "ti_stats", "to_stats", "bio_stats"];
 
 /// Périmètre des statistiques affichées dans le tableau de bord.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -495,11 +490,8 @@ pub fn format_rate(v: f64) -> String {
 /// Construit la ligne d'aide contextuelle du tableau de bord (actions session + touche `g`),
 /// adaptée à la largeur disponible pour éviter toute troncature sur un terminal 80 colonnes.
 pub fn dashboard_hint_line(tab: Tab, charts_visible: bool, width: u16) -> String {
-    let toggle_full = if charts_visible {
-        "g : masquer graphiques"
-    } else {
-        "g : afficher graphiques"
-    };
+    let toggle_full =
+        if charts_visible { "g : masquer graphiques" } else { "g : afficher graphiques" };
     match crate::sessions::dashboard_hint(tab) {
         Some(sess) => {
             let full = format!("{sess} · {toggle_full}");
@@ -620,24 +612,36 @@ fn draw_sessions_chart(f: &mut Frame, charts: &DashboardCharts, area: Rect) {
         Some(ChartScope::Database { name, .. }) => format!(" ({name})"),
         _ => String::new(),
     };
-    let current = charts
-        .last_sessions()
-        .map_or_else(|| "…".into(), |p| format_count(p.total));
+    let current = charts.last_sessions().map_or_else(|| "…".into(), |p| format_count(p.total));
     let title = Line::from(vec![
         Span::styled(
             format!(" Sessions{scope_tag} "),
             Style::default().fg(Color::White).add_modifier(Modifier::BOLD),
         ),
-        Span::styled(format!("{current} "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            format!("{current} "),
+            Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+        ),
     ]);
 
     let bottom = match charts.last_sessions() {
         Some(p) => Line::from(vec![
-            Span::styled(format!(" tot {} ", format_count(p.total)), Style::default().fg(Color::Cyan)),
-            Span::styled(format!("act {} ", format_count(p.active)), Style::default().fg(Color::Green)),
-            Span::styled(format!("inact {} ", format_count(p.idle)), Style::default().fg(Color::Yellow)),
+            Span::styled(
+                format!(" tot {} ", format_count(p.total)),
+                Style::default().fg(Color::Cyan),
+            ),
+            Span::styled(
+                format!("act {} ", format_count(p.active)),
+                Style::default().fg(Color::Green),
+            ),
+            Span::styled(
+                format!("inact {} ", format_count(p.idle)),
+                Style::default().fg(Color::Yellow),
+            ),
         ]),
-        None => Line::from(Span::styled(" tot · act · inact ", Style::default().fg(Color::DarkGray))),
+        None => {
+            Line::from(Span::styled(" tot · act · inact ", Style::default().fg(Color::DarkGray)))
+        }
     };
 
     let total = aligned_points(charts.sessions.iter().map(|p| p.total), charts.capacity);
@@ -653,11 +657,7 @@ fn draw_sessions_chart(f: &mut Frame, charts: &DashboardCharts, area: Rect) {
         charts.capacity,
         max_y,
         charts.sessions.is_empty(),
-        &[
-            (&total, Color::Cyan),
-            (&idle, Color::Yellow),
-            (&active, Color::Green),
-        ],
+        &[(&total, Color::Cyan), (&idle, Color::Yellow), (&active, Color::Green)],
     );
 }
 
@@ -667,13 +667,22 @@ fn draw_tps_chart(f: &mut Frame, charts: &DashboardCharts, area: Rect) {
         .map_or_else(|| "…".into(), |p| format!("{}/s", format_rate(p.transactions)));
     let title = Line::from(vec![
         Span::styled(" TPS ", Style::default().fg(Color::White).add_modifier(Modifier::BOLD)),
-        Span::styled(format!("{current} "), Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            format!("{current} "),
+            Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+        ),
     ]);
 
     let bottom = match charts.last_tps() {
         Some(p) => Line::from(vec![
-            Span::styled(format!(" com {} ", format_rate(p.commits)), Style::default().fg(Color::Green)),
-            Span::styled(format!("rbk {} ", format_rate(p.rollbacks)), Style::default().fg(Color::Red)),
+            Span::styled(
+                format!(" com {} ", format_rate(p.commits)),
+                Style::default().fg(Color::Green),
+            ),
+            Span::styled(
+                format!("rbk {} ", format_rate(p.rollbacks)),
+                Style::default().fg(Color::Red),
+            ),
         ]),
         None => Line::from(Span::styled(" com · rbk ", Style::default().fg(Color::DarkGray))),
     };
@@ -691,11 +700,7 @@ fn draw_tps_chart(f: &mut Frame, charts: &DashboardCharts, area: Rect) {
         charts.capacity,
         max_y,
         charts.tps.is_empty(),
-        &[
-            (&total, Color::Cyan),
-            (&commits, Color::Green),
-            (&rollbacks, Color::Red),
-        ],
+        &[(&total, Color::Cyan), (&commits, Color::Green), (&rollbacks, Color::Red)],
     );
 }
 
@@ -705,14 +710,26 @@ fn draw_tuples_in_chart(f: &mut Frame, charts: &DashboardCharts, area: Rect) {
         .map_or_else(|| "…".into(), |p| format!("{}/s", format_rate(p.total())));
     let title = Line::from(vec![
         Span::styled(" Tuples in ", Style::default().fg(Color::White).add_modifier(Modifier::BOLD)),
-        Span::styled(format!("{current} "), Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            format!("{current} "),
+            Style::default().fg(Color::Green).add_modifier(Modifier::BOLD),
+        ),
     ]);
 
     let bottom = match charts.last_tuples_in() {
         Some(p) => Line::from(vec![
-            Span::styled(format!(" ins {} ", format_rate(p.inserts)), Style::default().fg(Color::Green)),
-            Span::styled(format!("upd {} ", format_rate(p.updates)), Style::default().fg(Color::Yellow)),
-            Span::styled(format!("del {} ", format_rate(p.deletes)), Style::default().fg(Color::Red)),
+            Span::styled(
+                format!(" ins {} ", format_rate(p.inserts)),
+                Style::default().fg(Color::Green),
+            ),
+            Span::styled(
+                format!("upd {} ", format_rate(p.updates)),
+                Style::default().fg(Color::Yellow),
+            ),
+            Span::styled(
+                format!("del {} ", format_rate(p.deletes)),
+                Style::default().fg(Color::Red),
+            ),
         ]),
         None => Line::from(Span::styled(" ins · upd · del ", Style::default().fg(Color::DarkGray))),
     };
@@ -730,11 +747,7 @@ fn draw_tuples_in_chart(f: &mut Frame, charts: &DashboardCharts, area: Rect) {
         charts.capacity,
         max_y,
         charts.tuples_in.is_empty(),
-        &[
-            (&inserts, Color::Green),
-            (&updates, Color::Yellow),
-            (&deletes, Color::Red),
-        ],
+        &[(&inserts, Color::Green), (&updates, Color::Yellow), (&deletes, Color::Red)],
     );
 }
 
@@ -743,14 +756,26 @@ fn draw_tuples_out_chart(f: &mut Frame, charts: &DashboardCharts, area: Rect) {
         .last_tuples_out()
         .map_or_else(|| "…".into(), |p| format!("{}/s", format_rate(p.total())));
     let title = Line::from(vec![
-        Span::styled(" Tuples out ", Style::default().fg(Color::White).add_modifier(Modifier::BOLD)),
-        Span::styled(format!("{current} "), Style::default().fg(Color::Magenta).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            " Tuples out ",
+            Style::default().fg(Color::White).add_modifier(Modifier::BOLD),
+        ),
+        Span::styled(
+            format!("{current} "),
+            Style::default().fg(Color::Magenta).add_modifier(Modifier::BOLD),
+        ),
     ]);
 
     let bottom = match charts.last_tuples_out() {
         Some(p) => Line::from(vec![
-            Span::styled(format!(" fet {} ", format_rate(p.fetched)), Style::default().fg(Color::Cyan)),
-            Span::styled(format!("ret {} ", format_rate(p.returned)), Style::default().fg(Color::Magenta)),
+            Span::styled(
+                format!(" fet {} ", format_rate(p.fetched)),
+                Style::default().fg(Color::Cyan),
+            ),
+            Span::styled(
+                format!("ret {} ", format_rate(p.returned)),
+                Style::default().fg(Color::Magenta),
+            ),
         ]),
         None => Line::from(Span::styled(" fet · ret ", Style::default().fg(Color::DarkGray))),
     };
@@ -787,13 +812,22 @@ fn draw_block_io_chart(f: &mut Frame, charts: &DashboardCharts, area: Rect) {
     };
     let title = Line::from(vec![
         Span::styled(" Block I/O ", Style::default().fg(Color::White).add_modifier(Modifier::BOLD)),
-        Span::styled(format!("{current} "), Style::default().fg(Color::LightGreen).add_modifier(Modifier::BOLD)),
+        Span::styled(
+            format!("{current} "),
+            Style::default().fg(Color::LightGreen).add_modifier(Modifier::BOLD),
+        ),
     ]);
 
     let bottom = match charts.last_block_io() {
         Some(p) => Line::from(vec![
-            Span::styled(format!(" cache {} ", format_rate(p.hits)), Style::default().fg(Color::Green)),
-            Span::styled(format!("disq {} ", format_rate(p.reads)), Style::default().fg(Color::LightRed)),
+            Span::styled(
+                format!(" cache {} ", format_rate(p.hits)),
+                Style::default().fg(Color::Green),
+            ),
+            Span::styled(
+                format!("disq {} ", format_rate(p.reads)),
+                Style::default().fg(Color::LightRed),
+            ),
         ]),
         None => Line::from(Span::styled(" cache · disq ", Style::default().fg(Color::DarkGray))),
     };
@@ -872,10 +906,8 @@ where
         return Vec::new();
     }
     let start_x = capacity.saturating_sub(n);
-    let mut pts: Vec<(f64, f64)> = iter
-        .enumerate()
-        .map(|(i, y)| ((start_x + i) as f64, y.max(0.0)))
-        .collect();
+    let mut pts: Vec<(f64, f64)> =
+        iter.enumerate().map(|(i, y)| ((start_x + i) as f64, y.max(0.0))).collect();
     if pts.len() == 1 {
         let (x, y) = pts[0];
         pts.insert(0, ((x - 0.5).max(0.0), y));
@@ -884,10 +916,7 @@ where
 }
 
 fn max_of(series: &[&[(f64, f64)]]) -> f64 {
-    series
-        .iter()
-        .flat_map(|pts| pts.iter().map(|(_, y)| *y))
-        .fold(0.0_f64, f64::max)
+    series.iter().flat_map(|pts| pts.iter().map(|(_, y)| *y)).fold(0.0_f64, f64::max)
 }
 
 #[cfg(test)]
@@ -920,7 +949,8 @@ mod tests {
     }
 
     fn make_server(name: &str, dbname: &str) -> Server {
-        Server { group: None,
+        Server {
+            group: None,
             name: name.into(),
             host: "localhost".into(),
             port: 5432,
@@ -1126,14 +1156,8 @@ mod tests {
                     Some("ti_stats".into()),
                     Some(r#"{"Inserts": 100, "Updates": null, "Deletes": "12"}"#.into()),
                 ],
-                vec![
-                    Some("to_stats".into()),
-                    Some(r#"{"Fetched": 500, "Returned": 2500}"#.into()),
-                ],
-                vec![
-                    Some("bio_stats".into()),
-                    Some(r#"{"Reads": 42, "Hits": 9958}"#.into()),
-                ],
+                vec![Some("to_stats".into()), Some(r#"{"Fetched": 500, "Returned": 2500}"#.into())],
+                vec![Some("bio_stats".into()), Some(r#"{"Reads": 42, "Hits": 9958}"#.into())],
             ],
             ..Default::default()
         };
@@ -1227,7 +1251,11 @@ mod tests {
         for name in CHART_NAMES {
             assert!(sql_srv.contains(name), "manque {name}");
         }
-        assert!(!sql_srv.contains("WHERE datname = (SELECT datname FROM pg_catalog.pg_database WHERE oid ="));
+        assert!(
+            !sql_srv.contains(
+                "WHERE datname = (SELECT datname FROM pg_catalog.pg_database WHERE oid ="
+            )
+        );
 
         let sql_db = tpl
             .render(
@@ -1284,9 +1312,7 @@ mod tests {
     fn app_dashboard_key_g_scope_and_multiterminal_draw() {
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-        let cfg = crate::config::Config {
-            servers: vec![make_server("local", "postgres")],
-        };
+        let cfg = crate::config::Config { servers: vec![make_server("local", "postgres")] };
         let mut app = crate::app::App::new(cfg).unwrap();
         let key = |c: char| KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE);
 
@@ -1294,10 +1320,7 @@ mod tests {
         app.on_key(key('d'));
         assert_eq!(app.view, crate::app::View::Dashboard);
         assert_eq!(app.focus, crate::app::Focus::Results);
-        assert_eq!(
-            app.dashboard.charts.scope,
-            Some(ChartScope::Server { name: "local".into() })
-        );
+        assert_eq!(app.dashboard.charts.scope, Some(ChartScope::Server { name: "local".into() }));
         assert!(app.dashboard.charts.visible);
 
         // 2. Touche `g` dans le tableau de bord masque puis réaffiche les graphiques.
@@ -1309,9 +1332,7 @@ mod tests {
         // 3. Alimente quelques points puis dessine l'UI complète sur plusieurs tailles.
         let t0 = Instant::now();
         for i in 0..4 {
-            app.dashboard
-                .charts
-                .record(sample_raw(i as f64), t0 + Duration::from_secs(i * 2));
+            app.dashboard.charts.record(sample_raw(i as f64), t0 + Duration::from_secs(i * 2));
         }
         for (w, h) in [(120, 36), (80, 24), (60, 18), (40, 12)] {
             let mut term = Terminal::new(TestBackend::new(w, h)).unwrap();
@@ -1321,8 +1342,7 @@ mod tests {
         // 4. Ferme le tableau de bord, ajoute un nœud base et rouvre sur la base.
         app.on_key(key('d'));
         assert_eq!(app.view, crate::app::View::Query);
-        app.nodes
-            .push(make_node(NodeKind::Database, "demo", 0, Some("demo"), Some(16384)));
+        app.nodes.push(make_node(NodeKind::Database, "demo", 0, Some("demo"), Some(16384)));
         app.selected = 1;
         app.focus = crate::app::Focus::Tree;
         app.on_key(key('d'));
@@ -1359,14 +1379,10 @@ mod tests {
 
             // 3. Deux mesures consécutives filtrées sur la base `demo` avec activité entre les deux.
             let mut charts = DashboardCharts::new();
-            charts.set_scope(Some(ChartScope::Database {
-                name: "demo".into(),
-                oid: demo_oid,
-            }));
+            charts.set_scope(Some(ChartScope::Database { name: "demo".into(), oid: demo_oid }));
 
-            let snap1 = crate::dashboard::fetch(&db, &tpl, Tab::Activity, Some(demo_oid))
-                .await
-                .unwrap();
+            let snap1 =
+                crate::dashboard::fetch(&db, &tpl, Tab::Activity, Some(demo_oid)).await.unwrap();
             charts.record(snap1.metrics, snap1.at);
             assert_eq!(charts.sessions.len(), 1);
             assert!(charts.tps.is_empty());
@@ -1377,9 +1393,8 @@ mod tests {
             }
             tokio::time::sleep(Duration::from_millis(150)).await;
 
-            let snap2 = crate::dashboard::fetch(&db, &tpl, Tab::Activity, Some(demo_oid))
-                .await
-                .unwrap();
+            let snap2 =
+                crate::dashboard::fetch(&db, &tpl, Tab::Activity, Some(demo_oid)).await.unwrap();
             charts.record(snap2.metrics, snap2.at);
 
             assert_eq!(charts.sessions.len(), 2);
@@ -1397,9 +1412,7 @@ mod tests {
 
             // Vérifie aussi que les onglets filtrables par `did` passent bien avec `Some(demo_oid)`.
             for tab in Tab::ALL {
-                let snap = crate::dashboard::fetch(&db, &tpl, tab, Some(demo_oid))
-                    .await
-                    .unwrap();
+                let snap = crate::dashboard::fetch(&db, &tpl, tab, Some(demo_oid)).await.unwrap();
                 assert!(!snap.table.columns.is_empty());
             }
         });

@@ -14,7 +14,9 @@ use std::collections::BTreeMap;
 use anyhow::{Result, anyhow};
 
 use crate::db::Db;
-use crate::edit::{DeleteRequest, UpdateRequest, build_delete_sql, format_pk_summary, qualified_table};
+use crate::edit::{
+    DeleteRequest, UpdateRequest, build_delete_sql, format_pk_summary, qualified_table,
+};
 use crate::templates::quote_ident;
 
 /// Modifications d'une ligne : valeurs de clé d'origine et nouvelles valeurs par colonne.
@@ -102,7 +104,11 @@ impl PendingChanges {
     pub fn discard(&mut self) -> String {
         let n = self.count();
         self.clear();
-        if n == 0 { "Aucune modification en attente.".into() } else { format!("{n} modification(s) abandonnée(s).") }
+        if n == 0 {
+            "Aucune modification en attente.".into()
+        } else {
+            format!("{n} modification(s) abandonnée(s).")
+        }
     }
 
     fn clear(&mut self) {
@@ -132,7 +138,9 @@ impl PendingChanges {
 
     fn check_target(&mut self, target: BatchTarget) -> Result<(), String> {
         match &self.target {
-            Some(t) if *t != target => Err("Le lot vise une autre table : Ctrl+S ou U d'abord.".into()),
+            Some(t) if *t != target => {
+                Err("Le lot vise une autre table : Ctrl+S ou U d'abord.".into())
+            }
             _ => {
                 self.target = Some(target);
                 Ok(())
@@ -143,7 +151,8 @@ impl PendingChanges {
     /// Ajoute une modification de cellule. `original` = valeur actuelle en base (dans la grille).
     pub fn queue_update(&mut self, req: UpdateRequest, original: Option<String>) -> String {
         if self.deletes.contains_key(&req.row_idx) {
-            return "Ligne marquée pour suppression : u pour annuler la suppression d'abord.".into();
+            return "Ligne marquée pour suppression : u pour annuler la suppression d'abord."
+                .into();
         }
         let target = BatchTarget {
             server: req.server,
@@ -178,7 +187,10 @@ impl PendingChanges {
         let msg = if reverted {
             format!("« {col} » revient à sa valeur d'origine.")
         } else {
-            format!("« {col} » modifiée (en attente) · {} modification(s) · Ctrl+S pour enregistrer.", self.count())
+            format!(
+                "« {col} » modifiée (en attente) · {} modification(s) · Ctrl+S pour enregistrer.",
+                self.count()
+            )
         };
         self.undo.push(Undo::Cell { row, col, previous });
         self.forget_target_if_empty();
@@ -206,7 +218,10 @@ impl PendingChanges {
         let summary = format_pk_summary(&req.pk_cols, &req.params);
         self.deletes.insert(row, req.params);
         self.undo.push(Undo::Delete { row, removed });
-        format!("Ligne ({summary}) marquée pour suppression · {} modification(s) · Ctrl+S pour enregistrer.", self.count())
+        format!(
+            "Ligne ({summary}) marquée pour suppression · {} modification(s) · Ctrl+S pour enregistrer.",
+            self.count()
+        )
     }
 
     /// Annule la dernière modification en attente.
@@ -313,7 +328,9 @@ pub fn preview_sql(batch: &Batch) -> Vec<String> {
         }
     }
     for _ in batch.deletes.values() {
-        if let Ok(sql) = build_delete_sql(&batch.target.schema, &batch.target.table, &batch.target.pk_cols) {
+        if let Ok(sql) =
+            build_delete_sql(&batch.target.schema, &batch.target.table, &batch.target.pk_cols)
+        {
             out.push(format!("{sql};"));
         }
     }

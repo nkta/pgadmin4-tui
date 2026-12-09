@@ -33,12 +33,17 @@ impl KeySpec {
     /// Forme normalisée d'un événement clavier : pour un caractère, Maj est déjà portée par
     /// le caractère lui-même (`A`), on l'ignore donc.
     fn from_event(key: &KeyEvent) -> Self {
-        let mut mods = key.modifiers & (KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SHIFT);
+        let mut mods =
+            key.modifiers & (KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SHIFT);
         let code = match key.code {
             KeyCode::Char(c) => {
                 mods.remove(KeyModifiers::SHIFT);
                 // Les terminaux envoient Ctrl+A en minuscule ou majuscule selon les cas.
-                if mods.contains(KeyModifiers::CONTROL) { KeyCode::Char(c.to_ascii_lowercase()) } else { KeyCode::Char(c) }
+                if mods.contains(KeyModifiers::CONTROL) {
+                    KeyCode::Char(c.to_ascii_lowercase())
+                } else {
+                    KeyCode::Char(c)
+                }
             }
             KeyCode::BackTab => {
                 mods.remove(KeyModifiers::SHIFT);
@@ -59,7 +64,12 @@ impl KeySpec {
         if self.code == KeyCode::BackTab {
             mods.insert(KeyModifiers::SHIFT);
         }
-        KeyEvent { code: self.code, modifiers: mods, kind: KeyEventKind::Press, state: KeyEventState::NONE }
+        KeyEvent {
+            code: self.code,
+            modifiers: mods,
+            kind: KeyEventKind::Press,
+            state: KeyEventState::NONE,
+        }
     }
 
     /// Simple caractère tapé sans Ctrl ni Alt : interdit comme touche tapée.
@@ -83,7 +93,9 @@ impl KeySpec {
         parts.push(match self.code {
             KeyCode::Char(' ') => "Espace".into(),
             // Avec Ctrl, la casse est ignorée : on affiche la majuscule (`Ctrl+E`).
-            KeyCode::Char(c) if self.mods.contains(KeyModifiers::CONTROL) => c.to_uppercase().to_string(),
+            KeyCode::Char(c) if self.mods.contains(KeyModifiers::CONTROL) => {
+                c.to_uppercase().to_string()
+            }
             KeyCode::Char(c) => c.to_string(),
             KeyCode::F(n) => format!("F{n}"),
             KeyCode::Enter => "Entrée".into(),
@@ -149,7 +161,9 @@ pub fn parse_key(s: &str) -> Result<KeySpec> {
         "right" | "droite" => KeyCode::Right,
         "space" | "espace" => KeyCode::Char(' '),
         f if f.len() >= 2 && f.starts_with('f') && f[1..].chars().all(|c| c.is_ascii_digit()) => {
-            let n: u8 = f[1..].parse().map_err(|_| anyhow!("touche de fonction invalide « {key_part} »"))?;
+            let n: u8 = f[1..]
+                .parse()
+                .map_err(|_| anyhow!("touche de fonction invalide « {key_part} »"))?;
             if !(1..=24).contains(&n) {
                 bail!("touche de fonction invalide « {key_part} »");
             }
@@ -160,7 +174,10 @@ pub fn parse_key(s: &str) -> Result<KeySpec> {
             match (chars.next(), chars.next()) {
                 (Some(c), None) => {
                     // Maj+lettre = la majuscule ; avec Ctrl, la casse est normalisée en minuscule.
-                    if mods.contains(KeyModifiers::SHIFT) && c.is_alphabetic() && !mods.contains(KeyModifiers::CONTROL) {
+                    if mods.contains(KeyModifiers::SHIFT)
+                        && c.is_alphabetic()
+                        && !mods.contains(KeyModifiers::CONTROL)
+                    {
                         mods.remove(KeyModifiers::SHIFT);
                         KeyCode::Char(c.to_uppercase().next().unwrap_or(c))
                     } else if mods.contains(KeyModifiers::CONTROL) {
@@ -265,9 +282,18 @@ mod tests {
 
     #[test]
     fn analyse_des_touches() {
-        assert_eq!(parse_key("ctrl+e").unwrap(), KeySpec { code: KeyCode::Char('e'), mods: KeyModifiers::CONTROL });
-        assert_eq!(parse_key("Ctrl+E").unwrap(), KeySpec { code: KeyCode::Char('e'), mods: KeyModifiers::CONTROL });
-        assert_eq!(parse_key("F5").unwrap(), KeySpec { code: KeyCode::F(5), mods: KeyModifiers::NONE });
+        assert_eq!(
+            parse_key("ctrl+e").unwrap(),
+            KeySpec { code: KeyCode::Char('e'), mods: KeyModifiers::CONTROL }
+        );
+        assert_eq!(
+            parse_key("Ctrl+E").unwrap(),
+            KeySpec { code: KeyCode::Char('e'), mods: KeyModifiers::CONTROL }
+        );
+        assert_eq!(
+            parse_key("F5").unwrap(),
+            KeySpec { code: KeyCode::F(5), mods: KeyModifiers::NONE }
+        );
         assert_eq!(
             parse_key("alt+shift+f").unwrap(),
             KeySpec { code: KeyCode::Char('F'), mods: KeyModifiers::ALT }
@@ -276,7 +302,10 @@ mod tests {
             parse_key("ctrl+pagedown").unwrap(),
             KeySpec { code: KeyCode::PageDown, mods: KeyModifiers::CONTROL }
         );
-        assert_eq!(parse_key("ctrl++").unwrap(), KeySpec { code: KeyCode::Char('+'), mods: KeyModifiers::CONTROL });
+        assert_eq!(
+            parse_key("ctrl++").unwrap(),
+            KeySpec { code: KeyCode::Char('+'), mods: KeyModifiers::CONTROL }
+        );
         assert_eq!(parse_key("S").unwrap().code, KeyCode::Char('S'));
         assert!(parse_key("hyper+x").is_err());
         assert!(parse_key("f99").is_err());
@@ -285,7 +314,10 @@ mod tests {
 
     #[test]
     fn traduction() {
-        let km = Keymap::from_toml("[raccourcis]\n\"ctrl+e\" = \"f5\"\n\"f6\" = \"ctrl+t\"\n\"alt+s\" = \"S\"\n").unwrap();
+        let km = Keymap::from_toml(
+            "[raccourcis]\n\"ctrl+e\" = \"f5\"\n\"f6\" = \"ctrl+t\"\n\"alt+s\" = \"S\"\n",
+        )
+        .unwrap();
         let out = km.translate(ev(KeyCode::Char('e'), KeyModifiers::CONTROL));
         assert_eq!((out.code, out.modifiers), (KeyCode::F(5), KeyModifiers::NONE));
         // Certains terminaux envoient la majuscule avec Ctrl.
@@ -312,8 +344,12 @@ mod tests {
 
     #[test]
     fn affichage_et_entrees() {
-        let km = Keymap::from_toml("[raccourcis]\n\"ctrl+e\" = \"f5\"\n\"f6\" = \"ctrl+t\"\n").unwrap();
-        assert_eq!(km.entries(), vec![("Ctrl+E".into(), "F5".into()), ("F6".into(), "Ctrl+T".into())]);
+        let km =
+            Keymap::from_toml("[raccourcis]\n\"ctrl+e\" = \"f5\"\n\"f6\" = \"ctrl+t\"\n").unwrap();
+        assert_eq!(
+            km.entries(),
+            vec![("Ctrl+E".into(), "F5".into()), ("F6".into(), "Ctrl+T".into())]
+        );
     }
 
     #[test]

@@ -69,14 +69,20 @@ fn function_metadata_only_generates_alter_with_signature_not_create_or_replace()
     edit.schema = "ventes".into();
     edit.comment = "L'addition".into();
 
-    let sql = render_function_update(&tpl(), 170000, &orig, &edit)
-        .unwrap()
-        .expect("SQL attendu");
+    let sql = render_function_update(&tpl(), 170000, &orig, &edit).unwrap().expect("SQL attendu");
     assert!(!sql.contains("CREATE OR REPLACE"), "ne doit pas recréer :\n{sql}");
-    assert!(sql.contains("ALTER FUNCTION public.calc_total(integer, numeric)\n    RENAME TO \"Calc Total\";"));
-    assert!(sql.contains("ALTER FUNCTION public.\"Calc Total\"(integer, numeric)\n    OWNER TO app_user;"));
-    assert!(sql.contains("ALTER FUNCTION public.\"Calc Total\"(integer, numeric)\n    SET SCHEMA ventes;"));
-    assert!(sql.contains("COMMENT ON FUNCTION ventes.\"Calc Total\"(integer, numeric)\n    IS 'L''addition';"));
+    assert!(sql.contains(
+        "ALTER FUNCTION public.calc_total(integer, numeric)\n    RENAME TO \"Calc Total\";"
+    ));
+    assert!(sql.contains(
+        "ALTER FUNCTION public.\"Calc Total\"(integer, numeric)\n    OWNER TO app_user;"
+    ));
+    assert!(sql.contains(
+        "ALTER FUNCTION public.\"Calc Total\"(integer, numeric)\n    SET SCHEMA ventes;"
+    ));
+    assert!(sql.contains(
+        "COMMENT ON FUNCTION ventes.\"Calc Total\"(integer, numeric)\n    IS 'L''addition';"
+    ));
 }
 
 #[test]
@@ -85,7 +91,8 @@ fn function_body_or_attrs_change_generates_create_or_replace_with_safe_dollar_ta
     orig.returns_set = true;
     orig.rows = "1000".into();
     let mut edit = func_edit_from(&orig);
-    edit.body = "\nBEGIN\n    -- contient $BODY$ dans le corps\n    RETURN NEXT p_id;\nEND;\n".into();
+    edit.body =
+        "\nBEGIN\n    -- contient $BODY$ dans le corps\n    RETURN NEXT p_id;\nEND;\n".into();
     edit.volatility = Volatility::Immutable;
     edit.is_strict = true;
     edit.security_definer = true;
@@ -94,10 +101,10 @@ fn function_body_or_attrs_change_generates_create_or_replace_with_safe_dollar_ta
     edit.rows = "50".into();
     edit.set_params_raw = "search_path = public, pg_temp; work_mem = 64MB".into();
 
-    let sql = render_function_update(&tpl(), 170000, &orig, &edit)
-        .unwrap()
-        .expect("SQL attendu");
-    assert!(sql.contains("CREATE OR REPLACE FUNCTION public.calc_total(p_id integer, p_taux numeric DEFAULT 1.2)"));
+    let sql = render_function_update(&tpl(), 170000, &orig, &edit).unwrap().expect("SQL attendu");
+    assert!(sql.contains(
+        "CREATE OR REPLACE FUNCTION public.calc_total(p_id integer, p_taux numeric DEFAULT 1.2)"
+    ));
     assert!(sql.contains("RETURNS numeric"));
     assert!(sql.contains("LANGUAGE plpgsql"));
     assert!(sql.contains("IMMUTABLE STRICT SECURITY DEFINER"));
@@ -121,9 +128,7 @@ fn procedure_update_uses_procedure_keyword_without_function_only_clauses() {
     edit.security_definer = true;
     edit.comment.clear();
 
-    let sql = render_function_update(&tpl(), 170000, &orig, &edit)
-        .unwrap()
-        .expect("SQL attendu");
+    let sql = render_function_update(&tpl(), 170000, &orig, &edit).unwrap().expect("SQL attendu");
     assert!(sql.contains("CREATE OR REPLACE PROCEDURE public.calc_total(IN p_id integer)"));
     assert!(!sql.contains("RETURNS"));
     assert!(!sql.contains("VOLATILE"));
@@ -162,9 +167,7 @@ fn view_diff_only_options_vs_definition_change() {
     let mut opts = same.clone();
     opts.security_barrier = true;
     opts.check_option = CheckOption::Local;
-    let sql = render_view_update(&tpl(), 170000, &orig, &opts)
-        .unwrap()
-        .unwrap();
+    let sql = render_view_update(&tpl(), 170000, &orig, &opts).unwrap().unwrap();
     assert!(!sql.contains("CREATE OR REPLACE"));
     assert!(sql.contains("ALTER VIEW public.v_clients\n    SET (security_barrier = true);"));
     assert!(sql.contains("ALTER VIEW public.v_clients\n    SET (check_option = local);"));
@@ -172,9 +175,7 @@ fn view_diff_only_options_vs_definition_change() {
     // 3) Définition modifiée → CREATE OR REPLACE VIEW avec WITH (...)
     let mut def_changed = opts.clone();
     def_changed.definition = "SELECT id, nom, actif FROM clients WHERE actif;".into();
-    let sql2 = render_view_update(&tpl(), 170000, &orig, &def_changed)
-        .unwrap()
-        .unwrap();
+    let sql2 = render_view_update(&tpl(), 170000, &orig, &def_changed).unwrap().unwrap();
     assert!(sql2.contains("CREATE OR REPLACE VIEW public.v_clients"));
     assert!(sql2.contains("WITH (security_barrier=true, check_option=local)"));
     assert!(sql2.contains("SELECT id, nom, actif FROM clients WHERE actif;"));
@@ -202,9 +203,8 @@ fn mview_diff_alter_vs_drop_create_warning() {
         tablespace: "fast_ssd".into(),
         definition: "SELECT count(*) AS n FROM clients;".into(),
     };
-    let (sql, drop_create) = render_mview_update(&tpl(), 170000, &orig, &edit_meta)
-        .unwrap()
-        .unwrap();
+    let (sql, drop_create) =
+        render_mview_update(&tpl(), 170000, &orig, &edit_meta).unwrap().unwrap();
     assert!(!drop_create);
     assert!(!sql.contains("DROP MATERIALIZED VIEW"));
     assert!(sql.contains("ALTER MATERIALIZED VIEW public.mv_stats\n    SET TABLESPACE fast_ssd;"));
@@ -213,9 +213,8 @@ fn mview_diff_alter_vs_drop_create_warning() {
     // 2) Définition modifiée → DROP + CREATE avec avertissement + préservation owner/comment
     let mut edit_def = edit_meta.clone();
     edit_def.definition = "SELECT count(*) AS total FROM clients".into();
-    let (sql2, drop_create2) = render_mview_update(&tpl(), 170000, &orig, &edit_def)
-        .unwrap()
-        .unwrap();
+    let (sql2, drop_create2) =
+        render_mview_update(&tpl(), 170000, &orig, &edit_def).unwrap().unwrap();
     assert!(drop_create2);
     assert!(sql2.contains("ATTENTION"));
     assert!(sql2.contains("DROP MATERIALIZED VIEW public.mv_stats;"));
@@ -273,9 +272,7 @@ fn sequence_diff_only_changed_clauses_and_owned_by_quoting() {
     edit.owned_by_raw = "\"Ma Table\".\"Mon Id\"".into();
     edit.comment = "Séquence principale".into();
 
-    let sql = render_sequence_update(&tpl(), 170000, &orig, &edit)
-        .unwrap()
-        .unwrap();
+    let sql = render_sequence_update(&tpl(), 170000, &orig, &edit).unwrap().unwrap();
     assert!(sql.contains("INCREMENT BY 5"));
     assert!(sql.contains("RESTART WITH 100"));
     assert!(sql.contains("CYCLE"));
@@ -288,9 +285,7 @@ fn sequence_diff_only_changed_clauses_and_owned_by_quoting() {
     let mut detach = same.clone();
     detach.owned_by_raw = "NONE".into();
     detach.schema = "archives".into();
-    let sql_detach = render_sequence_update(&tpl(), 170000, &orig, &detach)
-        .unwrap()
-        .unwrap();
+    let sql_detach = render_sequence_update(&tpl(), 170000, &orig, &detach).unwrap().unwrap();
     let pos_none = sql_detach.find("OWNED BY NONE").unwrap();
     let pos_schema = sql_detach.find("SET SCHEMA archives").unwrap();
     assert!(pos_none < pos_schema, "OWNED BY NONE doit venir avant SET SCHEMA :\n{sql_detach}");
@@ -376,9 +371,7 @@ fn index_diff_and_fillfactor_reset_and_validation() {
         fillfactor: "".into(),
         comment: "Index trié".into(),
     };
-    let sql = render_index_update(&tpl(), 170000, &orig, &edit)
-        .unwrap()
-        .unwrap();
+    let sql = render_index_update(&tpl(), 170000, &orig, &edit).unwrap().unwrap();
     assert!(sql.contains("ALTER INDEX public.idx_clients_nom\n    RENAME TO \"Idx Clients\";"));
     assert!(sql.contains("ALTER INDEX public.\"Idx Clients\"\n    SET TABLESPACE ts_fast;"));
     assert!(sql.contains("ALTER INDEX public.\"Idx Clients\"\n    RESET (fillfactor);"));
@@ -507,7 +500,8 @@ async fn live_postgres_alter_all_five_object_types() {
     use crate::config::Server;
     use crate::tls::SslMode;
 
-    let srv = Server { group: None,
+    let srv = Server {
+        group: None,
         name: "test-pg17".into(),
         host: "localhost".into(),
         port: crate::testenv::port(),
@@ -582,9 +576,8 @@ async fn live_postgres_alter_all_five_object_types() {
     };
     let mut fn_edit = func_edit_from(&fn_props);
     fn_edit.comment = "Double un entier".into();
-    let sql_meta = render_function_update(&t, db.version_num, &fn_props, &fn_edit)
-        .unwrap()
-        .unwrap();
+    let sql_meta =
+        render_function_update(&t, db.version_num, &fn_props, &fn_edit).unwrap().unwrap();
     assert!(!sql_meta.contains("CREATE OR REPLACE"));
     execute_alter_sql(&db, &sql_meta).await.expect("ALTER FUNCTION");
 
@@ -593,20 +586,16 @@ async fn live_postgres_alter_all_five_object_types() {
     fn_edit.is_strict = true;
     fn_edit.parallel = ParallelMode::Safe;
     fn_edit.set_params_raw = "search_path = alter_func_test, pg_temp".into();
-    let sql_body = render_function_update(&t, db.version_num, &fn_props, &fn_edit)
-        .unwrap()
-        .unwrap();
+    let sql_body =
+        render_function_update(&t, db.version_num, &fn_props, &fn_edit).unwrap().unwrap();
     assert!(sql_body.contains("CREATE OR REPLACE FUNCTION"));
     execute_alter_sql(&db, &sql_body).await.expect("CREATE OR REPLACE FUNCTION");
     let check = db.run("SELECT alter_func_test.f_double(7)::text").await.unwrap();
     assert_eq!(check.rows[0][0].as_deref(), Some("21"));
 
     // 2) Vue : security_barrier + check_option + définition
-    let v_oid = oid_of(
-        db.run("SELECT 'alter_func_test.v_items'::regclass::oid::text")
-            .await
-            .unwrap(),
-    );
+    let v_oid =
+        oid_of(db.run("SELECT 'alter_func_test.v_items'::regclass::oid::text").await.unwrap());
     let loaded_v = fetch_alter_object(
         &db,
         &t,
@@ -630,17 +619,12 @@ async fn live_postgres_alter_all_five_object_types() {
         security_barrier: true,
         check_option: CheckOption::Local,
     };
-    let sql_v = render_view_update(&t, db.version_num, &v_props, &v_edit)
-        .unwrap()
-        .unwrap();
+    let sql_v = render_view_update(&t, db.version_num, &v_props, &v_edit).unwrap().unwrap();
     execute_alter_sql(&db, &sql_v).await.expect("ALTER/REPLACE VIEW");
 
     // 3) Vue matérialisée : commentaire puis DROP + CREATE sur changement de définition
-    let mv_oid = oid_of(
-        db.run("SELECT 'alter_func_test.mv_items'::regclass::oid::text")
-            .await
-            .unwrap(),
-    );
+    let mv_oid =
+        oid_of(db.run("SELECT 'alter_func_test.mv_items'::regclass::oid::text").await.unwrap());
     let loaded_mv = fetch_alter_object(
         &db,
         &t,
@@ -663,18 +647,14 @@ async fn live_postgres_alter_all_five_object_types() {
         tablespace: mv_props.tablespace.clone(),
         definition: "SELECT count(*) AS total FROM alter_func_test.items".into(),
     };
-    let (sql_mv, drop_create) = render_mview_update(&t, db.version_num, &mv_props, &mv_edit)
-        .unwrap()
-        .unwrap();
+    let (sql_mv, drop_create) =
+        render_mview_update(&t, db.version_num, &mv_props, &mv_edit).unwrap().unwrap();
     assert!(drop_create);
     execute_alter_sql(&db, &sql_mv).await.expect("DROP+CREATE MATVIEW");
 
     // 4) Séquence : INCREMENT, MAXVALUE, RESTART, CACHE, CYCLE, OWNED BY, commentaire
-    let seq_oid = oid_of(
-        db.run("SELECT 'alter_func_test.seq_items'::regclass::oid::text")
-            .await
-            .unwrap(),
-    );
+    let seq_oid =
+        oid_of(db.run("SELECT 'alter_func_test.seq_items'::regclass::oid::text").await.unwrap());
     let loaded_seq = fetch_alter_object(
         &db,
         &t,
@@ -703,18 +683,15 @@ async fn live_postgres_alter_all_five_object_types() {
         cycle: true,
         owned_by_raw: "items.id".into(),
     };
-    let sql_seq = render_sequence_update(&t, db.version_num, &seq_props, &seq_edit)
-        .unwrap()
-        .unwrap();
+    let sql_seq =
+        render_sequence_update(&t, db.version_num, &seq_props, &seq_edit).unwrap().unwrap();
     execute_alter_sql(&db, &sql_seq).await.expect("ALTER SEQUENCE");
     let next_v = db.run("SELECT nextval('alter_func_test.seq_items')::text").await.unwrap();
     assert_eq!(next_v.rows[0][0].as_deref(), Some("25"));
 
     // 5) Index : nom + fillfactor + commentaire
     let idx_oid = oid_of(
-        db.run("SELECT 'alter_func_test.idx_items_label'::regclass::oid::text")
-            .await
-            .unwrap(),
+        db.run("SELECT 'alter_func_test.idx_items_label'::regclass::oid::text").await.unwrap(),
     );
     let loaded_idx = fetch_alter_object(
         &db,
@@ -736,9 +713,7 @@ async fn live_postgres_alter_all_five_object_types() {
         fillfactor: "75".into(),
         comment: "Index sur label".into(),
     };
-    let sql_idx = render_index_update(&t, db.version_num, &idx_props, &idx_edit)
-        .unwrap()
-        .unwrap();
+    let sql_idx = render_index_update(&t, db.version_num, &idx_props, &idx_edit).unwrap().unwrap();
     execute_alter_sql(&db, &sql_idx).await.expect("ALTER INDEX");
 
     // Nettoyage complet

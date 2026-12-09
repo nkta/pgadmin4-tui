@@ -46,10 +46,7 @@ const UNQUOTED_GUC_PARAMS: &[&str] = &["search_path", "temp_tablespaces"];
 // ---------- Helpers SQL et validation (logique pure) ----------
 
 fn normalize_opt(opt: &Option<String>) -> Option<String> {
-    opt.as_deref()
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
+    opt.as_deref().map(str::trim).filter(|s| !s.is_empty()).map(str::to_string)
 }
 
 /// Formate un nom de paramètre GUC (non quoté si identifiant simple `[a-z_][a-z0-9_.]*`, sinon quoté).
@@ -59,11 +56,7 @@ pub fn format_guc_name(name: &str) -> String {
     let valid_start = matches!(chars.next(), Some(c) if c.is_ascii_lowercase() || c == '_');
     let valid_rest =
         chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.');
-    if valid_start && valid_rest {
-        trimmed.to_string()
-    } else {
-        quote_ident(trimmed)
-    }
+    if valid_start && valid_rest { trimmed.to_string() } else { quote_ident(trimmed) }
 }
 
 /// Formate la valeur d'un paramètre GUC pour `ALTER ... SET param TO val`.
@@ -82,11 +75,13 @@ pub fn parse_conn_limit(raw: &str) -> std::result::Result<i32, String> {
     if trimmed.is_empty() {
         return Ok(-1);
     }
-    let val: i32 = trimmed
-        .parse()
-        .map_err(|_| format!("Limite de connexions invalide : « {trimmed} » (entier >= -1 attendu)."))?;
+    let val: i32 = trimmed.parse().map_err(|_| {
+        format!("Limite de connexions invalide : « {trimmed} » (entier >= -1 attendu).")
+    })?;
     if val < -1 {
-        return Err("La limite de connexions doit être supérieure ou égale à -1 (-1 = illimitée).".into());
+        return Err(
+            "La limite de connexions doit être supérieure ou égale à -1 (-1 = illimitée).".into()
+        );
     }
     Ok(val)
 }
@@ -96,11 +91,7 @@ pub fn parse_conn_limit(raw: &str) -> std::result::Result<i32, String> {
 /// `ALTER DATABASE … RENAME TO` et `SET TABLESPACE` ne peuvent pas être exécutés
 /// depuis la base ciblée elle-même : si la base de maintenance configurée coïncide
 /// avec la base ciblée, bascule vers `postgres` (ou `template1` si la cible est `postgres`).
-pub fn choose_maintenance_db(
-    server_dbname: &str,
-    target_db: &str,
-    needs_other_db: bool,
-) -> String {
+pub fn choose_maintenance_db(server_dbname: &str, target_db: &str, needs_other_db: bool) -> String {
     if !needs_other_db || server_dbname != target_db {
         server_dbname.to_string()
     } else if target_db != "postgres" {
@@ -214,10 +205,8 @@ impl RoleFormData {
             let entry = by_role.entry(m.role_name.clone()).or_insert(false);
             *entry = *entry || m.admin_option;
         }
-        let member_of = by_role
-            .into_iter()
-            .map(|(role, admin)| RoleMembershipChoice { role, admin })
-            .collect();
+        let member_of =
+            by_role.into_iter().map(|(role, admin)| RoleMembershipChoice { role, admin }).collect();
         Self {
             name: d.name.clone(),
             can_login: d.can_login,
@@ -274,13 +263,7 @@ pub fn render_create_role_sql(
         .password
         .as_deref()
         .filter(|p| !p.is_empty())
-        .map(|p| {
-            if masked {
-                quote_literal(MASKED_PASSWORD)
-            } else {
-                quote_literal(p)
-            }
-        });
+        .map(|p| if masked { quote_literal(MASKED_PASSWORD) } else { quote_literal(p) });
 
     let mut memberships: Vec<minijinja::Value> = {
         let mut map: BTreeMap<&str, bool> = BTreeMap::new();
@@ -291,9 +274,7 @@ pub fn render_create_role_sql(
                 *entry = *entry || m.admin;
             }
         }
-        map.into_iter()
-            .map(|(role, admin)| minijinja::context! { role, admin })
-            .collect()
+        map.into_iter().map(|(role, admin)| minijinja::context! { role, admin }).collect()
     };
     let _ = &mut memberships;
 
@@ -367,11 +348,7 @@ pub fn render_alter_role_sql(
     let (password_changed, password_sql) = if cur.clear_password {
         (true, None)
     } else if let Some(pw) = cur.password.as_deref().filter(|p| !p.is_empty()) {
-        let lit = if masked {
-            quote_literal(MASKED_PASSWORD)
-        } else {
-            quote_literal(pw)
-        };
+        let lit = if masked { quote_literal(MASKED_PASSWORD) } else { quote_literal(pw) };
         (true, Some(lit))
     } else {
         (false, None)
@@ -431,10 +408,7 @@ pub fn render_alter_role_sql(
         .filter(|s| !s.name.trim().is_empty())
         .map(|s| {
             let db = normalize_opt(&s.database);
-            (
-                (s.name.trim().to_ascii_lowercase(), db),
-                (s.name.trim().to_string(), s.value.clone()),
-            )
+            ((s.name.trim().to_ascii_lowercase(), db), (s.name.trim().to_string(), s.value.clone()))
         })
         .collect();
     let cur_set: BTreeMap<(String, Option<String>), (String, String)> = cur
@@ -443,10 +417,7 @@ pub fn render_alter_role_sql(
         .filter(|s| !s.name.trim().is_empty())
         .map(|s| {
             let db = normalize_opt(&s.database);
-            (
-                (s.name.trim().to_ascii_lowercase(), db),
-                (s.name.trim().to_string(), s.value.clone()),
-            )
+            ((s.name.trim().to_ascii_lowercase(), db), (s.name.trim().to_string(), s.value.clone()))
         })
         .collect();
 
@@ -602,36 +573,25 @@ pub fn render_alter_database_sql(
         && !cur.tablespace.trim().is_empty())
     .then(|| cur.tablespace.trim().to_string());
     let conn_limit = (orig.conn_limit != cur.conn_limit).then_some(cur.conn_limit);
-    let allow_connections = if version_num >= PG_VERSION_9_5
-        && orig.allow_connections != cur.allow_connections
-    {
-        Some(cur.allow_connections)
-    } else {
-        None
-    };
+    let allow_connections =
+        if version_num >= PG_VERSION_9_5 && orig.allow_connections != cur.allow_connections {
+            Some(cur.allow_connections)
+        } else {
+            None
+        };
     let is_template = (orig.is_template != cur.is_template).then_some(cur.is_template);
 
     let orig_set: BTreeMap<String, (String, String)> = orig
         .settings
         .iter()
         .filter(|s| !s.name.trim().is_empty())
-        .map(|s| {
-            (
-                s.name.trim().to_ascii_lowercase(),
-                (s.name.trim().to_string(), s.value.clone()),
-            )
-        })
+        .map(|s| (s.name.trim().to_ascii_lowercase(), (s.name.trim().to_string(), s.value.clone())))
         .collect();
     let cur_set: BTreeMap<String, (String, String)> = cur
         .settings
         .iter()
         .filter(|s| !s.name.trim().is_empty())
-        .map(|s| {
-            (
-                s.name.trim().to_ascii_lowercase(),
-                (s.name.trim().to_string(), s.value.clone()),
-            )
-        })
+        .map(|s| (s.name.trim().to_ascii_lowercase(), (s.name.trim().to_string(), s.value.clone())))
         .collect();
 
     let mut reset_settings: Vec<String> = Vec::new();
@@ -797,16 +757,10 @@ fn sort_roles_user_first(mut names: Vec<String>) -> Vec<String> {
 
 /// Parse la ligne renvoyée par `templates/forms/database/default/properties.sql`.
 pub fn parse_database_properties(res: &QueryResult) -> Result<DatabaseFormData> {
-    let row = res
-        .rows
-        .first()
-        .ok_or_else(|| anyhow!("base de données introuvable"))?;
-    let oid = cell(row, 0)
-        .and_then(|s| s.parse().ok())
-        .ok_or_else(|| anyhow!("OID de base manquant"))?;
-    let name = cell(row, 1)
-        .ok_or_else(|| anyhow!("nom de base manquant"))?
-        .to_string();
+    let row = res.rows.first().ok_or_else(|| anyhow!("base de données introuvable"))?;
+    let oid =
+        cell(row, 0).and_then(|s| s.parse().ok()).ok_or_else(|| anyhow!("OID de base manquant"))?;
+    let name = cell(row, 1).ok_or_else(|| anyhow!("nom de base manquant"))?.to_string();
     let owner = cell(row, 2).unwrap_or_default().to_string();
     let conn_limit = cell(row, 3).and_then(|s| s.parse().ok()).unwrap_or(-1);
     let allow_connections = cell_bool(row, 4);
@@ -840,16 +794,11 @@ pub fn parse_database_settings(res: &QueryResult) -> Vec<DbSetting> {
 
 /// Parse la ligne renvoyée par `templates/forms/schema/default/properties.sql`.
 pub fn parse_schema_properties(res: &QueryResult) -> Result<SchemaFormData> {
-    let row = res
-        .rows
-        .first()
-        .ok_or_else(|| anyhow!("schéma introuvable"))?;
+    let row = res.rows.first().ok_or_else(|| anyhow!("schéma introuvable"))?;
     let oid = cell(row, 0)
         .and_then(|s| s.parse().ok())
         .ok_or_else(|| anyhow!("OID de schéma manquant"))?;
-    let name = cell(row, 1)
-        .ok_or_else(|| anyhow!("nom de schéma manquant"))?
-        .to_string();
+    let name = cell(row, 1).ok_or_else(|| anyhow!("nom de schéma manquant"))?.to_string();
     let owner = cell(row, 2).unwrap_or_default().to_string();
     let comment = normalize_opt(&cell_raw(row, 3).map(str::to_string));
     Ok(SchemaFormData { oid, name, owner, comment })
@@ -866,26 +815,12 @@ pub async fn fetch_role_bundle(
         None => None,
     };
     let all_roles = sort_roles_user_first(
-        roles::fetch_roles(db, tpl, true)
-            .await?
-            .into_iter()
-            .map(|r| r.name)
-            .collect(),
+        roles::fetch_roles(db, tpl, true).await?.into_iter().map(|r| r.name).collect(),
     );
     let db_sql = tpl.render("nodes", "databases.sql", db.version_num, minijinja::context! {})?;
-    let all_databases: Vec<String> = db
-        .list(&db_sql)
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(n, _)| n)
-        .collect();
-    Ok(RoleLoadBundle {
-        details,
-        all_roles,
-        all_databases,
-        version_num: db.version_num,
-    })
+    let all_databases: Vec<String> =
+        db.list(&db_sql).await.unwrap_or_default().into_iter().map(|(n, _)| n).collect();
+    Ok(RoleLoadBundle { details, all_roles, all_databases, version_num: db.version_num })
 }
 
 /// Charge les propriétés d'une base, ses paramètres, les rôles et les tablespaces.
@@ -908,28 +843,13 @@ pub async fn fetch_database_bundle(
     data.settings = parse_database_settings(&db.run(&var_sql).await?);
 
     let all_roles = sort_roles_user_first(
-        roles::fetch_roles(db, tpl, false)
-            .await?
-            .into_iter()
-            .map(|r| r.name)
-            .collect(),
+        roles::fetch_roles(db, tpl, false).await?.into_iter().map(|r| r.name).collect(),
     );
-    let ts_sql =
-        tpl.render("nodes", "tablespaces.sql", db.version_num, minijinja::context! {})?;
-    let all_tablespaces: Vec<String> = db
-        .list(&ts_sql)
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .map(|(n, _)| n)
-        .collect();
+    let ts_sql = tpl.render("nodes", "tablespaces.sql", db.version_num, minijinja::context! {})?;
+    let all_tablespaces: Vec<String> =
+        db.list(&ts_sql).await.unwrap_or_default().into_iter().map(|(n, _)| n).collect();
 
-    Ok(DatabaseLoadBundle {
-        data,
-        all_roles,
-        all_tablespaces,
-        version_num: db.version_num,
-    })
+    Ok(DatabaseLoadBundle { data, all_roles, all_tablespaces, version_num: db.version_num })
 }
 
 /// Charge les propriétés d'un schéma et la liste des rôles disponibles.
@@ -944,18 +864,10 @@ pub async fn fetch_schema_bundle(
     let data = parse_schema_properties(&db.run(&sql).await?)?;
 
     let all_roles = sort_roles_user_first(
-        roles::fetch_roles(db, tpl, false)
-            .await?
-            .into_iter()
-            .map(|r| r.name)
-            .collect(),
+        roles::fetch_roles(db, tpl, false).await?.into_iter().map(|r| r.name).collect(),
     );
 
-    Ok(SchemaLoadBundle {
-        data,
-        all_roles,
-        version_num: db.version_num,
-    })
+    Ok(SchemaLoadBundle { data, all_roles, version_num: db.version_num })
 }
 
 /// Exécute un script SQL **hors transaction**, une instruction par appel PostgreSQL.
@@ -1025,15 +937,15 @@ pub enum AlterRoleAction {
     Execute(Box<AlterRoleExecRequest>),
 }
 
-mod role_form;
 mod db_schema_forms;
 mod panel;
+mod role_form;
 #[cfg(test)]
 mod tests;
 
 #[allow(unused_imports)]
-pub use role_form::*;
-#[allow(unused_imports)]
 pub use db_schema_forms::*;
 #[allow(unused_imports)]
 pub use panel::*;
+#[allow(unused_imports)]
+pub use role_form::*;

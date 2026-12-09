@@ -41,42 +41,34 @@ impl CellStyle {
         match self {
             CellStyle::Empty => Style::default(),
             CellStyle::BoxBorder => Style::default().fg(Color::Cyan),
-            CellStyle::BoxBorderSelected => Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-            CellStyle::BoxTitle => Style::default()
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-            CellStyle::BoxTitleSelected => Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-            CellStyle::ColPk => Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-            CellStyle::ColFk => Style::default()
-                .fg(Color::Magenta)
-                .add_modifier(Modifier::BOLD),
-            CellStyle::ColPkFk => Style::default()
-                .fg(Color::LightYellow)
-                .add_modifier(Modifier::BOLD),
+            CellStyle::BoxBorderSelected => {
+                Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)
+            }
+            CellStyle::BoxTitle => Style::default().fg(Color::White).add_modifier(Modifier::BOLD),
+            CellStyle::BoxTitleSelected => {
+                Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)
+            }
+            CellStyle::ColPk => Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+            CellStyle::ColFk => Style::default().fg(Color::Magenta).add_modifier(Modifier::BOLD),
+            CellStyle::ColPkFk => {
+                Style::default().fg(Color::LightYellow).add_modifier(Modifier::BOLD)
+            }
             CellStyle::ColName => Style::default().fg(Color::White),
             CellStyle::ColType => Style::default().fg(Color::DarkGray),
             CellStyle::ColNotNull => Style::default().fg(Color::LightRed),
             CellStyle::ColEmpty => Style::default().fg(Color::DarkGray),
             CellStyle::Edge => Style::default().fg(Color::Gray),
-            CellStyle::EdgeSelected => Style::default()
-                .fg(Color::LightCyan)
-                .add_modifier(Modifier::BOLD),
+            CellStyle::EdgeSelected => {
+                Style::default().fg(Color::LightCyan).add_modifier(Modifier::BOLD)
+            }
             CellStyle::EdgeLabel => Style::default().fg(Color::Green),
-            CellStyle::EdgeLabelSelected => Style::default()
-                .fg(Color::LightYellow)
-                .add_modifier(Modifier::BOLD),
-            CellStyle::New => Style::default()
-                .fg(Color::LightGreen)
-                .add_modifier(Modifier::BOLD),
-            CellStyle::Marked => Style::default()
-                .fg(Color::LightMagenta)
-                .add_modifier(Modifier::BOLD),
+            CellStyle::EdgeLabelSelected => {
+                Style::default().fg(Color::LightYellow).add_modifier(Modifier::BOLD)
+            }
+            CellStyle::New => Style::default().fg(Color::LightGreen).add_modifier(Modifier::BOLD),
+            CellStyle::Marked => {
+                Style::default().fg(Color::LightMagenta).add_modifier(Modifier::BOLD)
+            }
         }
     }
 }
@@ -91,11 +83,7 @@ pub struct Cell {
 
 impl Default for Cell {
     fn default() -> Self {
-        Self {
-            ch: ' ',
-            style: CellStyle::Empty,
-            edge_mask: 0,
-        }
+        Self { ch: ' ', style: CellStyle::Empty, edge_mask: 0 }
     }
 }
 
@@ -109,20 +97,12 @@ pub struct ErdCanvas {
 
 impl ErdCanvas {
     pub(super) fn new(width: usize, height: usize) -> Self {
-        Self {
-            width,
-            height,
-            cells: vec![Cell::default(); width * height],
-        }
+        Self { width, height, cells: vec![Cell::default(); width * height] }
     }
 
     /// Retourne la cellule en `(x, y)` si elle est dans les bornes.
     pub fn get(&self, x: usize, y: usize) -> Option<Cell> {
-        if x < self.width && y < self.height {
-            Some(self.cells[y * self.width + x])
-        } else {
-            None
-        }
+        if x < self.width && y < self.height { Some(self.cells[y * self.width + x]) } else { None }
     }
 
     pub(super) fn set(&mut self, x: usize, y: usize, ch: char, style: CellStyle) {
@@ -211,21 +191,14 @@ pub fn render_canvas(
     for highlight_pass in [false, true] {
         for edge in &layout.edges {
             let fk = &diagram.foreign_keys[edge.fk_idx];
-            let is_selected = selected_table
-                .is_some_and(|sel| sel == fk.from_table || sel == fk.to_table);
+            let is_selected =
+                selected_table.is_some_and(|sel| sel == fk.from_table || sel == fk.to_table);
             if is_selected != highlight_pass {
                 continue;
             }
-            let line_style = if is_selected {
-                CellStyle::EdgeSelected
-            } else {
-                CellStyle::Edge
-            };
-            let label_style = if is_selected {
-                CellStyle::EdgeLabelSelected
-            } else {
-                CellStyle::EdgeLabel
-            };
+            let line_style = if is_selected { CellStyle::EdgeSelected } else { CellStyle::Edge };
+            let label_style =
+                if is_selected { CellStyle::EdgeLabelSelected } else { CellStyle::EdgeLabel };
             draw_routed_edge(&mut canvas, edge, fk, &layout.boxes, line_style, label_style);
         }
     }
@@ -295,20 +268,8 @@ pub(super) fn draw_routed_edge(
     }
 
     // Libellés de cardinalité (uniquement s'ils ne recouvrent pas une boîte).
-    place_label_safely(
-        canvas,
-        edge.parent_label_pos,
-        fk.parent_cardinality(),
-        boxes,
-        label_style,
-    );
-    place_label_safely(
-        canvas,
-        edge.child_label_pos,
-        fk.child_cardinality(),
-        boxes,
-        label_style,
-    );
+    place_label_safely(canvas, edge.parent_label_pos, fk.parent_cardinality(), boxes, label_style);
+    place_label_safely(canvas, edge.child_label_pos, fk.child_cardinality(), boxes, label_style);
 }
 
 pub(super) fn place_label_safely(
@@ -346,16 +307,8 @@ pub(super) fn draw_table_box(
     } else {
         ('┌', '┐', '└', '┘', '─', '│', '├', '┤')
     };
-    let border_style = if selected {
-        CellStyle::BoxBorderSelected
-    } else {
-        CellStyle::BoxBorder
-    };
-    let title_style = if selected {
-        CellStyle::BoxTitleSelected
-    } else {
-        CellStyle::BoxTitle
-    };
+    let border_style = if selected { CellStyle::BoxBorderSelected } else { CellStyle::BoxBorder };
+    let title_style = if selected { CellStyle::BoxTitleSelected } else { CellStyle::BoxTitle };
 
     let inner_w = b.width.saturating_sub(2);
 
@@ -385,11 +338,7 @@ pub(super) fn draw_table_box(
     // Titre (centré en mode compact, aligné à gauche avec 1 espace en mode détaillé).
     let title = truncate_ellipsis(&table.display_title(multi_schema), inner_w.saturating_sub(2));
     let title_chars = title.chars().count();
-    let title_x = if compact {
-        b.x + 1 + inner_w.saturating_sub(title_chars) / 2
-    } else {
-        b.x + 2
-    };
+    let title_x = if compact { b.x + 1 + inner_w.saturating_sub(title_chars) / 2 } else { b.x + 2 };
     canvas.draw_text_clipped(title_x, b.y + 1, &title, inner_w, title_style);
 
     if compact {

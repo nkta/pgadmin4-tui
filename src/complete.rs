@@ -238,20 +238,15 @@ impl Catalog {
     /// Si `schema` est `None`, privilégie l'ordre du `search_path`, puis tout schéma correspondant.
     pub fn columns_for(&self, schema: Option<&str>, table: &str) -> Vec<&CatalogColumn> {
         if let Some(s) = schema {
-            let exact: Vec<&CatalogColumn> = self
-                .columns
-                .iter()
-                .filter(|c| c.schema == s && c.table == table)
-                .collect();
+            let exact: Vec<&CatalogColumn> =
+                self.columns.iter().filter(|c| c.schema == s && c.table == table).collect();
             if !exact.is_empty() {
                 return exact;
             }
             return self
                 .columns
                 .iter()
-                .filter(|c| {
-                    c.schema.eq_ignore_ascii_case(s) && c.table.eq_ignore_ascii_case(table)
-                })
+                .filter(|c| c.schema.eq_ignore_ascii_case(s) && c.table.eq_ignore_ascii_case(table))
                 .collect();
         }
 
@@ -266,10 +261,7 @@ impl Catalog {
             }
         }
 
-        self.columns
-            .iter()
-            .filter(|c| c.table.eq_ignore_ascii_case(table))
-            .collect()
+        self.columns.iter().filter(|c| c.table.eq_ignore_ascii_case(table)).collect()
     }
 
     pub fn match_schema_name(&self, name: &str) -> Option<&str> {
@@ -415,7 +407,8 @@ pub fn analyze_context(lines: &[String], cursor: (usize, usize)) -> AnalyzedCont
     let cursor_byte = cursor_to_byte_offset(lines, cursor);
 
     // 1. Découpe lexicale ligne par ligne via le lexer de coloration pour repérer chaînes/commentaires.
-    let (in_non_code, unclosed_quoted_start, semi_positions, words) = lex_full_sql(&sql, cursor_byte);
+    let (in_non_code, unclosed_quoted_start, semi_positions, words) =
+        lex_full_sql(&sql, cursor_byte);
 
     if in_non_code {
         return AnalyzedContext {
@@ -429,22 +422,13 @@ pub fn analyze_context(lines: &[String], cursor: (usize, usize)) -> AnalyzedCont
     }
 
     // 2. Isole l'instruction active (entre deux `;` de premier niveau).
-    let stmt_start = semi_positions
-        .iter()
-        .copied()
-        .filter(|&pos| pos < cursor_byte)
-        .max()
-        .map_or(0, |p| p + 1);
-    let stmt_end = semi_positions
-        .iter()
-        .copied()
-        .find(|&pos| pos >= cursor_byte)
-        .unwrap_or(sql.len());
+    let stmt_start =
+        semi_positions.iter().copied().filter(|&pos| pos < cursor_byte).max().map_or(0, |p| p + 1);
+    let stmt_end =
+        semi_positions.iter().copied().find(|&pos| pos >= cursor_byte).unwrap_or(sql.len());
 
-    let stmt_words: Vec<&SqlWord> = words
-        .iter()
-        .filter(|w| w.start >= stmt_start && w.end <= stmt_end)
-        .collect();
+    let stmt_words: Vec<&SqlWord> =
+        words.iter().filter(|w| w.start >= stmt_start && w.end <= stmt_end).collect();
 
     // 3. Extrait toutes les tables et alias de l'instruction courante (avant ET après le curseur).
     let table_refs = extract_table_refs_from_words(&stmt_words);
@@ -454,11 +438,8 @@ pub fn analyze_context(lines: &[String], cursor: (usize, usize)) -> AnalyzedCont
         extract_prefix_at_cursor(&sql, cursor_byte, unclosed_quoted_start);
 
     // 5. Inspecte les jetons significatifs strictement avant le début du préfixe.
-    let before: Vec<&SqlWord> = stmt_words
-        .iter()
-        .copied()
-        .filter(|w| w.end <= token_start)
-        .collect();
+    let before: Vec<&SqlWord> =
+        stmt_words.iter().copied().filter(|w| w.end <= token_start).collect();
 
     // Détection de qualification `a.` ou `a.b.`
     let (context, after_dot) = detect_qualifier_or_clause(&before);
@@ -486,11 +467,7 @@ fn cursor_to_byte_offset(lines: &[String], (row, col): (usize, usize)) -> usize 
     let mut offset = 0usize;
     for (idx, line) in lines.iter().enumerate() {
         if idx == row {
-            let line_byte = line
-                .char_indices()
-                .nth(col)
-                .map(|(i, _)| i)
-                .unwrap_or(line.len());
+            let line_byte = line.char_indices().nth(col).map(|(i, _)| i).unwrap_or(line.len());
             return offset + line_byte;
         }
         offset += line.len() + 1; // +1 pour '\n'
@@ -602,22 +579,13 @@ fn split_plain_into_words(
                 }
             }
             let text = &slice[start..i];
-            let kind = if is_sql_keyword(text) {
-                WordKind::Keyword
-            } else {
-                WordKind::Ident
-            };
+            let kind = if is_sql_keyword(text) { WordKind::Keyword } else { WordKind::Ident };
             let value = if kind == WordKind::Keyword {
                 text.to_ascii_uppercase()
             } else {
                 text.to_string()
             };
-            words.push(SqlWord {
-                kind,
-                value,
-                start: base + start,
-                end: base + i,
-            });
+            words.push(SqlWord { kind, value, start: base + start, end: base + i });
             continue;
         }
 
@@ -935,7 +903,9 @@ fn is_insert_column_list(before_lparen: &[&SqlWord]) -> bool {
     if pos >= 2 && before_lparen[pos - 1].kind == WordKind::Dot {
         pos -= 2;
     }
-    pos >= 1 && before_lparen[pos - 1].kind == WordKind::Keyword && before_lparen[pos - 1].value == "INTO"
+    pos >= 1
+        && before_lparen[pos - 1].kind == WordKind::Keyword
+        && before_lparen[pos - 1].value == "INTO"
 }
 
 // ---------- Génération et filtrage des suggestions ----------
@@ -1119,11 +1089,7 @@ pub fn filter_and_rank(items: Vec<CompletionItem>, prefix: &str) -> Vec<Completi
             .then_with(|| a.3.detail.cmp(&b.3.detail))
     });
 
-    ranked
-        .into_iter()
-        .take(MAX_CANDIDATES)
-        .map(|(_, _, _, item)| item)
-        .collect()
+    ranked.into_iter().take(MAX_CANDIDATES).map(|(_, _, _, item)| item).collect()
 }
 
 fn push_schema(items: &mut Vec<CompletionItem>, schema: &str, priority: u8) {
@@ -1355,11 +1321,8 @@ impl CompletionState {
                 Some((s, db))
             }
         };
-        self.cache = self
-            .cache
-            .drain()
-            .filter_map(|(k, v)| remap_key(k).map(|nk| (nk, v)))
-            .collect();
+        self.cache =
+            self.cache.drain().filter_map(|(k, v)| remap_key(k).map(|nk| (nk, v))).collect();
         self.loading = self.loading.drain().filter_map(remap_key).collect();
         self.close();
     }
@@ -1517,11 +1480,7 @@ impl CompletionState {
         if self.items.is_empty() {
             return;
         }
-        self.selected = if self.selected == 0 {
-            self.items.len() - 1
-        } else {
-            self.selected - 1
-        };
+        self.selected = if self.selected == 0 { self.items.len() - 1 } else { self.selected - 1 };
         self.list_state.select(Some(self.selected));
     }
 
@@ -1604,19 +1563,13 @@ pub fn draw_popup(
 
     // Aligne le bord gauche sur le début du préfixe tapé, borné dans `bounds`.
     let ideal_x = cx.saturating_sub(state.prefix_chars as u16);
-    let x = ideal_x
-        .max(bounds.x)
-        .min(bounds.x + bounds.width.saturating_sub(width));
+    let x = ideal_x.max(bounds.x).min(bounds.x + bounds.width.saturating_sub(width));
 
     // Place la liste juste sous la ligne du curseur ; bascule au-dessus si manque de place.
     let space_below = (bounds.y + bounds.height).saturating_sub(cy + 1);
     let y = if space_below >= height || space_below >= 4 {
         let clamped_h = height.min(space_below);
-        if clamped_h < 3 {
-            cy.saturating_sub(height).max(bounds.y)
-        } else {
-            cy + 1
-        }
+        if clamped_h < 3 { cy.saturating_sub(height).max(bounds.y) } else { cy + 1 }
     } else {
         cy.saturating_sub(height).max(bounds.y)
     };
@@ -1649,21 +1602,12 @@ pub fn draw_popup(
             Style::default().fg(Color::DarkGray).italic(),
         )))]
     } else {
-        state
-            .items
-            .iter()
-            .map(|it| format_popup_item(it, inner_w))
-            .collect()
+        state.items.iter().map(|it| format_popup_item(it, inner_w)).collect()
     };
 
-    let list = List::new(list_items)
-        .block(block)
-        .highlight_style(
-            Style::default()
-                .bg(Color::Cyan)
-                .fg(Color::Black)
-                .add_modifier(Modifier::BOLD),
-        );
+    let list = List::new(list_items).block(block).highlight_style(
+        Style::default().bg(Color::Cyan).fg(Color::Black).add_modifier(Modifier::BOLD),
+    );
     f.render_stateful_widget(list, popup, &mut state.list_state);
 }
 
@@ -1836,9 +1780,7 @@ mod tests {
         assert_eq!(dc.insert_text, "\"DateCreation\"");
 
         // Après `cmd.mo`
-        let lines2 = vec![
-            "SELECT cmd.mo FROM ventes.commandes AS cmd".to_string(),
-        ];
+        let lines2 = vec!["SELECT cmd.mo FROM ventes.commandes AS cmd".to_string()];
         let ctx2 = analyze_context(&lines2, (0, 13));
         assert_eq!(ctx2.context, CompletionContext::AfterDot("cmd".into()));
         assert_eq!(ctx2.prefix, "mo");
@@ -1864,7 +1806,8 @@ mod tests {
         let ctx = analyze_context(&lines, (0, lines[0].len()));
         assert_eq!(ctx.context, CompletionContext::Column);
         let items = compute_candidates(&ctx, Some(&cat));
-        let col = items.iter().find(|i| i.kind == CompletionKind::Column && i.label == "order").unwrap();
+        let col =
+            items.iter().find(|i| i.kind == CompletionKind::Column && i.label == "order").unwrap();
         // `order` est un mot réservé -> doit être quoté via quote_ident
         assert_eq!(col.insert_text, "\"order\"");
         assert_eq!(items[0].kind, CompletionKind::Column);
@@ -1873,16 +1816,28 @@ mod tests {
     #[test]
     fn context_disabled_inside_string_and_comment() {
         let lines1 = vec!["SELECT 'bonjour ".to_string()];
-        assert_eq!(analyze_context(&lines1, (0, lines1[0].len())).context, CompletionContext::Disabled);
+        assert_eq!(
+            analyze_context(&lines1, (0, lines1[0].len())).context,
+            CompletionContext::Disabled
+        );
 
         let lines2 = vec!["SELECT 1 -- FROM ".to_string()];
-        assert_eq!(analyze_context(&lines2, (0, lines2[0].len())).context, CompletionContext::Disabled);
+        assert_eq!(
+            analyze_context(&lines2, (0, lines2[0].len())).context,
+            CompletionContext::Disabled
+        );
 
         let lines3 = vec!["SELECT /* FROM ".to_string()];
-        assert_eq!(analyze_context(&lines3, (0, lines3[0].len())).context, CompletionContext::Disabled);
+        assert_eq!(
+            analyze_context(&lines3, (0, lines3[0].len())).context,
+            CompletionContext::Disabled
+        );
 
         let lines4 = vec!["SELECT $$FROM ".to_string()];
-        assert_eq!(analyze_context(&lines4, (0, lines4[0].len())).context, CompletionContext::Disabled);
+        assert_eq!(
+            analyze_context(&lines4, (0, lines4[0].len())).context,
+            CompletionContext::Disabled
+        );
     }
 
     #[test]
@@ -1892,15 +1847,27 @@ mod tests {
         assert_eq!(refs.len(), 3);
         assert_eq!(
             refs[0],
-            TableRef { schema: Some("ventes".into()), table: "clients".into(), alias: Some("c".into()) }
+            TableRef {
+                schema: Some("ventes".into()),
+                table: "clients".into(),
+                alias: Some("c".into())
+            }
         );
         assert_eq!(
             refs[1],
-            TableRef { schema: Some("public".into()), table: "notes".into(), alias: Some("n".into()) }
+            TableRef {
+                schema: Some("public".into()),
+                table: "notes".into(),
+                alias: Some("n".into())
+            }
         );
         assert_eq!(
             refs[2],
-            TableRef { schema: Some("ventes".into()), table: "commandes".into(), alias: Some("cmd".into()) }
+            TableRef {
+                schema: Some("ventes".into()),
+                table: "commandes".into(),
+                alias: Some("cmd".into())
+            }
         );
     }
 
@@ -1946,7 +1913,11 @@ mod tests {
         // 1. Tab sur éditeur vide -> SwitchFocus (ne casse pas Tab)
         let mut editor = TextArea::default();
         assert_eq!(
-            comp.on_editor_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &mut editor, Some(&key_conn)),
+            comp.on_editor_key(
+                KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE),
+                &mut editor,
+                Some(&key_conn)
+            ),
             EditorKeyResult::SwitchFocus
         );
 
@@ -1954,18 +1925,30 @@ mod tests {
         let mut editor = TextArea::from(["SELECT c.", "FROM ventes.clients c"]);
         editor.move_cursor(CursorMove::Jump(0, 9));
         assert_eq!(
-            comp.on_editor_key(KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE), &mut editor, Some(&key_conn)),
+            comp.on_editor_key(
+                KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE),
+                &mut editor,
+                Some(&key_conn)
+            ),
             EditorKeyResult::Consumed
         );
         assert!(comp.is_open());
 
         // 3. Filtrage à la frappe : tape 'd' -> filtre sur "DateCreation" et "id"
-        comp.on_editor_key(KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE), &mut editor, Some(&key_conn));
+        comp.on_editor_key(
+            KeyEvent::new(KeyCode::Char('d'), KeyModifiers::NONE),
+            &mut editor,
+            Some(&key_conn),
+        );
         assert_eq!(editor.lines()[0], "SELECT c.d");
         assert_eq!(comp.items[0].label, "DateCreation");
 
         // 4. Entrée insère `"DateCreation"` (quoté) et ferme la fenêtre
-        comp.on_editor_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE), &mut editor, Some(&key_conn));
+        comp.on_editor_key(
+            KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE),
+            &mut editor,
+            Some(&key_conn),
+        );
         assert!(!comp.is_open());
         assert_eq!(editor.lines()[0], "SELECT c.\"DateCreation\"");
 
@@ -1985,14 +1968,22 @@ mod tests {
 
         // 6. Échap ferme uniquement le popup (ne quitte pas l'éditeur)
         assert_eq!(
-            comp.on_editor_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), &mut editor, Some(&key_conn)),
+            comp.on_editor_key(
+                KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+                &mut editor,
+                Some(&key_conn)
+            ),
             EditorKeyResult::Consumed
         );
         assert!(!comp.is_open());
 
         // 7. Second Échap quitte l'éditeur
         assert_eq!(
-            comp.on_editor_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE), &mut editor, Some(&key_conn)),
+            comp.on_editor_key(
+                KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE),
+                &mut editor,
+                Some(&key_conn)
+            ),
             EditorKeyResult::LeaveEditor
         );
     }
@@ -2036,13 +2027,49 @@ mod tests {
     #[test]
     fn from_query_result_parses_all_object_types() {
         let qr = QueryResult {
-            columns: vec!["obj_type".into(), "schema_name".into(), "parent_name".into(), "obj_name".into(), "detail".into()],
+            columns: vec![
+                "obj_type".into(),
+                "schema_name".into(),
+                "parent_name".into(),
+                "obj_name".into(),
+                "detail".into(),
+            ],
             rows: vec![
-                vec![Some("search_path".into()), Some("public".into()), None, Some("public".into()), Some("1".into())],
-                vec![Some("schema".into()), Some("ventes".into()), None, Some("ventes".into()), None],
-                vec![Some("table".into()), Some("ventes".into()), None, Some("clients".into()), None],
-                vec![Some("column".into()), Some("ventes".into()), Some("clients".into()), Some("nom".into()), Some("text".into())],
-                vec![Some("function".into()), Some("ventes".into()), None, Some("f".into()), Some("(integer)".into())],
+                vec![
+                    Some("search_path".into()),
+                    Some("public".into()),
+                    None,
+                    Some("public".into()),
+                    Some("1".into()),
+                ],
+                vec![
+                    Some("schema".into()),
+                    Some("ventes".into()),
+                    None,
+                    Some("ventes".into()),
+                    None,
+                ],
+                vec![
+                    Some("table".into()),
+                    Some("ventes".into()),
+                    None,
+                    Some("clients".into()),
+                    None,
+                ],
+                vec![
+                    Some("column".into()),
+                    Some("ventes".into()),
+                    Some("clients".into()),
+                    Some("nom".into()),
+                    Some("text".into()),
+                ],
+                vec![
+                    Some("function".into()),
+                    Some("ventes".into()),
+                    None,
+                    Some("f".into()),
+                    Some("(integer)".into()),
+                ],
             ],
             ..QueryResult::default()
         };
@@ -2064,7 +2091,8 @@ mod tests {
         use crate::config::{Config, Server};
         use crate::tls::SslMode;
 
-        let srv = Server { group: None,
+        let srv = Server {
+            group: None,
             name: "test-local".into(),
             host: "127.0.0.1".into(),
             port: crate::testenv::port(),
@@ -2119,7 +2147,9 @@ mod tests {
 
         let wait_idle = |app: &mut App| {
             let deadline = Instant::now() + Duration::from_secs(10);
-            while (app.busy.is_some() || app.complete.is_loading(app.current())) && Instant::now() < deadline {
+            while (app.busy.is_some() || app.complete.is_loading(app.current()))
+                && Instant::now() < deadline
+            {
                 app.tick();
                 std::thread::sleep(Duration::from_millis(15));
             }
@@ -2139,7 +2169,10 @@ mod tests {
         wait_idle(&mut app);
 
         let key_demo: ConnKey = (0, "demo".into());
-        assert!(app.complete.catalog_for(Some(&key_demo)).is_some(), "catalogue chargé automatiquement");
+        assert!(
+            app.complete.catalog_for(Some(&key_demo)).is_some(),
+            "catalogue chargé automatiquement"
+        );
 
         // Passe dans l'éditeur et teste complétion après alias + quoting
         app.focus = Focus::Editor;
@@ -2169,7 +2202,10 @@ mod tests {
 
         let refreshed = app.complete.catalog_for(Some(&key_demo)).unwrap();
         assert!(
-            refreshed.relations.iter().any(|r| r.schema == "complete_test" && r.name == "nouvelle_table"),
+            refreshed
+                .relations
+                .iter()
+                .any(|r| r.schema == "complete_test" && r.name == "nouvelle_table"),
             "F5 sur l'arbre doit rafraîchir le catalogue d'autocomplétion"
         );
 

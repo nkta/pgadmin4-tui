@@ -164,7 +164,14 @@ impl NodeKind {
                 Coll::FtsParsers,
                 Coll::FtsTemplates,
             ],
-            NodeKind::Table => &[Coll::Columns, Coll::Indexes, Coll::Constraints, Coll::Triggers, Coll::Rules, Coll::Policies],
+            NodeKind::Table => &[
+                Coll::Columns,
+                Coll::Indexes,
+                Coll::Constraints,
+                Coll::Triggers,
+                Coll::Rules,
+                Coll::Policies,
+            ],
             NodeKind::View | NodeKind::MatView | NodeKind::ForeignTable => &[Coll::Columns],
             NodeKind::ForeignDataWrapper => &[Coll::ForeignServers],
             NodeKind::ForeignServer => &[Coll::UserMappings],
@@ -173,7 +180,10 @@ impl NodeKind {
     }
 
     pub fn is_leaf(self) -> bool {
-        !matches!(self, NodeKind::ServerGroup | NodeKind::Server | NodeKind::Database | NodeKind::Folder(_)) && self.folders().is_empty()
+        !matches!(
+            self,
+            NodeKind::ServerGroup | NodeKind::Server | NodeKind::Database | NodeKind::Folder(_)
+        ) && self.folders().is_empty()
     }
 
     /// Rôle serveur (Login ou Group).
@@ -185,7 +195,11 @@ impl NodeKind {
     pub(super) fn is_relation(self) -> bool {
         matches!(
             self,
-            NodeKind::Table | NodeKind::View | NodeKind::MatView | NodeKind::Sequence | NodeKind::ForeignTable
+            NodeKind::Table
+                | NodeKind::View
+                | NodeKind::MatView
+                | NodeKind::Sequence
+                | NodeKind::ForeignTable
         )
     }
 
@@ -262,7 +276,14 @@ pub type NodeKey = (NodeKind, usize, Option<String>, Option<String>, Option<Stri
 
 impl Node {
     pub fn key(&self) -> NodeKey {
-        (self.kind, self.server, self.db.clone(), self.schema.clone(), self.table.clone(), self.label.clone())
+        (
+            self.kind,
+            self.server,
+            self.db.clone(),
+            self.schema.clone(),
+            self.table.clone(),
+            self.label.clone(),
+        )
     }
 
     /// Enfant de ce nœud : hérite du contexte, et le complète selon son type.
@@ -273,16 +294,17 @@ impl Node {
             expanded: false,
             server: self.server,
             db: if kind == NodeKind::Database { Some(label.clone()) } else { self.db.clone() },
-            schema: if kind == NodeKind::Schema { Some(label.clone()) } else { self.schema.clone() },
+            schema: if kind == NodeKind::Schema {
+                Some(label.clone())
+            } else {
+                self.schema.clone()
+            },
             table: if matches!(
                 kind,
                 NodeKind::Table | NodeKind::View | NodeKind::MatView | NodeKind::ForeignTable
             ) {
                 Some(label.clone())
-            } else if matches!(
-                kind,
-                NodeKind::Folder(Coll::ForeignServers | Coll::UserMappings)
-            ) {
+            } else if matches!(kind, NodeKind::Folder(Coll::ForeignServers | Coll::UserMappings)) {
                 Some(self.label.clone())
             } else {
                 self.table.clone()
@@ -348,7 +370,11 @@ pub(crate) fn root_nodes(servers: &[crate::config::Server], collapsed: &[String]
 }
 
 /// Serveurs d'un groupe, à la profondeur donnée.
-pub(crate) fn group_members(servers: &[crate::config::Server], group: &str, depth: usize) -> Vec<Node> {
+pub(crate) fn group_members(
+    servers: &[crate::config::Server],
+    group: &str,
+    depth: usize,
+) -> Vec<Node> {
     (0..servers.len())
         .filter(|&i| group_of(&servers[i]) == Some(group))
         .map(|i| server_node(servers, i, depth))
@@ -379,7 +405,8 @@ mod tests {
         let label = |n: &Node| format!("{}{}:{}", "  ".repeat(n.depth), n.label, n.server);
         let roots: Vec<String> = root_nodes(&servers, &[]).iter().map(label).collect();
         assert_eq!(roots, ["local:0", "Production:1", "  prod1:1", "  prod2:3", "dev:2"]);
-        let folded: Vec<String> = root_nodes(&servers, &["Production".into()]).iter().map(label).collect();
+        let folded: Vec<String> =
+            root_nodes(&servers, &["Production".into()]).iter().map(label).collect();
         assert_eq!(folded, ["local:0", "Production:1", "dev:2"]);
         assert_eq!(root_nodes(&servers, &[])[1].kind, NodeKind::ServerGroup);
     }

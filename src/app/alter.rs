@@ -20,7 +20,14 @@ const BUSY_MSG: &str = "Une requête est déjà en cours (Échap pour l'annuler)
 /// Sans parent connu, une clé introuvable fait seulement afficher le message de succès.
 pub(super) fn plan_from_alter_refresh(r: AlterRefresh) -> RefreshPlan {
     RefreshPlan {
-        parent_key: r.refresh_parent.unwrap_or((NodeKind::Server, usize::MAX, None, None, None, String::new())),
+        parent_key: r.refresh_parent.unwrap_or((
+            NodeKind::Server,
+            usize::MAX,
+            None,
+            None,
+            None,
+            String::new(),
+        )),
         expand_schema_first: None,
         select_after: r.select_after.unwrap_or(SelectAfter::Parent),
         success_status: r.status_message,
@@ -35,7 +42,10 @@ pub(super) fn column_name_from_label(label: &str) -> &str {
 impl App {
     /// Vrai si l'un des panneaux de modification est ouvert.
     pub(super) fn alter_is_open(&self) -> bool {
-        self.alter_table.is_open() || self.alter_objects.is_open() || self.alter_role.is_open() || self.create_obj.is_open()
+        self.alter_table.is_open()
+            || self.alter_objects.is_open()
+            || self.alter_role.is_open()
+            || self.create_obj.is_open()
     }
 
     /// Transmet une erreur de tâche aux panneaux de modification.
@@ -77,25 +87,35 @@ impl App {
 
         match node.kind {
             NodeKind::Table => {
-                let (Some(schema), Some(parent_key)) = (node.schema.clone(), parent_key) else { return };
+                let (Some(schema), Some(parent_key)) = (node.schema.clone(), parent_key) else {
+                    return;
+                };
                 if !self.alter_preflight(server) {
                     return;
                 }
                 let table = node.label.clone();
                 let db2 = db.clone();
-                self.spawn(server, &db, format!("Propriétés de la table {table}…"), move |conn, tpl| async move {
-                    let props = alter_table::fetch_table_props(&conn, &tpl, &schema, &table).await?;
-                    Ok(Outcome::AlterTableReady(Box::new(AlterInit {
-                        server,
-                        db: db2,
-                        version_num: conn.version_num,
-                        refresh_parent: Some(parent_key),
-                        target: AlterInitTarget::Table(Box::new(props)),
-                    })))
-                });
+                self.spawn(
+                    server,
+                    &db,
+                    format!("Propriétés de la table {table}…"),
+                    move |conn, tpl| async move {
+                        let props =
+                            alter_table::fetch_table_props(&conn, &tpl, &schema, &table).await?;
+                        Ok(Outcome::AlterTableReady(Box::new(AlterInit {
+                            server,
+                            db: db2,
+                            version_num: conn.version_num,
+                            refresh_parent: Some(parent_key),
+                            target: AlterInitTarget::Table(Box::new(props)),
+                        })))
+                    },
+                );
             }
             NodeKind::Column => {
-                let (Some(schema), Some(table)) = (node.schema.clone(), node.table.clone()) else { return };
+                let (Some(schema), Some(table)) = (node.schema.clone(), node.table.clone()) else {
+                    return;
+                };
                 if !crate::forms::belongs_to_table(&self.nodes, self.selected) {
                     self.status = "F4 : seules les colonnes de table sont modifiables.".into();
                     return;
@@ -105,18 +125,29 @@ impl App {
                 }
                 let column = column_name_from_label(&node.label).to_string();
                 let db2 = db.clone();
-                self.spawn(server, &db, format!("Propriétés de la colonne {column}…"), move |conn, tpl| async move {
-                    let props = alter_table::fetch_column_props(&conn, &tpl, &schema, &table, &column).await?;
-                    Ok(Outcome::AlterTableReady(Box::new(AlterInit {
-                        server,
-                        db: db2,
-                        version_num: conn.version_num,
-                        refresh_parent: parent_key,
-                        target: AlterInitTarget::Column { schema, table, column: props },
-                    })))
-                });
+                self.spawn(
+                    server,
+                    &db,
+                    format!("Propriétés de la colonne {column}…"),
+                    move |conn, tpl| async move {
+                        let props =
+                            alter_table::fetch_column_props(&conn, &tpl, &schema, &table, &column)
+                                .await?;
+                        Ok(Outcome::AlterTableReady(Box::new(AlterInit {
+                            server,
+                            db: db2,
+                            version_num: conn.version_num,
+                            refresh_parent: parent_key,
+                            target: AlterInitTarget::Column { schema, table, column: props },
+                        })))
+                    },
+                );
             }
-            NodeKind::Function | NodeKind::View | NodeKind::MatView | NodeKind::Sequence | NodeKind::Index => {
+            NodeKind::Function
+            | NodeKind::View
+            | NodeKind::MatView
+            | NodeKind::Sequence
+            | NodeKind::Index => {
                 let Some(kind) = AlterTargetKind::from_node_kind(node.kind) else { return };
                 let (Some(oid), Some(parent_key)) = (node.oid, parent_key) else {
                     self.status = "F4 : objet sans identifiant (OID).".into();
@@ -127,8 +158,10 @@ impl App {
                 }
                 let db2 = db.clone();
                 self.spawn(server, &db, kind.loading_label(), move |conn, tpl| async move {
-                    let loaded =
-                        alter_objects::fetch_alter_object(&conn, &tpl, server, db2, parent_key, kind, oid).await?;
+                    let loaded = alter_objects::fetch_alter_object(
+                        &conn, &tpl, server, db2, parent_key, kind, oid,
+                    )
+                    .await?;
                     Ok(Outcome::AlterObjectReady(Box::new(loaded)))
                 });
             }
@@ -139,11 +172,21 @@ impl App {
                 }
                 let maint = self.servers[server].dbname.clone();
                 let oid = node.oid;
-                self.alter_role.open_loading(format!("Rôle « {} »", node.label), server, maint.clone(), parent_key);
-                self.spawn(server, &maint, format!("Propriétés du rôle {}…", node.label), move |conn, tpl| async move {
-                    let b = alter_role::fetch_role_bundle(&conn, &tpl, oid).await?;
-                    Ok(Outcome::AlterRoleBundle(Box::new(b)))
-                });
+                self.alter_role.open_loading(
+                    format!("Rôle « {} »", node.label),
+                    server,
+                    maint.clone(),
+                    parent_key,
+                );
+                self.spawn(
+                    server,
+                    &maint,
+                    format!("Propriétés du rôle {}…", node.label),
+                    move |conn, tpl| async move {
+                        let b = alter_role::fetch_role_bundle(&conn, &tpl, oid).await?;
+                        Ok(Outcome::AlterRoleBundle(Box::new(b)))
+                    },
+                );
             }
             NodeKind::Database => {
                 let Some(parent_key) = parent_key else { return };
@@ -153,11 +196,21 @@ impl App {
                 let maint = self.servers[server].dbname.clone();
                 let name = node.label.clone();
                 let oid = node.oid;
-                self.alter_role.open_loading(format!("Base « {name} »"), server, maint.clone(), parent_key);
-                self.spawn(server, &maint, format!("Propriétés de la base {name}…"), move |conn, tpl| async move {
-                    let b = alter_role::fetch_database_bundle(&conn, &tpl, oid, &name).await?;
-                    Ok(Outcome::AlterDatabaseBundle(Box::new(b)))
-                });
+                self.alter_role.open_loading(
+                    format!("Base « {name} »"),
+                    server,
+                    maint.clone(),
+                    parent_key,
+                );
+                self.spawn(
+                    server,
+                    &maint,
+                    format!("Propriétés de la base {name}…"),
+                    move |conn, tpl| async move {
+                        let b = alter_role::fetch_database_bundle(&conn, &tpl, oid, &name).await?;
+                        Ok(Outcome::AlterDatabaseBundle(Box::new(b)))
+                    },
+                );
             }
             NodeKind::Schema => {
                 let Some(parent_key) = parent_key else { return };
@@ -166,11 +219,21 @@ impl App {
                 }
                 let name = node.label.clone();
                 let oid = node.oid;
-                self.alter_role.open_loading(format!("Schéma « {name} »"), server, db.clone(), parent_key);
-                self.spawn(server, &db, format!("Propriétés du schéma {name}…"), move |conn, tpl| async move {
-                    let b = alter_role::fetch_schema_bundle(&conn, &tpl, oid, &name).await?;
-                    Ok(Outcome::AlterSchemaBundle(Box::new(b)))
-                });
+                self.alter_role.open_loading(
+                    format!("Schéma « {name} »"),
+                    server,
+                    db.clone(),
+                    parent_key,
+                );
+                self.spawn(
+                    server,
+                    &db,
+                    format!("Propriétés du schéma {name}…"),
+                    move |conn, tpl| async move {
+                        let b = alter_role::fetch_schema_bundle(&conn, &tpl, oid, &name).await?;
+                        Ok(Outcome::AlterSchemaBundle(Box::new(b)))
+                    },
+                );
             }
             kind => {
                 let Some(akind) = crate::alter_misc::AlterKind::from_node(kind) else {
@@ -178,7 +241,8 @@ impl App {
                     return;
                 };
                 let (Some(oid), Some(parent_key)) = (node.oid, parent_key) else {
-                    self.status = "F4 : identifiant de l'objet introuvable (rafraîchissez avec F5).".into();
+                    self.status =
+                        "F4 : identifiant de l'objet introuvable (rafraîchissez avec F5).".into();
                     return;
                 };
                 if !self.alter_preflight(server) {
@@ -195,11 +259,16 @@ impl App {
                     version: 0,
                 };
                 let (what, _) = akind.label();
-                self.spawn(server, &db, format!("Propriétés : {what} « {} »…", node.label), move |conn, _| async move {
-                    ctx.version = conn.version_num;
-                    let l = crate::alter_misc::load(&conn, akind, oid, ctx).await?;
-                    Ok(Outcome::AlterMiscReady(Box::new(l)))
-                });
+                self.spawn(
+                    server,
+                    &db,
+                    format!("Propriétés : {what} « {} »…", node.label),
+                    move |conn, _| async move {
+                        ctx.version = conn.version_num;
+                        let l = crate::alter_misc::load(&conn, akind, oid, ctx).await?;
+                        Ok(Outcome::AlterMiscReady(Box::new(l)))
+                    },
+                );
             }
         }
     }
@@ -237,7 +306,14 @@ impl App {
         }
         let maint = self.servers[server].dbname.clone();
         let ver = self.server_version(server).unwrap_or(0);
-        self.alter_role.open_drop_role(server, maint, parent_key, node.label.clone(), ver, &self.templates);
+        self.alter_role.open_drop_role(
+            server,
+            maint,
+            parent_key,
+            node.label.clone(),
+            ver,
+            &self.templates,
+        );
     }
 
     /// Touche reçue quand un panneau de modification est ouvert.
@@ -251,7 +327,8 @@ impl App {
             match self.create_obj.on_key(key) {
                 crate::create_objects::CreateAction::None => {}
                 crate::create_objects::CreateAction::Close => {
-                    self.status = if alter { "Modification annulée." } else { "Création annulée." }.into()
+                    self.status =
+                        if alter { "Modification annulée." } else { "Création annulée." }.into()
                 }
                 crate::create_objects::CreateAction::Execute(req) => self.run_create_object(*req),
             }

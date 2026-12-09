@@ -125,7 +125,11 @@ impl App {
             self.history.toggle();
             return;
         }
-        if key.code == KeyCode::Char('b') && key.modifiers == KeyModifiers::CONTROL && !self.favorites.open && !self.history.open {
+        if key.code == KeyCode::Char('b')
+            && key.modifiers == KeyModifiers::CONTROL
+            && !self.favorites.open
+            && !self.history.open
+        {
             self.complete.close();
             self.editor_tools.close();
             self.favorites.open();
@@ -183,7 +187,9 @@ impl App {
         }
         if self.tabs.active().grid_view.is_modal() {
             let tab = self.tabs.active_mut();
-            if let Some(msg) = tab.grid_view.handle_modal_key(key, &tab.result, &mut tab.result_state) {
+            if let Some(msg) =
+                tab.grid_view.handle_modal_key(key, &tab.result, &mut tab.result_state)
+            {
                 self.status = if msg.starts_with("Filtre «") {
                     pager::annotate_partial_status(msg, tab.result.rows.len(), &tab.pager)
                 } else {
@@ -327,7 +333,8 @@ impl App {
     }
 
     pub(super) fn on_tree_key(&mut self, key: KeyEvent) -> Result<()> {
-        let on_group = self.nodes.get(self.selected).is_some_and(|n| n.kind == NodeKind::ServerGroup);
+        let on_group =
+            self.nodes.get(self.selected).is_some_and(|n| n.kind == NodeKind::ServerGroup);
         if on_group
             && !matches!(
                 key.code,
@@ -508,14 +515,20 @@ impl App {
             }
             KeyCode::Char('e') => self.start_cell_edit(),
             KeyCode::Enter if self.view == View::Query => self.on_results_enter(),
-            KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => self.save_pending_batch(),
+            KeyCode::Char('s') if key.modifiers.contains(KeyModifiers::CONTROL) => {
+                self.save_pending_batch()
+            }
             KeyCode::Char('s') if self.view == View::Query => self.open_schema_diff_migration(),
             KeyCode::Char('D') => self.start_row_delete(),
             KeyCode::Char('a') | KeyCode::Char('i') => self.start_row_insert(),
             KeyCode::Char('x') => self.trigger_grid_action(PendingGridAction::Export),
             KeyCode::Char('y') => {
                 let tab = self.tabs.active();
-                self.status = self.export.copy_cell(&tab.result, tab.selected_original_row(), tab.edit.selected_col);
+                self.status = self.export.copy_cell(
+                    &tab.result,
+                    tab.selected_original_row(),
+                    tab.edit.selected_col,
+                );
             }
             KeyCode::Char('Y') => {
                 let tab = self.tabs.active();
@@ -565,7 +578,8 @@ impl App {
                 let tab = self.tabs.active();
                 if tab.tx.has_open_tx() {
                     if self.busy.is_some() {
-                        self.status = "Une requête est déjà en cours (Échap pour l'annuler).".into();
+                        self.status =
+                            "Une requête est déjà en cours (Échap pour l'annuler).".into();
                         return;
                     }
                     self.status = self.transactions.open_close_tab(
@@ -677,7 +691,9 @@ impl App {
         }
         let tab = self.tabs.active();
         if tab.pending.enabled {
-            self.status = "Collage indisponible en mode lot : Ctrl+S ou U, puis L pour quitter le mode.".into();
+            self.status =
+                "Collage indisponible en mode lot : Ctrl+S ou U, puis L pour quitter le mode."
+                    .into();
             return;
         }
         let target = match tab.edit.prepare_insert(false) {
@@ -690,9 +706,16 @@ impl App {
         if !self.guard_write(target.server, crate::server_meta::WriteAction::InsertRow) {
             return;
         }
-        match crate::paste::PasteDialog::new(target, self.tabs.active().result.columns.clone(), &text) {
+        match crate::paste::PasteDialog::new(
+            target,
+            self.tabs.active().result.columns.clone(),
+            &text,
+        ) {
             Ok(dlg) => {
-                self.status = format!("{}: vérifie les colonnes puis Entrée pour insérer.", dlg.title().trim());
+                self.status = format!(
+                    "{}: vérifie les colonnes puis Entrée pour insérer.",
+                    dlg.title().trim()
+                );
                 self.paste = Some(dlg);
             }
             Err(msg) => self.status = msg,
@@ -744,7 +767,8 @@ impl App {
                 crate::editor_tools::set_text_undoable(editor, &lines, (0, 0));
                 self.view = View::Query;
                 self.focus = Focus::Editor;
-                self.status = "Favori chargé dans l'éditeur (Ctrl+Z pour revenir au texte précédent).".into();
+                self.status =
+                    "Favori chargé dans l'éditeur (Ctrl+Z pour revenir au texte précédent).".into();
             }
             FavAction::Insert(sql) => {
                 let editor = &mut self.tabs.active_mut().editor;
@@ -781,10 +805,18 @@ impl App {
                 Shortcut::Goto => self.editor_tools.open(Mode::Goto, editor),
                 Shortcut::ToggleComment => crate::editor_tools::toggle_comment(editor),
                 Shortcut::Undo => {
-                    if editor.undo() { String::new() } else { "Rien à annuler.".into() }
+                    if editor.undo() {
+                        String::new()
+                    } else {
+                        "Rien à annuler.".into()
+                    }
                 }
                 Shortcut::Redo => {
-                    if editor.redo() { String::new() } else { "Rien à rétablir.".into() }
+                    if editor.redo() {
+                        String::new()
+                    } else {
+                        "Rien à rétablir.".into()
+                    }
                 }
             };
             return;
@@ -800,7 +832,11 @@ impl App {
         {
             self.complete.load_catalog(k.clone(), db, &self.rt, &self.templates, false);
         }
-        match self.complete.on_editor_key(key, &mut self.tabs.active_mut().editor, conn_key.as_ref()) {
+        match self.complete.on_editor_key(
+            key,
+            &mut self.tabs.active_mut().editor,
+            conn_key.as_ref(),
+        ) {
             EditorKeyResult::Consumed => {}
             EditorKeyResult::SwitchFocus => self.focus = Focus::Results,
             EditorKeyResult::LeaveEditor => self.focus = Focus::Tree,
@@ -842,17 +878,9 @@ impl App {
     }
 
     pub(super) fn on_tree_delete(&mut self) {
-        if self
-            .nodes
-            .get(self.selected)
-            .is_some_and(|n| n.kind == NodeKind::Server)
-        {
+        if self.nodes.get(self.selected).is_some_and(|n| n.kind == NodeKind::Server) {
             self.open_delete_server();
-        } else if self
-            .nodes
-            .get(self.selected)
-            .is_some_and(|n| n.kind.is_role())
-        {
+        } else if self.nodes.get(self.selected).is_some_and(|n| n.kind.is_role()) {
             self.open_drop_role_form();
         } else {
             self.open_drop_form();

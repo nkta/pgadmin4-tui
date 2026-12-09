@@ -101,55 +101,31 @@ pub fn format_editor(editor: &mut TextArea<'static>, opts: &FormatOptions) -> Fo
         let lines = editor.lines();
         let selected = extract_selection(lines, start, end);
         if selected.trim().is_empty() {
-            return FormatResult {
-                selection_only: true,
-                changed: false,
-                empty: true,
-            };
+            return FormatResult { selection_only: true, changed: false, empty: true };
         }
         let formatted = format_sql(&selected, opts);
         if formatted == selected {
-            return FormatResult {
-                selection_only: true,
-                changed: false,
-                empty: false,
-            };
+            return FormatResult { selection_only: true, changed: false, empty: false };
         }
         // Remplace uniquement la plage sélectionnée dans le tampon.
         let full = replace_selection(lines, start, end, &formatted);
         replace_editor_text(editor, &full, Some(start));
-        return FormatResult {
-            selection_only: true,
-            changed: true,
-            empty: false,
-        };
+        return FormatResult { selection_only: true, changed: true, empty: false };
     }
 
     let original = editor.lines().join("\n");
     if original.trim().is_empty() {
-        return FormatResult {
-            selection_only: false,
-            changed: false,
-            empty: true,
-        };
+        return FormatResult { selection_only: false, changed: false, empty: true };
     }
 
     let formatted = format_sql(&original, opts);
     if formatted == original {
-        return FormatResult {
-            selection_only: false,
-            changed: false,
-            empty: false,
-        };
+        return FormatResult { selection_only: false, changed: false, empty: false };
     }
 
     let cursor = editor.cursor();
     replace_editor_text(editor, &formatted, Some((cursor.0, cursor.1)));
-    FormatResult {
-        selection_only: false,
-        changed: true,
-        empty: false,
-    }
+    FormatResult { selection_only: false, changed: true, empty: false }
 }
 
 /// Extrait le texte correspondant à une sélection `((row, col), (row, col))`
@@ -159,11 +135,7 @@ pub(crate) fn extract_selection(
     start: (usize, usize),
     end: (usize, usize),
 ) -> String {
-    let ((sr, sc), (er, ec)) = if start <= end {
-        (start, end)
-    } else {
-        (end, start)
-    };
+    let ((sr, sc), (er, ec)) = if start <= end { (start, end) } else { (end, start) };
     if sr >= lines.len() {
         return String::new();
     }
@@ -190,11 +162,7 @@ fn replace_selection(
     end: (usize, usize),
     replacement: &str,
 ) -> String {
-    let ((sr, sc), (er, ec)) = if start <= end {
-        (start, end)
-    } else {
-        (end, start)
-    };
+    let ((sr, sc), (er, ec)) = if start <= end { (start, end) } else { (end, start) };
     if lines.is_empty() || sr >= lines.len() {
         return replacement.to_string();
     }
@@ -247,10 +215,7 @@ fn replace_editor_text(
 }
 
 fn char_to_byte(s: &str, char_idx: usize) -> usize {
-    s.char_indices()
-        .nth(char_idx)
-        .map(|(b, _)| b)
-        .unwrap_or(s.len())
+    s.char_indices().nth(char_idx).map(|(b, _)| b).unwrap_or(s.len())
 }
 
 fn slice_chars(s: &str, start_char: usize, end_char: usize) -> &str {
@@ -309,11 +274,7 @@ impl Tok {
 
     /// Rend le texte du jeton en respectant l'option `uppercase_keywords`.
     fn rendered(&self, opts: &FormatOptions) -> &str {
-        if self.kind == Kind::Keyword && opts.uppercase_keywords {
-            &self.upper
-        } else {
-            &self.text
-        }
+        if self.kind == Kind::Keyword && opts.uppercase_keywords { &self.upper } else { &self.text }
     }
 }
 
@@ -462,11 +423,7 @@ fn lex_plain_slice(slice: &str, out: &mut Vec<Tok>, newline_pending: &mut bool) 
             }
             let word = &slice[start..i];
             let after_dot = prev_non_comment(out).is_some_and(|t| t.kind == Kind::Dot);
-            let kind = if !after_dot && is_sql_keyword(word) {
-                Kind::Keyword
-            } else {
-                Kind::Word
-            };
+            let kind = if !after_dot && is_sql_keyword(word) { Kind::Keyword } else { Kind::Word };
             out.push(Tok {
                 kind,
                 text: word.to_string(),
@@ -576,16 +533,10 @@ fn split_statements(tokens: &[Tok]) -> Vec<Statement<'_>> {
                 // il démarrera l'instruction suivante ou sera traité proprement.
                 // Ici on découpe proprement sur `;`.
                 if start < i {
-                    stmts.push(Statement {
-                        tokens: &tokens[start..i],
-                        has_semicolon: true,
-                    });
+                    stmts.push(Statement { tokens: &tokens[start..i], has_semicolon: true });
                 } else {
                     // Point-virgule isolé : on le conserve tel quel.
-                    stmts.push(Statement {
-                        tokens: &[],
-                        has_semicolon: true,
-                    });
+                    stmts.push(Statement { tokens: &[], has_semicolon: true });
                 }
                 start = i + 1;
             }
@@ -594,10 +545,7 @@ fn split_statements(tokens: &[Tok]) -> Vec<Statement<'_>> {
     }
 
     if start < tokens.len() {
-        stmts.push(Statement {
-            tokens: &tokens[start..],
-            has_semicolon: false,
-        });
+        stmts.push(Statement { tokens: &tokens[start..], has_semicolon: false });
     }
 
     stmts
@@ -716,10 +664,7 @@ impl<'a> Emitter<'a> {
             Kind::LParen | Kind::LBracket | Kind::Comma | Kind::Operator | Kind::Semicolon
         ) || (tok.kind == Kind::Keyword && !is_value_keyword(&tok.upper));
 
-        self.last_tok = Some(TokSnapshot {
-            kind: tok.kind,
-            upper: tok.upper.clone(),
-        });
+        self.last_tok = Some(TokSnapshot { kind: tok.kind, upper: tok.upper.clone() });
     }
 
     /// Écrit un commentaire en préservant strictement son texte original.
@@ -765,10 +710,8 @@ impl<'a> Emitter<'a> {
                 } else {
                     // Marque un dernier jeton factice pour qu'un espace sépare
                     // `/* ... */` du jeton suivant (sauf avant `,` / `)` / `;`).
-                    self.last_tok = Some(TokSnapshot {
-                        kind: Kind::BlockComment,
-                        upper: String::new(),
-                    });
+                    self.last_tok =
+                        Some(TokSnapshot { kind: Kind::BlockComment, upper: String::new() });
                 }
             }
             _ => {}
@@ -810,10 +753,7 @@ fn needs_space(
     }
 
     // Aucun espace après ces ponctuations.
-    if matches!(
-        prev.kind,
-        Kind::LParen | Kind::LBracket | Kind::Dot | Kind::Cast
-    ) {
+    if matches!(prev.kind, Kind::LParen | Kind::LBracket | Kind::Dot | Kind::Cast) {
         return false;
     }
 
@@ -1018,231 +958,138 @@ fn match_clause(tokens: &[Tok], current_clause: ClauseKind) -> Option<ClauseMatc
     }
 
     let k0 = first.upper.as_str();
-    let k1 = tokens
-        .get(1)
-        .filter(|t| t.kind == Kind::Keyword)
-        .map(|t| t.upper.as_str());
-    let k2 = tokens
-        .get(2)
-        .filter(|t| t.kind == Kind::Keyword)
-        .map(|t| t.upper.as_str());
-    let k3 = tokens
-        .get(3)
-        .filter(|t| t.kind == Kind::Keyword)
-        .map(|t| t.upper.as_str());
+    let k1 = tokens.get(1).filter(|t| t.kind == Kind::Keyword).map(|t| t.upper.as_str());
+    let k2 = tokens.get(2).filter(|t| t.kind == Kind::Keyword).map(|t| t.upper.as_str());
+    let k3 = tokens.get(3).filter(|t| t.kind == Kind::Keyword).map(|t| t.upper.as_str());
 
     match (k0, k1, k2, k3) {
         // NATURAL [LEFT|RIGHT|FULL] [OUTER] JOIN / NATURAL INNER JOIN / NATURAL JOIN
         ("NATURAL", Some("LEFT" | "RIGHT" | "FULL"), Some("OUTER"), Some("JOIN")) => {
-            Some(ClauseMatch {
-                len: 4,
-                kind: ClauseKind::Join,
-                indented: false,
-            })
+            Some(ClauseMatch { len: 4, kind: ClauseKind::Join, indented: false })
         }
         ("NATURAL", Some("LEFT" | "RIGHT" | "FULL" | "INNER"), Some("JOIN"), _) => {
-            Some(ClauseMatch {
-                len: 3,
-                kind: ClauseKind::Join,
-                indented: false,
-            })
+            Some(ClauseMatch { len: 3, kind: ClauseKind::Join, indented: false })
         }
-        ("NATURAL", Some("JOIN"), _, _) => Some(ClauseMatch {
-            len: 2,
-            kind: ClauseKind::Join,
-            indented: false,
-        }),
+        ("NATURAL", Some("JOIN"), _, _) => {
+            Some(ClauseMatch { len: 2, kind: ClauseKind::Join, indented: false })
+        }
         // LEFT/RIGHT/FULL OUTER JOIN
-        ("LEFT" | "RIGHT" | "FULL", Some("OUTER"), Some("JOIN"), _) => Some(ClauseMatch {
-            len: 3,
-            kind: ClauseKind::Join,
-            indented: false,
-        }),
+        ("LEFT" | "RIGHT" | "FULL", Some("OUTER"), Some("JOIN"), _) => {
+            Some(ClauseMatch { len: 3, kind: ClauseKind::Join, indented: false })
+        }
         // INNER/LEFT/RIGHT/FULL/CROSS JOIN
-        ("INNER" | "LEFT" | "RIGHT" | "FULL" | "CROSS", Some("JOIN"), _, _) => Some(ClauseMatch {
-            len: 2,
-            kind: ClauseKind::Join,
-            indented: false,
-        }),
-        ("JOIN", _, _, _) => Some(ClauseMatch {
-            len: 1,
-            kind: ClauseKind::Join,
-            indented: false,
-        }),
+        ("INNER" | "LEFT" | "RIGHT" | "FULL" | "CROSS", Some("JOIN"), _, _) => {
+            Some(ClauseMatch { len: 2, kind: ClauseKind::Join, indented: false })
+        }
+        ("JOIN", _, _, _) => Some(ClauseMatch { len: 1, kind: ClauseKind::Join, indented: false }),
         // ON / USING après un JOIN
-        ("ON" | "USING", _, _, _) if current_clause == ClauseKind::Join => Some(ClauseMatch {
-            len: 1,
-            kind: ClauseKind::JoinOn,
-            indented: true,
-        }),
+        ("ON" | "USING", _, _, _) if current_clause == ClauseKind::Join => {
+            Some(ClauseMatch { len: 1, kind: ClauseKind::JoinOn, indented: true })
+        }
         // ON CONFLICT (UPSERT)
-        ("ON", Some("CONFLICT"), _, _) => Some(ClauseMatch {
-            len: 2,
-            kind: ClauseKind::Other,
-            indented: false,
-        }),
+        ("ON", Some("CONFLICT"), _, _) => {
+            Some(ClauseMatch { len: 2, kind: ClauseKind::Other, indented: false })
+        }
         // DO UPDATE SET / DO NOTHING
-        ("DO", Some("UPDATE"), Some("SET"), _) => Some(ClauseMatch {
-            len: 3,
-            kind: ClauseKind::UpdateSet,
-            indented: false,
-        }),
-        ("DO", Some("NOTHING"), _, _) => Some(ClauseMatch {
-            len: 2,
-            kind: ClauseKind::Other,
-            indented: false,
-        }),
+        ("DO", Some("UPDATE"), Some("SET"), _) => {
+            Some(ClauseMatch { len: 3, kind: ClauseKind::UpdateSet, indented: false })
+        }
+        ("DO", Some("NOTHING"), _, _) => {
+            Some(ClauseMatch { len: 2, kind: ClauseKind::Other, indented: false })
+        }
         // WITH [RECURSIVE]
-        ("WITH", Some("RECURSIVE"), _, _) => Some(ClauseMatch {
-            len: 2,
-            kind: ClauseKind::With,
-            indented: false,
-        }),
-        ("WITH", _, _, _) if current_clause == ClauseKind::None => Some(ClauseMatch {
-            len: 1,
-            kind: ClauseKind::With,
-            indented: false,
-        }),
+        ("WITH", Some("RECURSIVE"), _, _) => {
+            Some(ClauseMatch { len: 2, kind: ClauseKind::With, indented: false })
+        }
+        ("WITH", _, _, _) if current_clause == ClauseKind::None => {
+            Some(ClauseMatch { len: 1, kind: ClauseKind::With, indented: false })
+        }
         // SELECT
-        ("SELECT", _, _, _) => Some(ClauseMatch {
-            len: 1,
-            kind: ClauseKind::Select,
-            indented: false,
-        }),
+        ("SELECT", _, _, _) => {
+            Some(ClauseMatch { len: 1, kind: ClauseKind::Select, indented: false })
+        }
         // FROM
-        ("FROM", _, _, _) => Some(ClauseMatch {
-            len: 1,
-            kind: ClauseKind::From,
-            indented: false,
-        }),
+        ("FROM", _, _, _) => Some(ClauseMatch { len: 1, kind: ClauseKind::From, indented: false }),
         // WHERE
-        ("WHERE", _, _, _) => Some(ClauseMatch {
-            len: 1,
-            kind: ClauseKind::Where,
-            indented: false,
-        }),
+        ("WHERE", _, _, _) => {
+            Some(ClauseMatch { len: 1, kind: ClauseKind::Where, indented: false })
+        }
         // GROUP BY
-        ("GROUP", Some("BY"), _, _) => Some(ClauseMatch {
-            len: 2,
-            kind: ClauseKind::GroupBy,
-            indented: false,
-        }),
+        ("GROUP", Some("BY"), _, _) => {
+            Some(ClauseMatch { len: 2, kind: ClauseKind::GroupBy, indented: false })
+        }
         // HAVING
-        ("HAVING", _, _, _) => Some(ClauseMatch {
-            len: 1,
-            kind: ClauseKind::Having,
-            indented: false,
-        }),
+        ("HAVING", _, _, _) => {
+            Some(ClauseMatch { len: 1, kind: ClauseKind::Having, indented: false })
+        }
         // WINDOW
-        ("WINDOW", _, _, _) => Some(ClauseMatch {
-            len: 1,
-            kind: ClauseKind::Window,
-            indented: false,
-        }),
+        ("WINDOW", _, _, _) => {
+            Some(ClauseMatch { len: 1, kind: ClauseKind::Window, indented: false })
+        }
         // ORDER BY
-        ("ORDER", Some("BY"), _, _) => Some(ClauseMatch {
-            len: 2,
-            kind: ClauseKind::OrderBy,
-            indented: false,
-        }),
+        ("ORDER", Some("BY"), _, _) => {
+            Some(ClauseMatch { len: 2, kind: ClauseKind::OrderBy, indented: false })
+        }
         // LIMIT / OFFSET
-        ("LIMIT", _, _, _) => Some(ClauseMatch {
-            len: 1,
-            kind: ClauseKind::Other,
-            indented: false,
-        }),
-        ("OFFSET", _, _, _) => Some(ClauseMatch {
-            len: 1,
-            kind: ClauseKind::Other,
-            indented: false,
-        }),
+        ("LIMIT", _, _, _) => {
+            Some(ClauseMatch { len: 1, kind: ClauseKind::Other, indented: false })
+        }
+        ("OFFSET", _, _, _) => {
+            Some(ClauseMatch { len: 1, kind: ClauseKind::Other, indented: false })
+        }
         // FETCH FIRST / FETCH NEXT
-        ("FETCH", Some("FIRST" | "NEXT"), _, _) => Some(ClauseMatch {
-            len: 2,
-            kind: ClauseKind::Other,
-            indented: false,
-        }),
+        ("FETCH", Some("FIRST" | "NEXT"), _, _) => {
+            Some(ClauseMatch { len: 2, kind: ClauseKind::Other, indented: false })
+        }
         // FOR UPDATE / FOR NO KEY UPDATE / FOR SHARE / FOR KEY SHARE
-        ("FOR", Some("NO"), Some("KEY"), Some("UPDATE")) => Some(ClauseMatch {
-            len: 4,
-            kind: ClauseKind::Other,
-            indented: false,
-        }),
-        ("FOR", Some("KEY"), Some("SHARE"), _) => Some(ClauseMatch {
-            len: 3,
-            kind: ClauseKind::Other,
-            indented: false,
-        }),
-        ("FOR", Some("UPDATE" | "SHARE"), _, _) => Some(ClauseMatch {
-            len: 2,
-            kind: ClauseKind::Other,
-            indented: false,
-        }),
+        ("FOR", Some("NO"), Some("KEY"), Some("UPDATE")) => {
+            Some(ClauseMatch { len: 4, kind: ClauseKind::Other, indented: false })
+        }
+        ("FOR", Some("KEY"), Some("SHARE"), _) => {
+            Some(ClauseMatch { len: 3, kind: ClauseKind::Other, indented: false })
+        }
+        ("FOR", Some("UPDATE" | "SHARE"), _, _) => {
+            Some(ClauseMatch { len: 2, kind: ClauseKind::Other, indented: false })
+        }
         // Opérateurs ensemblistes : UNION [ALL|DISTINCT], INTERSECT [ALL], EXCEPT [ALL]
-        ("UNION" | "INTERSECT" | "EXCEPT", Some("ALL" | "DISTINCT"), _, _) => Some(ClauseMatch {
-            len: 2,
-            kind: ClauseKind::Other,
-            indented: false,
-        }),
-        ("UNION" | "INTERSECT" | "EXCEPT", _, _, _) => Some(ClauseMatch {
-            len: 1,
-            kind: ClauseKind::Other,
-            indented: false,
-        }),
+        ("UNION" | "INTERSECT" | "EXCEPT", Some("ALL" | "DISTINCT"), _, _) => {
+            Some(ClauseMatch { len: 2, kind: ClauseKind::Other, indented: false })
+        }
+        ("UNION" | "INTERSECT" | "EXCEPT", _, _, _) => {
+            Some(ClauseMatch { len: 1, kind: ClauseKind::Other, indented: false })
+        }
         // DML
-        ("INSERT", Some("INTO"), _, _) => Some(ClauseMatch {
-            len: 2,
-            kind: ClauseKind::InsertInto,
-            indented: false,
-        }),
-        ("VALUES", _, _, _) => Some(ClauseMatch {
-            len: 1,
-            kind: ClauseKind::Values,
-            indented: false,
-        }),
-        ("UPDATE", _, _, _) if current_clause == ClauseKind::None => Some(ClauseMatch {
-            len: 1,
-            kind: ClauseKind::Other,
-            indented: false,
-        }),
+        ("INSERT", Some("INTO"), _, _) => {
+            Some(ClauseMatch { len: 2, kind: ClauseKind::InsertInto, indented: false })
+        }
+        ("VALUES", _, _, _) => {
+            Some(ClauseMatch { len: 1, kind: ClauseKind::Values, indented: false })
+        }
+        ("UPDATE", _, _, _) if current_clause == ClauseKind::None => {
+            Some(ClauseMatch { len: 1, kind: ClauseKind::Other, indented: false })
+        }
         ("SET", _, _, _)
             if matches!(
                 current_clause,
                 ClauseKind::Other | ClauseKind::None | ClauseKind::With
             ) =>
         {
-            Some(ClauseMatch {
-                len: 1,
-                kind: ClauseKind::UpdateSet,
-                indented: false,
-            })
+            Some(ClauseMatch { len: 1, kind: ClauseKind::UpdateSet, indented: false })
         }
-        ("DELETE", Some("FROM"), _, _) => Some(ClauseMatch {
-            len: 2,
-            kind: ClauseKind::From,
-            indented: false,
-        }),
-        ("RETURNING", _, _, _) => Some(ClauseMatch {
-            len: 1,
-            kind: ClauseKind::Returning,
-            indented: false,
-        }),
+        ("DELETE", Some("FROM"), _, _) => {
+            Some(ClauseMatch { len: 2, kind: ClauseKind::From, indented: false })
+        }
+        ("RETURNING", _, _, _) => {
+            Some(ClauseMatch { len: 1, kind: ClauseKind::Returning, indented: false })
+        }
         // CREATE [TEMP|TEMPORARY|UNLOGGED] TABLE
         ("CREATE", Some("TEMP" | "TEMPORARY" | "UNLOGGED"), Some("TABLE"), _)
             if current_clause == ClauseKind::None =>
         {
-            Some(ClauseMatch {
-                len: 3,
-                kind: ClauseKind::CreateTable,
-                indented: false,
-            })
+            Some(ClauseMatch { len: 3, kind: ClauseKind::CreateTable, indented: false })
         }
         ("CREATE", Some("TABLE"), _, _) if current_clause == ClauseKind::None => {
-            Some(ClauseMatch {
-                len: 2,
-                kind: ClauseKind::CreateTable,
-                indented: false,
-            })
+            Some(ClauseMatch { len: 2, kind: ClauseKind::CreateTable, indented: false })
         }
         _ => None,
     }
@@ -1292,9 +1139,7 @@ fn is_subquery(inner: &[Tok]) -> bool {
     let Some(first) = inner.iter().find(|t| !t.is_comment()) else {
         return false;
     };
-    if first.kind == Kind::Keyword
-        && matches!(first.upper.as_str(), "SELECT" | "WITH" | "VALUES")
-    {
+    if first.kind == Kind::Keyword && matches!(first.upper.as_str(), "SELECT" | "WITH" | "VALUES") {
         return true;
     }
     // Sous-requête parenthésée : `((SELECT ...))`
@@ -1415,11 +1260,7 @@ fn format_tokens_into(
 
         // Détection d'une clause majeure au niveau courant.
         if let Some(cm) = match_clause(&tokens[i..], current_clause) {
-            let new_level = if cm.indented {
-                base_indent + 1
-            } else {
-                base_indent
-            };
+            let new_level = if cm.indented { base_indent + 1 } else { base_indent };
             if has_emitted_non_comment {
                 em.newline(new_level);
             }
@@ -1482,10 +1323,8 @@ fn format_tokens_into(
 
         // Dans `WHERE`, `HAVING` ou `ON` : retour à la ligne indenté sur `AND` / `OR`
         // (sauf le `AND` d'un `BETWEEN a AND b`).
-        if matches!(
-            current_clause,
-            ClauseKind::Where | ClauseKind::Having | ClauseKind::JoinOn
-        ) && tok.kind == Kind::Keyword
+        if matches!(current_clause, ClauseKind::Where | ClauseKind::Having | ClauseKind::JoinOn)
+            && tok.kind == Kind::Keyword
         {
             if tok.upper == "BETWEEN" {
                 in_between = true;
@@ -1526,10 +1365,8 @@ fn format_tokens_into(
             && let Some(close_idx) = find_matching_rparen(tokens, i)
         {
             let inner = &tokens[i + 1..close_idx];
-            let force_space = matches!(
-                current_clause,
-                ClauseKind::InsertInto | ClauseKind::CreateTable
-            );
+            let force_space =
+                matches!(current_clause, ClauseKind::InsertInto | ClauseKind::CreateTable);
             if is_subquery(inner) {
                 emit_token_with_op_snapshot(em, tok, clause_indent, force_space);
                 em.newline(clause_indent + 1);
@@ -1628,10 +1465,7 @@ fn format_comma_list(
 
     let inline_width = clause_label.len()
         + 1
-        + rendered_items
-            .iter()
-            .map(|s| s.trim_start().chars().count())
-            .sum::<usize>()
+        + rendered_items.iter().map(|s| s.trim_start().chars().count()).sum::<usize>()
         + rendered_items.len().saturating_sub(1) * 2;
 
     if inline_width > opts.max_inline_width {
@@ -1659,9 +1493,7 @@ fn format_comma_list(
         // S'il y a un commentaire de fin de ligne au tout début du 1er item
         // (ex. `SELECT -- note\n a, b`), il reste collé à la ligne du mot-clé.
         let starts_with_eol_comment = idx == 0
-            && item
-                .first()
-                .is_some_and(|t| t.kind == Kind::LineComment && !t.had_newline_before);
+            && item.first().is_some_and(|t| t.kind == Kind::LineComment && !t.had_newline_before);
 
         if starts_with_eol_comment {
             em.push_comment(&item[0], clause_level);
@@ -1744,12 +1576,7 @@ fn format_create_table_columns(
 }
 
 /// Formate une expression `CASE ... WHEN ... THEN ... ELSE ... END`.
-fn format_case_expr(
-    tokens: &[Tok],
-    level: usize,
-    em: &mut Emitter<'_>,
-    opts: &FormatOptions,
-) {
+fn format_case_expr(tokens: &[Tok], level: usize, em: &mut Emitter<'_>, opts: &FormatOptions) {
     // Compte les `WHEN` de niveau 0 et estime la longueur en ligne.
     let mut when_count = 0usize;
     let mut depth = 0usize;
@@ -1849,12 +1676,7 @@ fn format_case_expr(
 }
 
 /// Formate une expression (pouvant contenir des sous-requêtes et des `CASE`).
-fn format_expr_inline(
-    tokens: &[Tok],
-    level: usize,
-    em: &mut Emitter<'_>,
-    opts: &FormatOptions,
-) {
+fn format_expr_inline(tokens: &[Tok], level: usize, em: &mut Emitter<'_>, opts: &FormatOptions) {
     let mut i = 0usize;
     while i < tokens.len() {
         let tok = &tokens[i];
@@ -1964,7 +1786,8 @@ mod tests {
 
     #[test]
     fn simple_select_short_list_and_uppercase() {
-        let sql = "select id, nom from ventes.clients where actif = true order by nom desc limit 10;";
+        let sql =
+            "select id, nom from ventes.clients where actif = true order by nom desc limit 10;";
         let out = assert_idempotent(sql, &FormatOptions::default());
         assert_eq!(
             out,
@@ -1974,10 +1797,7 @@ mod tests {
 
     #[test]
     fn option_keep_keyword_case() {
-        let opts = FormatOptions {
-            uppercase_keywords: false,
-            ..Default::default()
-        };
+        let opts = FormatOptions { uppercase_keywords: false, ..Default::default() };
         let sql = "select id, nom from clients where actif = true;";
         let out = assert_idempotent(sql, &opts);
         assert_eq!(out, "select id, nom\nfrom clients\nwhere actif = true;");
@@ -1985,7 +1805,8 @@ mod tests {
 
     #[test]
     fn long_select_list_one_column_per_line() {
-        let sql = "select c.id, c.prenom, c.nom, c.email, c.date_creation from ventes.clients as c;";
+        let sql =
+            "select c.id, c.prenom, c.nom, c.email, c.date_creation from ventes.clients as c;";
         let out = assert_idempotent(sql, &FormatOptions::default());
         assert_eq!(
             out,
@@ -2145,10 +1966,7 @@ INNER JOIN totaux t
     fn keyword_after_dot_keeps_original_case() {
         let sql = "select u.type, u.date, u.end from users u where u.name = 'Alice';";
         let out = assert_idempotent(sql, &FormatOptions::default());
-        assert_eq!(
-            out,
-            "SELECT u.type, u.date, u.end\nFROM users u\nWHERE u.name = 'Alice';"
-        );
+        assert_eq!(out, "SELECT u.type, u.date, u.end\nFROM users u\nWHERE u.name = 'Alice';");
     }
 
     #[test]
@@ -2216,10 +2034,7 @@ CREATE TABLE demo.articles (
     fn case_when_multiline_and_inline() {
         let short = "select case when x > 0 then 1 else 0 end as s from t;";
         let out_short = assert_idempotent(short, &FormatOptions::default());
-        assert_eq!(
-            out_short,
-            "SELECT CASE WHEN x > 0 THEN 1 ELSE 0 END AS s\nFROM t;"
-        );
+        assert_eq!(out_short, "SELECT CASE WHEN x > 0 THEN 1 ELSE 0 END AS s\nFROM t;");
 
         let long = "select id, case when total > 1000 then 'or' when total > 100 then 'argent' else 'bronze' end as rang from commandes;";
         let out_long = assert_idempotent(long, &FormatOptions::default());
@@ -2281,13 +2096,7 @@ FROM commandes;"
         assert!(res.changed);
         assert_eq!(
             ed.lines(),
-            &[
-                "-- ne pas toucher",
-                "SELECT a, b",
-                "FROM t",
-                "WHERE x = 1;",
-                "-- fin",
-            ]
+            &["-- ne pas toucher", "SELECT a, b", "FROM t", "WHERE x = 1;", "-- fin",]
         );
     }
 
@@ -2318,31 +2127,16 @@ FROM commandes;"
             assert_idempotent(sql, &FormatOptions::default());
             assert_idempotent(
                 sql,
-                &FormatOptions {
-                    uppercase_keywords: false,
-                    ..Default::default()
-                },
+                &FormatOptions { uppercase_keywords: false, ..Default::default() },
             );
         }
     }
 
     #[test]
     fn shortcut_alt_f_matches() {
-        assert!(is_format_shortcut(KeyEvent::new(
-            KeyCode::Char('f'),
-            KeyModifiers::ALT
-        )));
-        assert!(is_format_shortcut(KeyEvent::new(
-            KeyCode::Char('F'),
-            KeyModifiers::ALT
-        )));
-        assert!(!is_format_shortcut(KeyEvent::new(
-            KeyCode::Char('f'),
-            KeyModifiers::CONTROL
-        )));
-        assert!(!is_format_shortcut(KeyEvent::new(
-            KeyCode::Char('f'),
-            KeyModifiers::NONE
-        )));
+        assert!(is_format_shortcut(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::ALT)));
+        assert!(is_format_shortcut(KeyEvent::new(KeyCode::Char('F'), KeyModifiers::ALT)));
+        assert!(!is_format_shortcut(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::CONTROL)));
+        assert!(!is_format_shortcut(KeyEvent::new(KeyCode::Char('f'), KeyModifiers::NONE)));
     }
 }

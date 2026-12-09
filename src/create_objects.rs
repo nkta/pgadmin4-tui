@@ -86,7 +86,11 @@ impl CreateKind {
     pub fn needs_table(self) -> bool {
         matches!(
             self,
-            CreateKind::Index | CreateKind::Constraint | CreateKind::Trigger | CreateKind::Rule | CreateKind::Policy
+            CreateKind::Index
+                | CreateKind::Constraint
+                | CreateKind::Trigger
+                | CreateKind::Rule
+                | CreateKind::Policy
         )
     }
 
@@ -147,18 +151,29 @@ pub struct Lookups {
 }
 
 pub(crate) async fn first_column(conn: &Db, sql: &str) -> Result<Vec<String>> {
-    Ok(conn.run(sql).await?.rows.into_iter().filter_map(|r| r.into_iter().next().flatten()).collect())
+    Ok(conn
+        .run(sql)
+        .await?
+        .rows
+        .into_iter()
+        .filter_map(|r| r.into_iter().next().flatten())
+        .collect())
 }
 
 /// Charge les listes utiles au type d'objet.
 pub async fn load_lookups(conn: &Db, kind: CreateKind, ctx: &CreateCtx) -> Result<Lookups> {
     let mut lk = Lookups {
         current_user: conn.scalar("SELECT current_user").await?.unwrap_or_default(),
-        owners: first_column(conn, "SELECT rolname FROM pg_catalog.pg_roles WHERE rolname !~ '^pg_' ORDER BY 1").await?,
+        owners: first_column(
+            conn,
+            "SELECT rolname FROM pg_catalog.pg_roles WHERE rolname !~ '^pg_' ORDER BY 1",
+        )
+        .await?,
         ..Default::default()
     };
     if matches!(kind, CreateKind::MatView | CreateKind::Index) {
-        lk.tablespaces = first_column(conn, "SELECT spcname FROM pg_catalog.pg_tablespace ORDER BY 1").await?;
+        lk.tablespaces =
+            first_column(conn, "SELECT spcname FROM pg_catalog.pg_tablespace ORDER BY 1").await?;
     }
     if kind == CreateKind::Function {
         lk.languages = first_column(
@@ -301,7 +316,12 @@ impl Field {
         }
     }
 
-    pub(crate) fn text(key: &'static str, label: &'static str, init: &str, hint: &'static str) -> Self {
+    pub(crate) fn text(
+        key: &'static str,
+        label: &'static str,
+        init: &str,
+        hint: &'static str,
+    ) -> Self {
         let mut f = Field::base(key, label, FieldKind::Text, hint);
         f.input.set(init);
         f
@@ -312,25 +332,45 @@ impl Field {
         self
     }
 
-    pub(crate) fn choice(key: &'static str, label: &'static str, choices: &[&str], hint: &'static str) -> Self {
+    pub(crate) fn choice(
+        key: &'static str,
+        label: &'static str,
+        choices: &[&str],
+        hint: &'static str,
+    ) -> Self {
         let mut f = Field::base(key, label, FieldKind::Choice, hint);
         f.choices = choices.iter().map(|s| s.to_string()).collect();
         f
     }
 
-    pub(crate) fn choice_owned(key: &'static str, label: &'static str, choices: Vec<String>, hint: &'static str) -> Self {
+    pub(crate) fn choice_owned(
+        key: &'static str,
+        label: &'static str,
+        choices: Vec<String>,
+        hint: &'static str,
+    ) -> Self {
         let mut f = Field::base(key, label, FieldKind::Choice, hint);
         f.choices = choices;
         f
     }
 
-    pub(crate) fn check(key: &'static str, label: &'static str, init: bool, hint: &'static str) -> Self {
+    pub(crate) fn check(
+        key: &'static str,
+        label: &'static str,
+        init: bool,
+        hint: &'static str,
+    ) -> Self {
         let mut f = Field::base(key, label, FieldKind::Check, hint);
         f.checked = init;
         f
     }
 
-    pub(crate) fn area(key: &'static str, label: &'static str, init: &str, placeholder: &'static str) -> Self {
+    pub(crate) fn area(
+        key: &'static str,
+        label: &'static str,
+        init: &str,
+        placeholder: &'static str,
+    ) -> Self {
         let mut f = Field::base(key, label, FieldKind::Area, placeholder);
         let mut ta = if init.is_empty() {
             TextArea::default()
@@ -347,9 +387,21 @@ impl Field {
     pub(crate) fn value(&self) -> String {
         match self.kind {
             FieldKind::Text => self.input.trimmed(),
-            FieldKind::Area => self.area.as_ref().map(|a| a.lines().join("\n")).unwrap_or_default().trim().to_string(),
+            FieldKind::Area => self
+                .area
+                .as_ref()
+                .map(|a| a.lines().join("\n"))
+                .unwrap_or_default()
+                .trim()
+                .to_string(),
             FieldKind::Choice => self.choices.get(self.choice).cloned().unwrap_or_default(),
-            FieldKind::Check => if self.checked { "oui".into() } else { "non".into() },
+            FieldKind::Check => {
+                if self.checked {
+                    "oui".into()
+                } else {
+                    "non".into()
+                }
+            }
         }
     }
 
@@ -375,7 +427,8 @@ const NO_TABLESPACE: &str = "(défaut)";
 /// Champs du formulaire selon le type d'objet.
 fn build_fields(kind: CreateKind, ctx: &CreateCtx, lk: &Lookups) -> Vec<Field> {
     let owner = || {
-        Field::text("owner", "Propriétaire", &lk.current_user, "rôle (Ctrl+T : suggestions)").suggest(lk.owners.clone())
+        Field::text("owner", "Propriétaire", &lk.current_user, "rôle (Ctrl+T : suggestions)")
+            .suggest(lk.owners.clone())
     };
     let comment = || Field::text("comment", "Commentaire", "", "optionnel");
     let tablespaces = || {
@@ -390,7 +443,12 @@ fn build_fields(kind: CreateKind, ctx: &CreateCtx, lk: &Lookups) -> Vec<Field> {
             Field::text("name", "Nom", "", "nom de la vue"),
             owner(),
             Field::check("security_barrier", "security_barrier", false, "WITH (security_barrier)"),
-            Field::choice("check_option", "CHECK OPTION", &["aucune", "LOCAL", "CASCADED"], "WITH … CHECK OPTION"),
+            Field::choice(
+                "check_option",
+                "CHECK OPTION",
+                &["aucune", "LOCAL", "CASCADED"],
+                "WITH … CHECK OPTION",
+            ),
             comment(),
             Field::area("definition", "Définition (SELECT)", "", "SELECT …"),
         ],
@@ -410,17 +468,48 @@ fn build_fields(kind: CreateKind, ctx: &CreateCtx, lk: &Lookups) -> Vec<Field> {
             vec![
                 Field::choice("genre", "Genre", &["Fonction", "Procédure"], "Espace / ←→"),
                 Field::text("name", "Nom", "", "nom de la routine"),
-                Field::text("args", "Arguments", "", "ex. a integer, IN b text DEFAULT 'x', OUT total numeric"),
-                Field::text("returns", "Type de retour", "void", "ex. integer, TABLE(id int, nom text), trigger").suggest(types),
+                Field::text(
+                    "args",
+                    "Arguments",
+                    "",
+                    "ex. a integer, IN b text DEFAULT 'x', OUT total numeric",
+                ),
+                Field::text(
+                    "returns",
+                    "Type de retour",
+                    "void",
+                    "ex. integer, TABLE(id int, nom text), trigger",
+                )
+                .suggest(types),
                 Field::check("setof", "SETOF", false, "renvoie un ensemble de lignes"),
                 Field::choice_owned("language", "Langage", langs, "Espace / ←→"),
-                Field::choice("volatility", "Volatilité", &["VOLATILE", "STABLE", "IMMUTABLE"], "Espace / ←→"),
+                Field::choice(
+                    "volatility",
+                    "Volatilité",
+                    &["VOLATILE", "STABLE", "IMMUTABLE"],
+                    "Espace / ←→",
+                ),
                 Field::check("strict", "STRICT", false, "RETURNS NULL ON NULL INPUT"),
-                Field::check("security_definer", "SECURITY DEFINER", false, "exécute avec les droits du propriétaire"),
-                Field::choice("parallel", "PARALLEL", &["UNSAFE", "RESTRICTED", "SAFE"], "Espace / ←→"),
+                Field::check(
+                    "security_definer",
+                    "SECURITY DEFINER",
+                    false,
+                    "exécute avec les droits du propriétaire",
+                ),
+                Field::choice(
+                    "parallel",
+                    "PARALLEL",
+                    &["UNSAFE", "RESTRICTED", "SAFE"],
+                    "Espace / ←→",
+                ),
                 Field::text("cost", "COST", "", "optionnel (défaut 100)"),
                 Field::text("rows", "ROWS", "", "optionnel, avec SETOF (défaut 1000)"),
-                Field::text("set_params", "Paramètres SET", "", "ex. search_path = public, pg_temp; work_mem = 64MB"),
+                Field::text(
+                    "set_params",
+                    "Paramètres SET",
+                    "",
+                    "ex. search_path = public, pg_temp; work_mem = 64MB",
+                ),
                 owner(),
                 comment(),
                 Field::area("body", "Corps", "", "BEGIN … END; (plpgsql) ou SELECT … (sql)"),
@@ -434,18 +523,36 @@ fn build_fields(kind: CreateKind, ctx: &CreateCtx, lk: &Lookups) -> Vec<Field> {
             Field::text("start", "START WITH", "", "optionnel"),
             Field::text("cache", "CACHE", "", "optionnel (défaut 1)"),
             Field::check("cycle", "CYCLE", false, "repart au début une fois la limite atteinte"),
-            Field::text("owned_by", "OWNED BY", "", "optionnel : table.colonne").suggest(lk.tables.clone()),
+            Field::text("owned_by", "OWNED BY", "", "optionnel : table.colonne")
+                .suggest(lk.tables.clone()),
             owner(),
             comment(),
         ],
         CreateKind::Index => vec![
             Field::text("name", "Nom", &format!("{}_idx", ctx.table()), "nom de l'index"),
-            Field::choice("method", "Méthode", &["btree", "hash", "gist", "gin", "brin", "spgist"], "Espace / ←→"),
-            Field::text("elements", "Colonnes", "", "ex. nom, lower(email) DESC NULLS LAST, prix").suggest(cols.clone()),
-            Field::text("include", "INCLUDE", "", "optionnel : colonnes non indexées").suggest(cols),
+            Field::choice(
+                "method",
+                "Méthode",
+                &["btree", "hash", "gist", "gin", "brin", "spgist"],
+                "Espace / ←→",
+            ),
+            Field::text("elements", "Colonnes", "", "ex. nom, lower(email) DESC NULLS LAST, prix")
+                .suggest(cols.clone()),
+            Field::text("include", "INCLUDE", "", "optionnel : colonnes non indexées")
+                .suggest(cols),
             Field::check("unique", "UNIQUE", false, "index unique"),
-            Field::check("nulls_not_distinct", "NULLS NOT DISTINCT", false, "PG 15+ : NULL considérés égaux"),
-            Field::check("concurrently", "CONCURRENTLY", false, "sans verrou d'écriture (hors transaction)"),
+            Field::check(
+                "nulls_not_distinct",
+                "NULLS NOT DISTINCT",
+                false,
+                "PG 15+ : NULL considérés égaux",
+            ),
+            Field::check(
+                "concurrently",
+                "CONCURRENTLY",
+                false,
+                "sans verrou d'écriture (hors transaction)",
+            ),
             Field::choice_owned("tablespace", "Tablespace", tablespaces(), "Espace / ←→"),
             Field::text("fillfactor", "fillfactor", "", "optionnel (10 à 100)"),
             Field::text("predicate", "WHERE", "", "optionnel : index partiel"),
@@ -460,9 +567,20 @@ fn build_fields(kind: CreateKind, ctx: &CreateCtx, lk: &Lookups) -> Vec<Field> {
             ),
             Field::text("name", "Nom", &format!("{}_pkey", ctx.table()), "nom de la contrainte"),
             Field::text("columns", "Colonnes", "", "ex. id, code").suggest(cols.clone()),
-            Field::check("nulls_not_distinct", "NULLS NOT DISTINCT", false, "PG 15+ : NULL considérés égaux"),
-            Field::text("ref_table", "Table référencée", "", "schéma.table (Ctrl+T : suggestions)").suggest(lk.tables.clone()),
-            Field::text("ref_columns", "Colonnes référencées", "", "optionnel (défaut : clé primaire)"),
+            Field::check(
+                "nulls_not_distinct",
+                "NULLS NOT DISTINCT",
+                false,
+                "PG 15+ : NULL considérés égaux",
+            ),
+            Field::text("ref_table", "Table référencée", "", "schéma.table (Ctrl+T : suggestions)")
+                .suggest(lk.tables.clone()),
+            Field::text(
+                "ref_columns",
+                "Colonnes référencées",
+                "",
+                "optionnel (défaut : clé primaire)",
+            ),
             Field::choice(
                 "on_delete",
                 "ON DELETE",
@@ -491,7 +609,8 @@ fn build_fields(kind: CreateKind, ctx: &CreateCtx, lk: &Lookups) -> Vec<Field> {
             Field::choice("timing", "Moment", &["BEFORE", "AFTER", "INSTEAD OF"], "Espace / ←→"),
             Field::check("ev_insert", "INSERT", true, "événement"),
             Field::check("ev_update", "UPDATE", false, "événement"),
-            Field::text("update_of", "UPDATE OF", "", "optionnel : colonnes surveillées").suggest(cols),
+            Field::text("update_of", "UPDATE OF", "", "optionnel : colonnes surveillées")
+                .suggest(cols),
             Field::check("ev_delete", "DELETE", false, "événement"),
             Field::check("ev_truncate", "TRUNCATE", false, "événement (FOR EACH STATEMENT)"),
             Field::choice("level", "Pour chaque", &["ROW", "STATEMENT"], "Espace / ←→"),
@@ -504,15 +623,30 @@ fn build_fields(kind: CreateKind, ctx: &CreateCtx, lk: &Lookups) -> Vec<Field> {
             )
             .suggest(lk.trigger_functions.clone()),
             Field::text("fargs", "Arguments", "", "optionnel, ex. 'audit', 42"),
-            Field::check("constraint", "CONSTRAINT TRIGGER", false, "trigger de contrainte (AFTER … ROW)"),
+            Field::check(
+                "constraint",
+                "CONSTRAINT TRIGGER",
+                false,
+                "trigger de contrainte (AFTER … ROW)",
+            ),
             Field::check("deferrable", "DEFERRABLE", false, "trigger de contrainte différable"),
             Field::check("initially_deferred", "INITIALLY DEFERRED", false, "différé par défaut"),
             comment(),
         ],
         CreateKind::Type => vec![
-            Field::choice("genre", "Genre", &["Composite", "Énumération", "Intervalle (range)", "Shell"], "Espace / ←→"),
+            Field::choice(
+                "genre",
+                "Genre",
+                &["Composite", "Énumération", "Intervalle (range)", "Shell"],
+                "Espace / ←→",
+            ),
             Field::text("name", "Nom", "", "nom du type"),
-            Field::area("attributes", "Attributs (un par ligne : nom type)", "", "id integer\nlibellé text"),
+            Field::area(
+                "attributes",
+                "Attributs (un par ligne : nom type)",
+                "",
+                "id integer\nlibellé text",
+            ),
             Field::area("values", "Valeurs (une par ligne, dans l'ordre)", "", "brouillon\npublié"),
             Field::text("subtype", "Sous-type", "", "ex. numeric, timestamptz").suggest(types),
             Field::text("subtype_opclass", "Opclass du sous-type", "", "optionnel"),
@@ -528,16 +662,36 @@ fn build_fields(kind: CreateKind, ctx: &CreateCtx, lk: &Lookups) -> Vec<Field> {
             Field::text("collation", "Collation", "", "optionnel").suggest(lk.collations.clone()),
             Field::text("default", "DEFAULT", "", "optionnel, expression"),
             Field::check("not_null", "NOT NULL", false, "valeur obligatoire"),
-            Field::area("checks", "Contraintes CHECK (une par ligne : [nom:] expression)", "", "positif: VALUE > 0"),
+            Field::area(
+                "checks",
+                "Contraintes CHECK (une par ligne : [nom:] expression)",
+                "",
+                "positif: VALUE > 0",
+            ),
             owner(),
             comment(),
         ],
         CreateKind::Rule => vec![
             Field::text("name", "Nom", "", "nom de la règle"),
-            Field::choice("event", "Événement", &["SELECT", "INSERT", "UPDATE", "DELETE"], "Espace / ←→"),
+            Field::choice(
+                "event",
+                "Événement",
+                &["SELECT", "INSERT", "UPDATE", "DELETE"],
+                "Espace / ←→",
+            ),
             Field::text("where", "WHERE", "", "optionnel, ex. NEW.prix < 0"),
-            Field::choice("instead", "Action", &["ALSO", "INSTEAD"], "DO ALSO : en plus · DO INSTEAD : à la place"),
-            Field::area("commands", "Commandes (vide : NOTHING)", "", "INSERT INTO journal VALUES (NEW.id);"),
+            Field::choice(
+                "instead",
+                "Action",
+                &["ALSO", "INSTEAD"],
+                "DO ALSO : en plus · DO INSTEAD : à la place",
+            ),
+            Field::area(
+                "commands",
+                "Commandes (vide : NOTHING)",
+                "",
+                "INSERT INTO journal VALUES (NEW.id);",
+            ),
             comment(),
         ],
         CreateKind::Policy => {
@@ -545,23 +699,55 @@ fn build_fields(kind: CreateKind, ctx: &CreateCtx, lk: &Lookups) -> Vec<Field> {
             roles.extend(lk.owners.iter().cloned());
             vec![
                 Field::text("name", "Nom", "", "nom de la politique"),
-                Field::choice("command", "Commande", &["ALL", "SELECT", "INSERT", "UPDATE", "DELETE"], "Espace / ←→"),
-                Field::choice("permissive", "Type", &["PERMISSIVE", "RESTRICTIVE"], "RESTRICTIVE : PG 10+"),
-                Field::text("roles", "Rôles", "PUBLIC", "liste séparée par des virgules").suggest(roles),
-                Field::text("using", "USING", "", "lignes visibles, ex. proprietaire = current_user"),
+                Field::choice(
+                    "command",
+                    "Commande",
+                    &["ALL", "SELECT", "INSERT", "UPDATE", "DELETE"],
+                    "Espace / ←→",
+                ),
+                Field::choice(
+                    "permissive",
+                    "Type",
+                    &["PERMISSIVE", "RESTRICTIVE"],
+                    "RESTRICTIVE : PG 10+",
+                ),
+                Field::text("roles", "Rôles", "PUBLIC", "liste séparée par des virgules")
+                    .suggest(roles),
+                Field::text(
+                    "using",
+                    "USING",
+                    "",
+                    "lignes visibles, ex. proprietaire = current_user",
+                ),
                 Field::text("with_check", "WITH CHECK", "", "lignes autorisées en écriture"),
-                Field::check("enable_rls", "Activer RLS", true, "ALTER TABLE … ENABLE ROW LEVEL SECURITY"),
+                Field::check(
+                    "enable_rls",
+                    "Activer RLS",
+                    true,
+                    "ALTER TABLE … ENABLE ROW LEVEL SECURITY",
+                ),
                 comment(),
             ]
         }
         CreateKind::Extension => {
             let names: Vec<String> = lk.extensions.iter().map(|e| e.0.clone()).collect();
             vec![
-                Field::text("name", "Extension", names.first().map_or("", String::as_str), "Ctrl+T : extensions disponibles")
-                    .suggest(names),
-                Field::text("schema", "Schéma", "", "optionnel (défaut : celui de l'extension)").suggest(lk.schemas.clone()),
+                Field::text(
+                    "name",
+                    "Extension",
+                    names.first().map_or("", String::as_str),
+                    "Ctrl+T : extensions disponibles",
+                )
+                .suggest(names),
+                Field::text("schema", "Schéma", "", "optionnel (défaut : celui de l'extension)")
+                    .suggest(lk.schemas.clone()),
                 Field::text("version", "Version", "", "optionnel (défaut : version par défaut)"),
-                Field::check("cascade", "CASCADE", false, "installer aussi les extensions requises"),
+                Field::check(
+                    "cascade",
+                    "CASCADE",
+                    false,
+                    "installer aussi les extensions requises",
+                ),
                 comment(),
             ]
         }
@@ -632,7 +818,11 @@ fn index_elements(raw: &str, columns: &[String]) -> Vec<String> {
                 Some(i) => (&e[..i], &e[i..]),
                 None => (e.as_str(), ""),
             };
-            if columns.iter().any(|c| c == first) { format!("{}{rest}", quote_ident(first)) } else { e.clone() }
+            if columns.iter().any(|c| c == first) {
+                format!("{}{rest}", quote_ident(first))
+            } else {
+                e.clone()
+            }
         })
         .collect()
 }
@@ -643,7 +833,12 @@ pub(crate) fn role_list(raw: &str) -> String {
         .into_iter()
         .map(|r| {
             let up = r.to_uppercase();
-            if r.starts_with('"') || matches!(up.as_str(), "PUBLIC" | "CURRENT_USER" | "SESSION_USER" | "CURRENT_ROLE") {
+            if r.starts_with('"')
+                || matches!(
+                    up.as_str(),
+                    "PUBLIC" | "CURRENT_USER" | "SESSION_USER" | "CURRENT_ROLE"
+                )
+            {
                 if r.starts_with('"') { r } else { up }
             } else {
                 quote_ident(&r)
@@ -758,11 +953,26 @@ pub struct CreateForm {
 impl CreateForm {
     pub fn new(kind: CreateKind, ctx: CreateCtx, lk: Lookups) -> Self {
         let fields = build_fields(kind, &ctx, &lk);
-        CreateForm { kind, ctx, lk, fields, alter: None, focus: 0, error: None, submitting: false, preview_scroll: 0 }
+        CreateForm {
+            kind,
+            ctx,
+            lk,
+            fields,
+            alter: None,
+            focus: 0,
+            error: None,
+            submitting: false,
+            preview_scroll: 0,
+        }
     }
 
     /// Formulaire de modification d'un objet existant (voir [`crate::alter_misc`]).
-    pub(crate) fn for_alter(ctx: CreateCtx, lk: Lookups, fields: Vec<Field>, spec: crate::alter_misc::AlterSpec) -> Self {
+    pub(crate) fn for_alter(
+        ctx: CreateCtx,
+        lk: Lookups,
+        fields: Vec<Field>,
+        spec: crate::alter_misc::AlterSpec,
+    ) -> Self {
         CreateForm {
             kind: CreateKind::Extension,
             ctx,
@@ -849,7 +1059,9 @@ impl CreateForm {
                 match key {
                     "columns" => matches!(t, "PRIMARY KEY" | "UNIQUE" | "FOREIGN KEY"),
                     "nulls_not_distinct" => v15 && t == "UNIQUE",
-                    "ref_table" | "ref_columns" | "on_delete" | "on_update" | "match" => t == "FOREIGN KEY",
+                    "ref_table" | "ref_columns" | "on_delete" | "on_update" | "match" => {
+                        t == "FOREIGN KEY"
+                    }
                     "check_expr" | "no_inherit" => t == "CHECK",
                     "method" | "elements" | "predicate" => t == "EXCLUDE",
                     "deferrable" => t != "CHECK",
@@ -909,7 +1121,8 @@ impl CreateForm {
             return crate::alter_misc::build_sql(self, a);
         }
         let kind = self.kind;
-        let child = |name: &str| SelectAfter::Child { kind: kind.node_kind(), label: name.to_string() };
+        let child =
+            |name: &str| SelectAfter::Child { kind: kind.node_kind(), label: name.to_string() };
         let mut stmts = Vec::new();
         let mut transactional = true;
         let (name, select) = match kind {
@@ -926,7 +1139,11 @@ impl CreateForm {
                     "CASCADED" => opts.push("check_option = cascaded".into()),
                     _ => {}
                 }
-                let with = if opts.is_empty() { String::new() } else { format!("\n    WITH ({})", opts.join(", ")) };
+                let with = if opts.is_empty() {
+                    String::new()
+                } else {
+                    format!("\n    WITH ({})", opts.join(", "))
+                };
                 stmts.push(format!("CREATE VIEW {q}{with}\nAS\n{def}"));
                 stmts.extend(self.owner_stmt("VIEW", &q));
                 stmts.extend(self.comment_stmt("VIEW", &q));
@@ -987,11 +1204,15 @@ impl CreateForm {
                 }
                 for p in self.t("set_params").split(';').map(str::trim).filter(|p| !p.is_empty()) {
                     let Some((k, v)) = p.split_once('=') else {
-                        return Err(format!("Paramètre SET « {p} » : forme attendue nom = valeur."));
+                        return Err(format!(
+                            "Paramètre SET « {p} » : forme attendue nom = valeur."
+                        ));
                     };
                     let (k, v) = (k.trim(), v.trim());
                     if k.is_empty() || v.is_empty() {
-                        return Err(format!("Paramètre SET « {p} » : forme attendue nom = valeur."));
+                        return Err(format!(
+                            "Paramètre SET « {p} » : forme attendue nom = valeur."
+                        ));
                     }
                     s.push_str(&format!("\n    SET {k} = {v}"));
                 }
@@ -1001,7 +1222,10 @@ impl CreateForm {
                 let sig = format!("{q}({})", identity_args(&args));
                 stmts.extend(self.owner_stmt(what, &sig));
                 stmts.extend(self.comment_stmt(what, &sig));
-                let select = SelectAfter::ChildPrefix { kind: NodeKind::Function, prefix: format!("{name}(") };
+                let select = SelectAfter::ChildPrefix {
+                    kind: NodeKind::Function,
+                    prefix: format!("{name}("),
+                };
                 (name, select)
             }
             CreateKind::Sequence => {
@@ -1028,11 +1252,15 @@ impl CreateForm {
                         .into_iter()
                         .map(|p| if p.starts_with('"') { p } else { quote_ident(&p) })
                         .collect();
-                    let target = match parts.len() {
-                        2 => format!("{}.{}", quote_ident(self.ctx.schema()), parts.join(".")),
-                        3 => parts.join("."),
-                        _ => return Err("OWNED BY : forme attendue table.colonne ou schéma.table.colonne.".into()),
-                    };
+                    let target =
+                        match parts.len() {
+                            2 => format!("{}.{}", quote_ident(self.ctx.schema()), parts.join(".")),
+                            3 => parts.join("."),
+                            _ => return Err(
+                                "OWNED BY : forme attendue table.colonne ou schéma.table.colonne."
+                                    .into(),
+                            ),
+                        };
                     s.push_str(&format!("\n    OWNED BY {target}"));
                 }
                 stmts.push(s);
@@ -1088,12 +1316,18 @@ impl CreateForm {
                 let t = self.ch("ctype").to_string();
                 let cols = ident_list(&self.t("columns"));
                 let need_cols = || -> Result<String, String> {
-                    if cols.is_empty() { Err("Colonnes : au moins une colonne.".into()) } else { Ok(cols.join(", ")) }
+                    if cols.is_empty() {
+                        Err("Colonnes : au moins une colonne.".into())
+                    } else {
+                        Ok(cols.join(", "))
+                    }
                 };
                 let body = match t.as_str() {
                     "PRIMARY KEY" => format!("PRIMARY KEY ({})", need_cols()?),
                     "UNIQUE" => {
-                        let nnd = if self.is_visible("nulls_not_distinct") && self.ck("nulls_not_distinct") {
+                        let nnd = if self.is_visible("nulls_not_distinct")
+                            && self.ck("nulls_not_distinct")
+                        {
                             " NULLS NOT DISTINCT"
                         } else {
                             ""
@@ -1110,7 +1344,10 @@ impl CreateForm {
                         let rc = ident_list(&self.t("ref_columns"));
                         if !rc.is_empty() {
                             if rc.len() != cols.len() {
-                                return Err("Colonnes référencées : même nombre que les colonnes locales.".into());
+                                return Err(
+                                    "Colonnes référencées : même nombre que les colonnes locales."
+                                        .into(),
+                                );
                             }
                             s.push_str(&format!(" ({})", rc.join(", ")));
                         }
@@ -1127,14 +1364,20 @@ impl CreateForm {
                     }
                     "CHECK" => {
                         let e = required(strip_sql(&self.t("check_expr")), "Expression")?;
-                        format!("CHECK ({e}){}", if self.ck("no_inherit") { " NO INHERIT" } else { "" })
+                        format!(
+                            "CHECK ({e}){}",
+                            if self.ck("no_inherit") { " NO INHERIT" } else { "" }
+                        )
                     }
                     _ => {
                         let el = index_elements(&self.t("elements"), &self.lk.columns);
                         if el.is_empty() {
-                            return Err("Éléments : au moins un élément « colonne WITH opérateur ».".into());
+                            return Err(
+                                "Éléments : au moins un élément « colonne WITH opérateur ».".into(),
+                            );
                         }
-                        let mut s = format!("EXCLUDE USING {} ({})", self.ch("method"), el.join(", "));
+                        let mut s =
+                            format!("EXCLUDE USING {} ({})", self.ch("method"), el.join(", "));
                         let p = strip_sql(&self.t("predicate"));
                         if !p.is_empty() {
                             s.push_str(&format!(" WHERE ({p})"));
@@ -1159,7 +1402,10 @@ impl CreateForm {
                 stmts.push(s);
                 let target = format!("{} ON {}", quote_ident(&name), self.ctx.qualified_table());
                 stmts.extend(self.comment_stmt("CONSTRAINT", &target));
-                let select = SelectAfter::ChildPrefix { kind: NodeKind::Constraint, prefix: format!("{name} (") };
+                let select = SelectAfter::ChildPrefix {
+                    kind: NodeKind::Constraint,
+                    prefix: format!("{name} ("),
+                };
                 (name, select)
             }
             CreateKind::Trigger => {
@@ -1174,7 +1420,11 @@ impl CreateForm {
                 }
                 if self.ck("ev_update") {
                     let of = ident_list(&self.t("update_of"));
-                    events.push(if of.is_empty() { "UPDATE".into() } else { format!("UPDATE OF {}", of.join(", ")) });
+                    events.push(if of.is_empty() {
+                        "UPDATE".into()
+                    } else {
+                        format!("UPDATE OF {}", of.join(", "))
+                    });
                 }
                 if self.ck("ev_delete") {
                     events.push("DELETE".into());
@@ -1183,7 +1433,9 @@ impl CreateForm {
                     events.push("TRUNCATE".into());
                 }
                 if events.is_empty() {
-                    return Err("Événements : cochez au moins INSERT, UPDATE, DELETE ou TRUNCATE.".into());
+                    return Err(
+                        "Événements : cochez au moins INSERT, UPDATE, DELETE ou TRUNCATE.".into()
+                    );
                 }
                 if self.ck("ev_truncate") && level == "ROW" {
                     return Err("TRUNCATE : uniquement FOR EACH STATEMENT.".into());
@@ -1212,7 +1464,11 @@ impl CreateForm {
                 if !when.is_empty() {
                     s.push_str(&format!("\n    WHEN ({when})"));
                 }
-                let exec = if self.ctx.version > 0 && self.ctx.version < 110_000 { "PROCEDURE" } else { "FUNCTION" };
+                let exec = if self.ctx.version > 0 && self.ctx.version < 110_000 {
+                    "PROCEDURE"
+                } else {
+                    "FUNCTION"
+                };
                 let func = func.trim_end_matches("()").to_string();
                 s.push_str(&format!("\n    EXECUTE {exec} {func}({})", self.t("fargs")));
                 stmts.push(s);
@@ -1226,10 +1482,14 @@ impl CreateForm {
                 let s = match self.ch("genre") {
                     "Composite" => {
                         let mut attrs = Vec::new();
-                        for line in self.t("attributes").lines().map(str::trim).filter(|l| !l.is_empty()) {
+                        for line in
+                            self.t("attributes").lines().map(str::trim).filter(|l| !l.is_empty())
+                        {
                             let line = line.trim_end_matches(',');
                             let Some(i) = line.find(char::is_whitespace) else {
-                                return Err(format!("Attribut « {line} » : forme attendue « nom type »."));
+                                return Err(format!(
+                                    "Attribut « {line} » : forme attendue « nom type »."
+                                ));
                             };
                             let (n, ty) = (&line[..i], line[i..].trim());
                             let n = if n.starts_with('"') { n.to_string() } else { quote_ident(n) };
@@ -1280,7 +1540,11 @@ impl CreateForm {
                 let mut s = format!("CREATE DOMAIN {q}\n    AS {base}");
                 let coll = self.t("collation");
                 if !coll.is_empty() {
-                    let c = if coll.contains('"') || coll.contains('.') { coll } else { quote_ident(&coll) };
+                    let c = if coll.contains('"') || coll.contains('.') {
+                        coll
+                    } else {
+                        quote_ident(&coll)
+                    };
                     s.push_str(&format!("\n    COLLATE {c}"));
                 }
                 let def = self.t("default");
@@ -1297,9 +1561,11 @@ impl CreateForm {
                         !n.is_empty() && n.chars().all(|c| c.is_alphanumeric() || c == '_')
                     });
                     match named {
-                        Some((n, e)) => {
-                            s.push_str(&format!("\n    CONSTRAINT {} CHECK ({})", quote_ident(n.trim()), e.trim()))
-                        }
+                        Some((n, e)) => s.push_str(&format!(
+                            "\n    CONSTRAINT {} CHECK ({})",
+                            quote_ident(n.trim()),
+                            e.trim()
+                        )),
                         None => s.push_str(&format!("\n    CHECK ({line})")),
                     }
                 }
@@ -1311,7 +1577,11 @@ impl CreateForm {
             CreateKind::Rule => {
                 let name = required(self.t("name"), "Nom")?;
                 let t = self.ctx.qualified_table();
-                let mut s = format!("CREATE RULE {}\n    AS ON {} TO {t}", quote_ident(&name), self.ch("event"));
+                let mut s = format!(
+                    "CREATE RULE {}\n    AS ON {} TO {t}",
+                    quote_ident(&name),
+                    self.ch("event")
+                );
                 let w = strip_sql(&self.t("where"));
                 if !w.is_empty() {
                     s.push_str(&format!("\n    WHERE {w}"));
@@ -1357,7 +1627,8 @@ impl CreateForm {
                     s.push_str(&format!("\n    WITH CHECK ({wc})"));
                 }
                 stmts.push(s);
-                stmts.extend(self.comment_stmt("POLICY", &format!("{} ON {t}", quote_ident(&name))));
+                stmts
+                    .extend(self.comment_stmt("POLICY", &format!("{} ON {t}", quote_ident(&name))));
                 (name.clone(), child(&name))
             }
             CreateKind::Extension => {
@@ -1387,9 +1658,11 @@ impl CreateForm {
     pub fn preview(&self) -> (String, bool) {
         match self.build_sql() {
             Ok(b) => {
-                let mut sql = b.stmts.iter().map(|s| format!("{s};")).collect::<Vec<_>>().join("\n\n");
+                let mut sql =
+                    b.stmts.iter().map(|s| format!("{s};")).collect::<Vec<_>>().join("\n\n");
                 if !b.transactional {
-                    sql = format!("-- Exécuté hors transaction, instruction par instruction.\n{sql}");
+                    sql =
+                        format!("-- Exécuté hors transaction, instruction par instruction.\n{sql}");
                 }
                 (sql, true)
             }
@@ -1439,7 +1712,12 @@ impl CreateForm {
     fn fix_focus(&mut self) {
         if !self.is_visible(self.fields[self.focus].key) {
             let vis = self.visible_indices();
-            self.focus = vis.iter().copied().rfind(|&i| i < self.focus).or(vis.first().copied()).unwrap_or(0);
+            self.focus = vis
+                .iter()
+                .copied()
+                .rfind(|&i| i < self.focus)
+                .or(vis.first().copied())
+                .unwrap_or(0);
         }
     }
 
@@ -1492,7 +1770,8 @@ impl CreateForm {
                 }
             }
             FieldKind::Text => {
-                let suggest_fwd = (ctrl && key.code == KeyCode::Char('t')) || (alt && key.code == KeyCode::Right);
+                let suggest_fwd =
+                    (ctrl && key.code == KeyCode::Char('t')) || (alt && key.code == KeyCode::Right);
                 let suggest_back = alt && key.code == KeyCode::Left;
                 if (suggest_fwd || suggest_back) && !field.suggestions.is_empty() {
                     let list: Vec<&str> = field.suggestions.iter().map(String::as_str).collect();
@@ -1627,7 +1906,8 @@ impl CreateForm {
         let focus_pos = vis.iter().position(|&i| i == self.focus).unwrap_or(0);
         let mut start = 0;
         loop {
-            let used: u16 = heights[start..=focus_pos.min(heights.len().saturating_sub(1))].iter().sum();
+            let used: u16 =
+                heights[start..=focus_pos.min(heights.len().saturating_sub(1))].iter().sum();
             if used <= rows[0].height || start >= focus_pos {
                 break;
             }
@@ -1667,16 +1947,27 @@ impl CreateForm {
                     let mut spans = vec![Span::styled(label, label_style)];
                     let width = (r.width as usize).saturating_sub(label_w + 1);
                     match field.kind {
-                        FieldKind::Text => spans.extend(field.input.render_line(width, focused, field.hint).spans),
+                        FieldKind::Text => {
+                            spans.extend(field.input.render_line(width, focused, field.hint).spans)
+                        }
                         FieldKind::Choice => {
                             let v = field.choices.get(field.choice).cloned().unwrap_or_default();
-                            spans.push(Span::styled(format!("◀ {v} ▶"), Style::default().fg(Color::White)));
-                            spans.push(Span::styled(format!("  {}", field.hint), Style::default().fg(Color::DarkGray)));
+                            spans.push(Span::styled(
+                                format!("◀ {v} ▶"),
+                                Style::default().fg(Color::White),
+                            ));
+                            spans.push(Span::styled(
+                                format!("  {}", field.hint),
+                                Style::default().fg(Color::DarkGray),
+                            ));
                         }
                         FieldKind::Check => {
                             let b = if field.checked { "[x]" } else { "[ ]" };
                             spans.push(Span::styled(b, Style::default().fg(Color::White)));
-                            spans.push(Span::styled(format!(" {}", field.hint), Style::default().fg(Color::DarkGray)));
+                            spans.push(Span::styled(
+                                format!(" {}", field.hint),
+                                Style::default().fg(Color::DarkGray),
+                            ));
                         }
                         FieldKind::Area => {}
                     }
@@ -1703,14 +1994,22 @@ impl CreateForm {
         } else {
             (Color::DarkGray, " Aperçu SQL (incomplet) ".to_string())
         };
-        let pb = Block::default().borders(Borders::ALL).border_style(Style::default().fg(border)).title(title);
+        let pb = Block::default()
+            .borders(Borders::ALL)
+            .border_style(Style::default().fg(border))
+            .title(title);
         let lines: Vec<Line> = if valid {
             crate::highlight::highlight_sql_lines(&sql)
         } else {
-            sql.lines().map(|l| Line::styled(l.to_string(), Style::default().fg(Color::Yellow))).collect()
+            sql.lines()
+                .map(|l| Line::styled(l.to_string(), Style::default().fg(Color::Yellow)))
+                .collect()
         };
         f.render_widget(
-            Paragraph::new(lines).block(pb).wrap(Wrap { trim: false }).scroll((self.preview_scroll, 0)),
+            Paragraph::new(lines)
+                .block(pb)
+                .wrap(Wrap { trim: false })
+                .scroll((self.preview_scroll, 0)),
             rows[2],
         );
 
@@ -1727,11 +2026,15 @@ impl CreateForm {
                 .collect();
             format!("Ctrl+T / Alt+←→ : suggestions · {}", m.join(" · "))
         } else if field.kind == FieldKind::Area {
-            "Tab / Shift+Tab : champ suivant / précédent · Ctrl+S : exécuter · Échap : fermer".to_string()
+            "Tab / Shift+Tab : champ suivant / précédent · Ctrl+S : exécuter · Échap : fermer"
+                .to_string()
         } else {
             "Tab/↑↓ : champ · Espace/←→ : choix · Ctrl+S : exécuter · PgUp/PgDn : SQL · Échap : fermer".to_string()
         };
-        f.render_widget(Paragraph::new(Span::styled(help, Style::default().fg(Color::DarkGray))), rows[3]);
+        f.render_widget(
+            Paragraph::new(Span::styled(help, Style::default().fg(Color::DarkGray))),
+            rows[3],
+        );
     }
 }
 
@@ -1769,7 +2072,9 @@ impl CreatePanel {
     /// Ouvre un formulaire déjà construit (modification d'un objet existant).
     pub fn open_form(&mut self, form: CreateForm) -> String {
         let msg = match &form.alter {
-            Some(a) => format!("{} : modifiez puis Ctrl+S pour exécuter, Échap pour fermer.", a.title),
+            Some(a) => {
+                format!("{} : modifiez puis Ctrl+S pour exécuter, Échap pour fermer.", a.title)
+            }
             None => "Ctrl+S pour exécuter, Échap pour fermer.".to_string(),
         };
         self.form = Some(form);
@@ -1824,7 +2129,14 @@ mod tests {
             db: "demo".into(),
             schema: Some("Ventes".into()),
             table: Some("commandes".into()),
-            parent_key: (NodeKind::Folder(crate::app::Coll::Views), 0, Some("demo".into()), None, None, "Vues".into()),
+            parent_key: (
+                NodeKind::Folder(crate::app::Coll::Views),
+                0,
+                Some("demo".into()),
+                None,
+                None,
+                "Vues".into(),
+            ),
             version,
         }
     }
@@ -1874,7 +2186,10 @@ mod tests {
         f.set_text("definition", "SELECT 2");
         f.set_check("with_data", false);
         let s = sql(&f);
-        assert!(s.contains("CREATE MATERIALIZED VIEW \"Ventes\".mv\nAS\nSELECT 2\nWITH NO DATA;"), "{s}");
+        assert!(
+            s.contains("CREATE MATERIALIZED VIEW \"Ventes\".mv\nAS\nSELECT 2\nWITH NO DATA;"),
+            "{s}"
+        );
         assert!(!s.contains("OWNER TO"), "propriétaire inchangé");
     }
 
@@ -1892,11 +2207,23 @@ mod tests {
         f.set_text("owner", "app");
         f.set_text("comment", "somme");
         let s = sql(&f);
-        assert!(s.contains("CREATE FUNCTION \"Ventes\".total(a integer, b numeric DEFAULT 0, OUT r numeric)"), "{s}");
-        assert!(s.contains("RETURNS numeric\n    LANGUAGE plpgsql\n    IMMUTABLE\n    STRICT\n    PARALLEL SAFE"));
+        assert!(
+            s.contains(
+                "CREATE FUNCTION \"Ventes\".total(a integer, b numeric DEFAULT 0, OUT r numeric)"
+            ),
+            "{s}"
+        );
+        assert!(s.contains(
+            "RETURNS numeric\n    LANGUAGE plpgsql\n    IMMUTABLE\n    STRICT\n    PARALLEL SAFE"
+        ));
         assert!(s.contains("SET search_path = public, pg_temp"));
-        assert!(s.contains("AS $function_1$\nSELECT a + b $function$\n$function_1$"), "délimiteur unique : {s}");
-        assert!(s.contains("ALTER FUNCTION \"Ventes\".total(a integer, b numeric, OUT r numeric) OWNER TO app"));
+        assert!(
+            s.contains("AS $function_1$\nSELECT a + b $function$\n$function_1$"),
+            "délimiteur unique : {s}"
+        );
+        assert!(s.contains(
+            "ALTER FUNCTION \"Ventes\".total(a integer, b numeric, OUT r numeric) OWNER TO app"
+        ));
         assert_eq!(
             f.build_sql().unwrap().select,
             SelectAfter::ChildPrefix { kind: NodeKind::Function, prefix: "total(".into() }
@@ -1911,7 +2238,10 @@ mod tests {
         f.set_text("body", "DELETE FROM t;");
         f.set_choice("language", "sql");
         let s = sql(&f);
-        assert!(s.contains("CREATE PROCEDURE \"Ventes\".purge()\n    LANGUAGE sql\nAS $procedure$"), "{s}");
+        assert!(
+            s.contains("CREATE PROCEDURE \"Ventes\".purge()\n    LANGUAGE sql\nAS $procedure$"),
+            "{s}"
+        );
         assert!(!s.contains("RETURNS"));
         assert!(!s.contains("VOLATILE"));
         let old = CreateForm { ctx: ctx(100_000), ..f };
@@ -1945,7 +2275,9 @@ mod tests {
         let b = f.build_sql().unwrap();
         let s = &b.stmts[0];
         assert!(s.contains("CREATE UNIQUE INDEX \"idx montant\"\n    ON \"Ventes\".commandes USING btree\n    (\"Montant\" DESC, lower(note), client_id)"), "{s}");
-        assert!(s.contains("INCLUDE (id)\n    NULLS NOT DISTINCT\n    WITH (fillfactor = 90)\n    WHERE id > 0"));
+        assert!(s.contains(
+            "INCLUDE (id)\n    NULLS NOT DISTINCT\n    WITH (fillfactor = 90)\n    WHERE id > 0"
+        ));
         assert!(b.transactional);
         f.set_check("concurrently", true);
         let b = f.build_sql().unwrap();
@@ -2037,7 +2369,9 @@ mod tests {
         let mut f = form(CreateKind::Type);
         f.set_text("name", "adresse");
         f.set_text("attributes", "rue text,\nCode Postal varchar(5)");
-        assert!(sql(&f).contains("CREATE TYPE \"Ventes\".adresse AS (\n    rue text,\n    \"Code\" Postal varchar(5)\n);"));
+        assert!(sql(&f).contains(
+            "CREATE TYPE \"Ventes\".adresse AS (\n    rue text,\n    \"Code\" Postal varchar(5)\n);"
+        ));
         f.set_choice("genre", "Énumération");
         f.set_text("values", "brouillon\nl'été\n");
         assert!(sql(&f).contains("AS ENUM (\n    'brouillon',\n    'l''été'\n);"));
@@ -2045,7 +2379,9 @@ mod tests {
         assert!(f.build_sql().is_err());
         f.set_text("subtype", "numeric");
         f.set_text("subtype_diff", "float8mi");
-        assert!(sql(&f).contains("AS RANGE (\n    SUBTYPE = numeric,\n    SUBTYPE_DIFF = float8mi\n);"));
+        assert!(
+            sql(&f).contains("AS RANGE (\n    SUBTYPE = numeric,\n    SUBTYPE_DIFF = float8mi\n);")
+        );
         f.set_choice("genre", "Shell");
         assert!(sql(&f).starts_with("CREATE TYPE \"Ventes\".adresse;"));
     }
@@ -2071,7 +2407,10 @@ mod tests {
         f.set_check("cascade", true);
         let b = f.build_sql().unwrap();
         assert!(!b.transactional);
-        assert_eq!(b.stmts[0], "CREATE EXTENSION pg_trgm\n    SCHEMA \"Outils\"\n    VERSION '1.6'\n    CASCADE");
+        assert_eq!(
+            b.stmts[0],
+            "CREATE EXTENSION pg_trgm\n    SCHEMA \"Outils\"\n    VERSION '1.6'\n    CASCADE"
+        );
         assert_eq!(f.info_line().unwrap(), "Version par défaut 1.6 · trigrammes");
     }
 
@@ -2105,7 +2444,8 @@ mod tests {
     async fn integration_creation_sur_demo() {
         use crate::config::Server;
         use crate::tls::SslMode;
-        let srv = Server { group: None,
+        let srv = Server {
+            group: None,
             name: "test-local".into(),
             host: "localhost".into(),
             port: crate::testenv::port(),
@@ -2126,7 +2466,8 @@ mod tests {
             ssh_password: None,
             ssh_key_passphrase: None,
         };
-        let db = Db::connect_with_password(&srv, "demo", Some("postgres")).await.expect("connexion");
+        let db =
+            Db::connect_with_password(&srv, "demo", Some("postgres")).await.expect("connexion");
         let schema = format!("create_test_{}", std::process::id());
         db.run(&format!(
             "DROP SCHEMA IF EXISTS {schema} CASCADE; CREATE SCHEMA {schema};
@@ -2148,7 +2489,10 @@ mod tests {
         let cases = vec![
             run(CreateKind::View, &|f| {
                 f.set_text("name", "v");
-                f.set_text("definition", &format!("SELECT id, nom FROM {}.clients", f.ctx.schema()));
+                f.set_text(
+                    "definition",
+                    &format!("SELECT id, nom FROM {}.clients", f.ctx.schema()),
+                );
                 f.set_choice("check_option", "LOCAL");
                 f.set_text("comment", "vue");
             }),
@@ -2262,12 +2606,12 @@ mod tests {
             errors.push(format!("idx_conc : {e}"));
         }
         // Une erreur au milieu annule toute la transaction.
-        let bad = vec![format!("CREATE VIEW {schema}.rollback_v AS SELECT 1"), "SELECT 1/0".to_string()];
+        let bad =
+            vec![format!("CREATE VIEW {schema}.rollback_v AS SELECT 1"), "SELECT 1/0".to_string()];
         assert!(execute(&db, &bad, true).await.is_err());
         let left = db.scalar(&format!("SELECT count(*) FROM pg_views WHERE schemaname = '{schema}' AND viewname = 'rollback_v'")).await.unwrap();
         db.run(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
         assert!(errors.is_empty(), "{}", errors.join("\n\n"));
         assert_eq!(left.as_deref(), Some("0"), "ROLLBACK attendu");
     }
-
 }

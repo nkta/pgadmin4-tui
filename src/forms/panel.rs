@@ -39,7 +39,9 @@ impl FormPanel {
     /// Ouvre un formulaire à partir d'un [`FormInit`].
     pub fn open(&mut self, init: FormInit) -> String {
         let kind = match init.kind {
-            FormInitKind::CreateTable { schema } => FormKind::CreateTable(CreateTableForm::new(schema)),
+            FormInitKind::CreateTable { schema } => {
+                FormKind::CreateTable(CreateTableForm::new(schema))
+            }
             FormInitKind::AddColumn { schema, table } => {
                 FormKind::AddColumn(AddColumnForm::new(schema, table))
             }
@@ -53,11 +55,18 @@ impl FormPanel {
             FormInitKind::Drop(target) => FormKind::Drop(DropForm::new(target)),
         };
         let status = match &kind {
-            FormKind::CreateTable(f) => format!("Nouvelle table dans {} · Ctrl+S exécuter · Échap annuler", f.schema),
-            FormKind::AddColumn(f) => format!("Nouvelle colonne sur {}.{} · Ctrl+S exécuter · Échap annuler", f.schema, f.table),
+            FormKind::CreateTable(f) => {
+                format!("Nouvelle table dans {} · Ctrl+S exécuter · Échap annuler", f.schema)
+            }
+            FormKind::AddColumn(f) => format!(
+                "Nouvelle colonne sur {}.{} · Ctrl+S exécuter · Échap annuler",
+                f.schema, f.table
+            ),
             FormKind::CreateSchema(_) => "Nouveau schéma · Ctrl+S exécuter · Échap annuler".into(),
             FormKind::CreateDatabase(_) => "Nouvelle base · Ctrl+S exécuter · Échap annuler".into(),
-            FormKind::Rename(f) => format!("Renommer {} · Ctrl+S exécuter · Échap annuler", f.target.old_name()),
+            FormKind::Rename(f) => {
+                format!("Renommer {} · Ctrl+S exécuter · Échap annuler", f.target.old_name())
+            }
             FormKind::Drop(f) => format!(
                 "Supprimer {} · tape « {} » puis Ctrl+S · Échap annuler",
                 f.target.display_object(),
@@ -282,10 +291,12 @@ impl FormPanel {
                 Err(hint) => (format!("-- {hint}"), false),
             },
             FormKind::CreateDatabase(f) => match f.build_spec() {
-                Ok(spec) => match render_create_database(&self.templates, form.version_num, &spec) {
-                    Ok(sql) => (sql, true),
-                    Err(e) => (format!("-- Erreur de génération : {e:#}"), false),
-                },
+                Ok(spec) => {
+                    match render_create_database(&self.templates, form.version_num, &spec) {
+                        Ok(sql) => (sql, true),
+                        Err(e) => (format!("-- Erreur de génération : {e:#}"), false),
+                    }
+                }
                 Err(hint) => (format!("-- {hint}"), false),
             },
             FormKind::Rename(f) => match f.build_spec() {
@@ -387,11 +398,7 @@ impl FormPanel {
                 Constraint::Length(1),
             ]
         } else {
-            vec![
-                Constraint::Min(3),
-                Constraint::Length(max_sql_h),
-                Constraint::Length(1),
-            ]
+            vec![Constraint::Min(3), Constraint::Length(max_sql_h), Constraint::Length(1)]
         };
         let chunks = Layout::vertical(constraints).split(inner);
 

@@ -6,7 +6,8 @@ impl App {
     /// `B` sur une fonction ou procédure : ouvre le débogueur PL/pgSQL.
     pub(super) fn open_debugger(&mut self) {
         let Some(node) = self.nodes.get(self.selected).cloned() else { return };
-        let (NodeKind::Function, Some(oid), Some(db)) = (node.kind, node.oid, node.db.clone()) else {
+        let (NodeKind::Function, Some(oid), Some(db)) = (node.kind, node.oid, node.db.clone())
+        else {
             self.status = "Débogueur : sélectionner une fonction ou une procédure PL/pgSQL.".into();
             return;
         };
@@ -18,7 +19,8 @@ impl App {
             }
         };
         let title = format!("{}.{}", node.schema.clone().unwrap_or_default(), node.label);
-        self.debugger = Some(crate::debug_panel::DebugPanel::open(self.rt.handle(), server, db, oid, title));
+        self.debugger =
+            Some(crate::debug_panel::DebugPanel::open(self.rt.handle(), server, db, oid, title));
     }
 
     /// `J` : écran pgAgent du serveur sélectionné (base de maintenance).
@@ -36,6 +38,7 @@ impl App {
             }
         };
         let default_db = node.db.clone().unwrap_or_else(|| server.dbname.clone());
-        self.pgagent = Some(crate::pgagent_panel::PgAgentPanel::open(self.rt.handle(), server, default_db));
+        self.pgagent =
+            Some(crate::pgagent_panel::PgAgentPanel::open(self.rt.handle(), server, default_db));
     }
 }

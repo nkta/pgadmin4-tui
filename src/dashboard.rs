@@ -22,7 +22,8 @@ pub enum Tab {
 }
 
 impl Tab {
-    pub const ALL: [Tab; 5] = [Tab::Activity, Tab::Locks, Tab::Prepared, Tab::Config, Tab::Replication];
+    pub const ALL: [Tab; 5] =
+        [Tab::Activity, Tab::Locks, Tab::Prepared, Tab::Config, Tab::Replication];
 
     pub fn title(self) -> &'static str {
         match self {
@@ -60,11 +61,7 @@ pub struct Dashboard {
 
 impl Dashboard {
     pub fn new() -> Self {
-        Self {
-            tab: Tab::Activity,
-            charts: DashboardCharts::new(),
-            last_refresh: None,
-        }
+        Self { tab: Tab::Activity, charts: DashboardCharts::new(), last_refresh: None }
     }
 
     pub fn due(&self) -> bool {
@@ -102,7 +99,12 @@ pub async fn fetch(db: &Db, tpl: &Templates, tab: Tab, did: Option<u32>) -> Resu
     let sql = tpl.render("dashboard", "dashboard_stats.sql", db.version_num, ctx)?;
     let metrics = charts::parse_raw_metrics(&db.run(&sql).await?);
 
-    let sql = tpl.render("dashboard", tab.template(), db.version_num, minijinja::context! { did => did })?;
+    let sql = tpl.render(
+        "dashboard",
+        tab.template(),
+        db.version_num,
+        minijinja::context! { did => did },
+    )?;
     let table = db.run(&sql).await?;
     Ok(Snapshot { metrics, table, at: Instant::now() })
 }

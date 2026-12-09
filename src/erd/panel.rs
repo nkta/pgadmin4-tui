@@ -14,13 +14,7 @@ pub enum ErdAction {
     /// Fermeture de la vue ERD (`Échap`).
     Closed,
     /// Sélectionne la table surlignée dans l'arbre du navigateur (`Entrée`).
-    SelectTable {
-        server: String,
-        db: String,
-        schema: String,
-        table: String,
-        oid: u32,
-    },
+    SelectTable { server: String, db: String, schema: String, table: String, oid: u32 },
     /// Ouvre un nouvel onglet contenant l'export Mermaid (`m`).
     ExportMermaid { title: String, content: String },
     /// Ouvre un nouvel onglet contenant l'export DOT Graphviz (`t`).
@@ -96,8 +90,7 @@ impl ErdPanel {
     }
 
     pub(super) fn selected_table_idx_in(&self, layout: &ErdLayout) -> Option<usize> {
-        self.selected_pos
-            .and_then(|pos| layout.tab_order.get(pos).copied())
+        self.selected_pos.and_then(|pos| layout.tab_order.get(pos).copied())
     }
 
     pub(super) fn rebuild_layout(&mut self) {
@@ -126,7 +119,12 @@ impl ErdPanel {
     }
 
     /// Rendu du canevas + couleurs des éléments nouveaux et des tables marquées.
-    pub(super) fn render(&self, diagram: &ErdDiagram, layout: &ErdLayout, sel: Option<usize>) -> ErdCanvas {
+    pub(super) fn render(
+        &self,
+        diagram: &ErdDiagram,
+        layout: &ErdLayout,
+        sel: Option<usize>,
+    ) -> ErdCanvas {
         let mut canvas = render_canvas(diagram, layout, sel);
         let (new_tables, new_cols) = self.editor.new_items();
         for b in &layout.boxes {
@@ -156,11 +154,17 @@ impl ErdPanel {
             }
             for (i, c) in t.columns.iter().enumerate() {
                 let y = b.y + 3 + i;
-                if y + 1 >= b.bottom() || !(new_tables.contains(&key) || new_cols.contains(&(key.clone(), c.name.clone()))) {
+                if y + 1 >= b.bottom()
+                    || !(new_tables.contains(&key)
+                        || new_cols.contains(&(key.clone(), c.name.clone())))
+                {
                     continue;
                 }
                 for x in b.x + 1..b.right() - 1 {
-                    if matches!(canvas.get(x, y).map(|c| c.style), Some(CellStyle::ColName | CellStyle::ColType)) {
+                    if matches!(
+                        canvas.get(x, y).map(|c| c.style),
+                        Some(CellStyle::ColName | CellStyle::ColType)
+                    ) {
                         canvas.restyle(x, y, CellStyle::New);
                     }
                 }
@@ -171,9 +175,9 @@ impl ErdPanel {
 
     /// Recalcule le diagramme affiché après une modification (garde la table surlignée).
     pub(super) fn refresh_from_editor(&mut self) {
-        let prev = self
-            .selected_table_idx()
-            .and_then(|i| self.diagram.as_ref().map(|d| (d.tables[i].schema.clone(), d.tables[i].name.clone())));
+        let prev = self.selected_table_idx().and_then(|i| {
+            self.diagram.as_ref().map(|d| (d.tables[i].schema.clone(), d.tables[i].name.clone()))
+        });
         let Some(d) = self.editor.displayed() else {
             return;
         };
@@ -258,9 +262,9 @@ impl ErdPanel {
         if key.code != KeyCode::Esc {
             self.confirm_close = false;
         }
-        let selected_key = self
-            .selected_table_idx()
-            .and_then(|i| self.diagram.as_ref().map(|d| (d.tables[i].schema.clone(), d.tables[i].name.clone())));
+        let selected_key = self.selected_table_idx().and_then(|i| {
+            self.diagram.as_ref().map(|d| (d.tables[i].schema.clone(), d.tables[i].name.clone()))
+        });
         let tables_before = self.diagram.as_ref().map_or(0, |d| d.tables.len());
         match self.editor.on_key(key, selected_key) {
             EditOutcome::NotHandled => {}
@@ -268,7 +272,8 @@ impl ErdPanel {
             EditOutcome::Changed(msg) => {
                 self.refresh_from_editor();
                 // Nouvelle table : la surligner.
-                if let Some(crate::erd_edit::ErdEdit::AddTable { table, .. }) = self.editor.edits.last().cloned()
+                if let Some(crate::erd_edit::ErdEdit::AddTable { table, .. }) =
+                    self.editor.edits.last().cloned()
                     && self.diagram.as_ref().map_or(0, |d| d.tables.len()) > tables_before
                 {
                     self.select_key(&table.0, &table.1);
@@ -351,9 +356,8 @@ impl ErdPanel {
             KeyCode::BackTab => {
                 let len = self.layout.as_ref().map_or(0, |l| l.tab_order.len());
                 if len > 0 {
-                    let prev = self
-                        .selected_pos
-                        .map_or(len - 1, |p| if p == 0 { len - 1 } else { p - 1 });
+                    let prev =
+                        self.selected_pos.map_or(len - 1, |p| if p == 0 { len - 1 } else { p - 1 });
                     self.selected_pos = Some(prev);
                     self.rerender_canvas();
                     self.ensure_selected_visible();
@@ -409,12 +413,8 @@ impl ErdPanel {
             return "Aucune table à afficher.".to_string();
         };
         let table = &diagram.tables[tidx];
-        let mut parts = vec![format!(
-            "Table : {}.{} ({} col.)",
-            table.schema,
-            table.name,
-            table.columns.len()
-        )];
+        let mut parts =
+            vec![format!("Table : {}.{} ({} col.)", table.schema, table.name, table.columns.len())];
 
         let outgoing: Vec<String> = diagram
             .foreign_keys
@@ -422,12 +422,7 @@ impl ErdPanel {
             .filter(|fk| fk.from_table == tidx)
             .map(|fk| {
                 let target = &diagram.tables[fk.to_table].name;
-                format!(
-                    "({}) → {} ({})",
-                    fk.local_cols_label(),
-                    target,
-                    fk.short_cardinality()
-                )
+                format!("({}) → {} ({})", fk.local_cols_label(), target, fk.short_cardinality())
             })
             .collect();
         if !outgoing.is_empty() {
@@ -469,12 +464,7 @@ pub fn draw(f: &mut Frame, panel: &mut ErdPanel, area: Rect) {
     let block = Block::bordered()
         .border_type(BorderType::Rounded)
         .border_style(Style::default().fg(Color::Cyan))
-        .title(Span::styled(
-            title,
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
-        ));
+        .title(Span::styled(title, Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -483,12 +473,9 @@ pub fn draw(f: &mut Frame, panel: &mut ErdPanel, area: Rect) {
         return;
     }
 
-    let chunks = UiLayout::vertical([
-        Constraint::Min(1),
-        Constraint::Length(1),
-        Constraint::Length(2),
-    ])
-    .split(inner);
+    let chunks =
+        UiLayout::vertical([Constraint::Min(1), Constraint::Length(1), Constraint::Length(2)])
+            .split(inner);
 
     let canvas_area = chunks[0];
     let info_area = chunks[1];
@@ -506,10 +493,7 @@ pub fn draw(f: &mut Frame, panel: &mut ErdPanel, area: Rect) {
             None => "Chargement du diagramme ERD…".to_string(),
         };
         f.render_widget(
-            Paragraph::new(Line::from(Span::styled(
-                msg,
-                Style::default().fg(Color::DarkGray),
-            ))),
+            Paragraph::new(Line::from(Span::styled(msg, Style::default().fg(Color::DarkGray)))),
             canvas_area,
         );
     } else if let Some(canvas) = panel.canvas.as_ref() {
@@ -556,16 +540,16 @@ pub fn draw(f: &mut Frame, panel: &mut ErdPanel, area: Rect) {
     // Ligne d'information sur la table sélectionnée + position du viewport.
     let summary = panel.selected_summary();
     let scroll_hint = if let Some(c) = panel.canvas.as_ref() {
-        format!(
-            "  [{}:{} / {}×{}]",
-            panel.scroll_x, panel.scroll_y, c.width, c.height
-        )
+        format!("  [{}:{} / {}×{}]", panel.scroll_x, panel.scroll_y, c.width, c.height)
     } else {
         String::new()
     };
     let mut info = vec![Span::styled(summary, Style::default().fg(Color::Yellow))];
     if let Some(edit) = panel.editor.status_line() {
-        info.push(Span::styled(format!("  {edit}"), Style::default().fg(Color::LightGreen).add_modifier(Modifier::BOLD)));
+        info.push(Span::styled(
+            format!("  {edit}"),
+            Style::default().fg(Color::LightGreen).add_modifier(Modifier::BOLD),
+        ));
     }
     info.push(Span::styled(scroll_hint, Style::default().fg(Color::DarkGray)));
     let info_line = Line::from(info);

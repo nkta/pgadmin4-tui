@@ -21,13 +21,7 @@ pub struct AlterRefresh {
 pub enum AlterAction {
     None,
     Close,
-    Execute {
-        server: usize,
-        db: String,
-        sql: String,
-        label: String,
-        refresh: Box<AlterRefresh>,
-    },
+    Execute { server: usize, db: String, sql: String, label: String, refresh: Box<AlterRefresh> },
 }
 
 // ---------- État des formulaires UI ----------
@@ -149,9 +143,7 @@ impl ColumnRowState {
     }
 
     pub(super) fn type_changed_on_existing(&self) -> bool {
-        self.original
-            .as_ref()
-            .is_some_and(|o| self.data_type.trimmed() != o.data_type.trim())
+        self.original.as_ref().is_some_and(|o| self.data_type.trimmed() != o.data_type.trim())
     }
 
     pub(super) fn to_edited(&self) -> EditedColumn {
@@ -164,11 +156,7 @@ impl ColumnRowState {
             not_null: self.not_null,
             default_expr: self.default_expr.value(),
             comment: self.comment.value(),
-            statistics: self
-                .original
-                .as_ref()
-                .map(|o| o.statistics.clone())
-                .unwrap_or_default(),
+            statistics: self.original.as_ref().map(|o| o.statistics.clone()).unwrap_or_default(),
         }
     }
 
@@ -179,9 +167,7 @@ impl ColumnRowState {
         if self.deleted {
             return true;
         }
-        compute_column_diff(orig, &self.to_edited(), false)
-            .map(|d| !d.is_empty())
-            .unwrap_or(true)
+        compute_column_diff(orig, &self.to_edited(), false).map(|d| !d.is_empty()).unwrap_or(true)
     }
 
     pub(super) fn fields(&self) -> Vec<ColEditField> {
@@ -681,7 +667,9 @@ impl AlterPanel {
                                 db: active.db.clone(),
                                 refresh_parent: active.refresh_parent.clone(),
                                 secondary_schema_tables: None,
-                                select_after: Some(SelectAfter::Column { name: diff.cur_name.clone() }),
+                                select_after: Some(SelectAfter::Column {
+                                    name: diff.cur_name.clone(),
+                                }),
                                 status_message,
                             };
                             AlterAction::Execute {
@@ -805,11 +793,7 @@ impl AlterPanel {
         f.render_widget(outer, popup);
 
         let has_notice = active.error.is_some() || active.submitting;
-        let preview_h = if is_sql_tab {
-            0
-        } else {
-            (inner.height / 4).clamp(5, 9)
-        };
+        let preview_h = if is_sql_tab { 0 } else { (inner.height / 4).clamp(5, 9) };
 
         let mut constraints = vec![
             Constraint::Length(1), // Barre d'onglets
@@ -851,7 +835,14 @@ impl AlterPanel {
                     TableTab::Columns => draw_table_columns(f, form, body_area),
                     TableTab::Constraints => draw_table_constraints(f, form, body_area),
                     TableTab::Sql => {
-                        draw_sql_box(f, &preview_text, preview_valid, active.sql_scroll, body_area, true);
+                        draw_sql_box(
+                            f,
+                            &preview_text,
+                            preview_valid,
+                            active.sql_scroll,
+                            body_area,
+                            true,
+                        );
                     }
                 }
             }
@@ -860,7 +851,14 @@ impl AlterPanel {
                 match form.tab {
                     SingleColTab::General => draw_single_column_general(f, form, body_area),
                     SingleColTab::Sql => {
-                        draw_sql_box(f, &preview_text, preview_valid, active.sql_scroll, body_area, true);
+                        draw_sql_box(
+                            f,
+                            &preview_text,
+                            preview_valid,
+                            active.sql_scroll,
+                            body_area,
+                            true,
+                        );
                     }
                 }
             }
@@ -958,12 +956,14 @@ pub(super) fn handle_table_general_key(form: &mut AlterTableForm, key: KeyEvent)
             let forward = !key.modifiers.contains(KeyModifiers::SHIFT);
             match form.gen_focus {
                 GeneralField::Owner => {
-                    let list: Vec<&str> = form.orig.available_roles.iter().map(String::as_str).collect();
+                    let list: Vec<&str> =
+                        form.orig.available_roles.iter().map(String::as_str).collect();
                     let next = cycle_suggestion(&form.owner.value(), &list, forward);
                     form.owner.set(&next);
                 }
                 GeneralField::Schema => {
-                    let list: Vec<&str> = form.orig.available_schemas.iter().map(String::as_str).collect();
+                    let list: Vec<&str> =
+                        form.orig.available_schemas.iter().map(String::as_str).collect();
                     let next = cycle_suggestion(&form.schema.value(), &list, forward);
                     form.schema.set(&next);
                 }
@@ -1043,9 +1043,10 @@ pub(super) fn handle_table_columns_key(form: &mut AlterTableForm, key: KeyEvent)
                 toggle_or_remove_column(form);
             }
             KeyCode::Enter | KeyCode::Tab
-                if form.columns.get(form.col_selected).is_some_and(|c| !c.deleted) => {
-                    form.col_focus = ColTabFocus::Field(ColEditField::Name);
-                }
+                if form.columns.get(form.col_selected).is_some_and(|c| !c.deleted) =>
+            {
+                form.col_focus = ColTabFocus::Field(ColEditField::Name);
+            }
             _ => {}
         },
         ColTabFocus::Field(field) => {
@@ -1082,7 +1083,9 @@ pub(super) fn handle_table_columns_key(form: &mut AlterTableForm, key: KeyEvent)
                     }
                     return;
                 }
-                KeyCode::Char('t') | KeyCode::Char('T') if ctrl && field == ColEditField::DataType => {
+                KeyCode::Char('t') | KeyCode::Char('T')
+                    if ctrl && field == ColEditField::DataType =>
+                {
                     let forward = !key.modifiers.contains(KeyModifiers::SHIFT);
                     let next = cycle_suggestion(&col.data_type.value(), COMMON_TYPES, forward);
                     col.data_type.set(&next);
@@ -1174,10 +1177,10 @@ pub(super) fn handle_table_constraints_key(form: &mut AlterTableForm, key: KeyEv
                 if form
                     .constraints
                     .get(form.con_selected)
-                    .is_some_and(|c| c.original.is_none() && !c.deleted)
-                => {
-                    form.con_focus = ConTabFocus::Field(ConEditField::Kind);
-                }
+                    .is_some_and(|c| c.original.is_none() && !c.deleted) =>
+            {
+                form.con_focus = ConTabFocus::Field(ConEditField::Kind);
+            }
             _ => {}
         },
         ConTabFocus::Field(field) => {

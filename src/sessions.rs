@@ -160,7 +160,10 @@ impl SignalResult {
                 )
             }
             (_, SignalOutcome::PermissionDenied(msg)) => {
-                format!("Droits insuffisants pour {} (PID {pid}) : {msg}", self.signal.verb_infinitive())
+                format!(
+                    "Droits insuffisants pour {} (PID {pid}) : {msg}",
+                    self.signal.verb_infinitive()
+                )
             }
             (_, SignalOutcome::Error(msg)) => {
                 format!("Échec ({}, PID {pid}) : {msg}", self.signal.verb_infinitive())
@@ -252,16 +255,15 @@ impl SessionPanel {
         let pid = detail.pid;
         self.sticky_status = None;
         self.mode = PanelMode::Detail { detail: Box::new(detail), scroll: 0 };
-        format!("Détail de la session PID {pid} · ↑/↓ : défiler · K : annuler · X : terminer · Échap : fermer")
+        format!(
+            "Détail de la session PID {pid} · ↑/↓ : défiler · K : annuler · X : terminer · Échap : fermer"
+        )
     }
 
     /// Ouvre la boîte de confirmation pour le signal demandé.
     pub fn open_confirm(&mut self, signal: SessionSignal, summary: SessionSummary) -> String {
-        let prompt = format!(
-            "Confirmer : {} du PID {} ? (o/n)",
-            signal.verb_infinitive(),
-            summary.pid
-        );
+        let prompt =
+            format!("Confirmer : {} du PID {} ? (o/n)", signal.verb_infinitive(), summary.pid);
         self.sticky_status = None;
         self.mode = PanelMode::Confirm { signal, summary };
         prompt
@@ -276,7 +278,9 @@ impl SessionPanel {
         selected_row: Option<usize>,
         own_pids: &[i32],
     ) -> DashboardKeyAction {
-        if key.modifiers.contains(KeyModifiers::CONTROL) || key.modifiers.contains(KeyModifiers::ALT) {
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            || key.modifiers.contains(KeyModifiers::ALT)
+        {
             return DashboardKeyAction::NotHandled;
         }
         let kind = match key.code {
@@ -467,11 +471,7 @@ pub fn own_session_refusal_message(pid: i32) -> String {
 
 /// Vérifie que le `pid` ciblé n'est pas l'une des sessions propres du TUI (`pg_backend_pid()`).
 pub fn check_not_own_session(pid: i32, own_pids: &[i32]) -> std::result::Result<(), String> {
-    if own_pids.contains(&pid) {
-        Err(own_session_refusal_message(pid))
-    } else {
-        Ok(())
-    }
+    if own_pids.contains(&pid) { Err(own_session_refusal_message(pid)) } else { Ok(()) }
 }
 
 /// Calcule la nouvelle ligne sélectionnée après un rafraîchissement du tableau de bord,
@@ -623,7 +623,8 @@ pub async fn fetch_detail(
     pid: i32,
     own_pids: &[i32],
 ) -> Result<Option<SessionDetail>> {
-    let sql = tpl.render("dashboard", "session_detail.sql", db.version_num, minijinja::context! { pid })?;
+    let sql =
+        tpl.render("dashboard", "session_detail.sql", db.version_num, minijinja::context! { pid })?;
     let res = db.run(&sql).await?;
     let is_own = pid == db.backend_pid || own_pids.contains(&pid);
     Ok(parse_detail_row(&res, is_own))
@@ -643,14 +644,15 @@ pub async fn send_signal(
             outcome: SignalOutcome::Error(own_session_refusal_message(pid)),
         };
     }
-    let sql = match tpl.render("dashboard", signal.template(), db.version_num, minijinja::context! { pid }) {
+    let sql = match tpl.render(
+        "dashboard",
+        signal.template(),
+        db.version_num,
+        minijinja::context! { pid },
+    ) {
         Ok(s) => s,
         Err(e) => {
-            return SignalResult {
-                signal,
-                pid,
-                outcome: SignalOutcome::Error(format!("{e:#}")),
-            };
+            return SignalResult { signal, pid, outcome: SignalOutcome::Error(format!("{e:#}")) };
         }
     };
     match db.scalar(&sql).await {
@@ -715,7 +717,8 @@ fn draw_confirm(f: &mut Frame, area: Rect, signal: SessionSignal, summary: &Sess
     let inner = block.inner(popup);
     f.render_widget(block, popup);
 
-    let max_query = inner.width.saturating_sub(14).clamp(16, CONFIRM_QUERY_MAX_CHARS as u16) as usize;
+    let max_query =
+        inner.width.saturating_sub(14).clamp(16, CONFIRM_QUERY_MAX_CHARS as u16) as usize;
     let user = summary.user.as_deref().unwrap_or("—");
     let db = summary.database.as_deref().unwrap_or("—");
     let query_preview = summary.query_preview(max_query);
@@ -724,10 +727,7 @@ fn draw_confirm(f: &mut Frame, area: Rect, signal: SessionSignal, summary: &Sess
     let lines = vec![
         Line::from(Span::styled(question, Style::default().add_modifier(Modifier::BOLD))),
         Line::from(""),
-        Line::from(vec![
-            Span::styled("PID         : ", label),
-            Span::raw(summary.pid.to_string()),
-        ]),
+        Line::from(vec![Span::styled("PID         : ", label), Span::raw(summary.pid.to_string())]),
         Line::from(vec![Span::styled("Utilisateur : ", label), Span::raw(user)]),
         Line::from(vec![Span::styled("Base        : ", label), Span::raw(db)]),
         Line::from(vec![Span::styled("Requête     : ", label), Span::raw(query_preview)]),
@@ -764,10 +764,8 @@ fn draw_detail(f: &mut Frame, area: Rect, detail: &SessionDetail, scroll: u16) {
     let label = Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD);
     let mut meta_lines = Vec::new();
 
-    let mut pid_spans = vec![
-        Span::styled("PID              : ", label),
-        Span::raw(detail.pid.to_string()),
-    ];
+    let mut pid_spans =
+        vec![Span::styled("PID              : ", label), Span::raw(detail.pid.to_string())];
     if detail.is_own_session {
         pid_spans.push(Span::styled(
             "  (propre session de pgadmin4-tui)",
@@ -798,7 +796,10 @@ fn draw_detail(f: &mut Frame, area: Rect, detail: &SessionDetail, scroll: u16) {
     let blocked_line = match &detail.blocked_by {
         Some(pids) if !pids.trim().is_empty() => Line::from(vec![
             Span::styled("Bloqué par (PID) : ", label),
-            Span::styled(pids.clone(), Style::default().fg(Color::Red).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                pids.clone(),
+                Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+            ),
         ]),
         _ => kv_line("Bloqué par (PID) : ", "aucun", label),
     };
@@ -862,12 +863,7 @@ mod tests {
             rows: rows
                 .iter()
                 .map(|(p, d, u, q)| {
-                    vec![
-                        Some((*p).into()),
-                        Some((*d).into()),
-                        Some((*u).into()),
-                        Some((*q).into()),
-                    ]
+                    vec![Some((*p).into()), Some((*d).into()), Some((*u).into()), Some((*q).into())]
                 })
                 .collect(),
             ..QueryResult::default()
@@ -912,11 +908,8 @@ mod tests {
 
     #[test]
     fn preserve_selection_empty_and_initial() {
-        let empty = QueryResult {
-            columns: vec!["pid".into()],
-            rows: vec![],
-            ..QueryResult::default()
-        };
+        let empty =
+            QueryResult { columns: vec!["pid".into()], rows: vec![], ..QueryResult::default() };
         let populated = activity_result(&[("101", "demo", "postgres", "SELECT 1")]);
         assert_eq!(preserve_selection_by_pid(&populated, Some(0), &empty), None);
         assert_eq!(preserve_selection_by_pid(&empty, None, &populated), Some(0));
@@ -930,7 +923,12 @@ mod tests {
             ..QueryResult::default()
         };
         let old = make(&[("200", "relation"), ("200", "transactionid"), ("201", "relation")]);
-        let new = make(&[("199", "relation"), ("200", "relation"), ("200", "transactionid"), ("201", "relation")]);
+        let new = make(&[
+            ("199", "relation"),
+            ("200", "relation"),
+            ("200", "transactionid"),
+            ("201", "relation"),
+        ]);
         // 2e verrou du PID 200 (indice 1) → se retrouve à l'indice 2.
         assert_eq!(preserve_selection_by_pid(&old, Some(1), &new), Some(2));
     }
@@ -968,11 +966,23 @@ mod tests {
         let res = activity_result(&[("500", "demo", "postgres", "SELECT 1")]);
         let mut panel = SessionPanel::default();
 
-        let act_k = panel.handle_dashboard_key(key(KeyCode::Char('K')), Tab::Activity, &res, Some(0), &[500]);
+        let act_k = panel.handle_dashboard_key(
+            key(KeyCode::Char('K')),
+            Tab::Activity,
+            &res,
+            Some(0),
+            &[500],
+        );
         assert!(matches!(act_k, DashboardKeyAction::Status(msg) if msg.contains("500")));
         assert!(!panel.is_open());
 
-        let act_x = panel.handle_dashboard_key(key(KeyCode::Char('X')), Tab::Activity, &res, Some(0), &[500]);
+        let act_x = panel.handle_dashboard_key(
+            key(KeyCode::Char('X')),
+            Tab::Activity,
+            &res,
+            Some(0),
+            &[500],
+        );
         assert!(matches!(act_x, DashboardKeyAction::Status(msg) if msg.contains("500")));
         assert!(!panel.is_open());
     }
@@ -982,7 +992,13 @@ mod tests {
         let res = activity_result(&[("777", "demo", "alice", "SELECT pg_sleep(300)")]);
         let mut panel = SessionPanel::default();
 
-        let act = panel.handle_dashboard_key(key(KeyCode::Char('K')), Tab::Activity, &res, Some(0), &[500]);
+        let act = panel.handle_dashboard_key(
+            key(KeyCode::Char('K')),
+            Tab::Activity,
+            &res,
+            Some(0),
+            &[500],
+        );
         assert!(matches!(act, DashboardKeyAction::Status(msg) if msg.contains("777")));
         assert!(panel.is_open());
 
@@ -991,7 +1007,13 @@ mod tests {
         assert!(!panel.is_open());
 
         // Confirmation avec 'o' sur X
-        let _ = panel.handle_dashboard_key(key(KeyCode::Char('X')), Tab::Activity, &res, Some(0), &[500]);
+        let _ = panel.handle_dashboard_key(
+            key(KeyCode::Char('X')),
+            Tab::Activity,
+            &res,
+            Some(0),
+            &[500],
+        );
         assert_eq!(
             panel.on_key(key(KeyCode::Char('o'))),
             SessionAction::ExecuteSignal { signal: SessionSignal::Terminate, pid: 777 }
@@ -1009,7 +1031,13 @@ mod tests {
         let mut panel = SessionPanel::default();
 
         assert_eq!(
-            panel.handle_dashboard_key(key(KeyCode::Char('K')), Tab::Locks, &locks, Some(0), &[500]),
+            panel.handle_dashboard_key(
+                key(KeyCode::Char('K')),
+                Tab::Locks,
+                &locks,
+                Some(0),
+                &[500]
+            ),
             DashboardKeyAction::FetchForConfirm { signal: SessionSignal::Cancel, pid: 888 }
         );
         assert_eq!(
@@ -1110,7 +1138,12 @@ mod tests {
         assert!(cancel.contains("pg_cancel_backend(12345)"));
 
         let term = tpl
-            .render("dashboard", "terminate_session.sql", 170000, minijinja::context! { pid => 12345 })
+            .render(
+                "dashboard",
+                "terminate_session.sql",
+                170000,
+                minijinja::context! { pid => 12345 },
+            )
             .unwrap();
         assert!(term.contains("pg_terminate_backend(12345)"));
 

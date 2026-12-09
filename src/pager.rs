@@ -362,7 +362,8 @@ fn tokenize_words(sql: &str) -> Vec<SqlToken> {
         if b.is_ascii_alphabetic() || b == b'_' {
             let start = i;
             i += 1;
-            while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'$')
+            while i < len
+                && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'$')
             {
                 i += 1;
             }
@@ -495,11 +496,7 @@ pub struct PagerState {
 
 impl Default for PagerState {
     fn default() -> Self {
-        Self {
-            phase: PagerPhase::Inactive,
-            page_size: PAGE_SIZE,
-            max_rows: DEFAULT_MAX_ROWS,
-        }
+        Self { phase: PagerPhase::Inactive, page_size: PAGE_SIZE, max_rows: DEFAULT_MAX_ROWS }
     }
 }
 
@@ -614,19 +611,11 @@ pub fn format_grid_counts(
     let count_phrase = match pager.phase {
         PagerPhase::Inactive => unreachable!(),
         PagerPhase::HasMore => {
-            let unit = if loaded <= 1 {
-                "ligne chargée"
-            } else {
-                "lignes chargées"
-            };
+            let unit = if loaded <= 1 { "ligne chargée" } else { "lignes chargées" };
             format!("{filter_prefix} {unit} · d'autres disponibles")
         }
         PagerPhase::LoadingMore => {
-            let unit = if loaded <= 1 {
-                "ligne chargée"
-            } else {
-                "lignes chargées"
-            };
+            let unit = if loaded <= 1 { "ligne chargée" } else { "lignes chargées" };
             format!("{filter_prefix} {unit} · chargement…")
         }
         PagerPhase::Complete => {
@@ -634,22 +623,11 @@ pub fn format_grid_counts(
             format!("{filter_prefix} {unit}")
         }
         PagerPhase::LimitReached { limit } => {
-            let unit = if loaded <= 1 {
-                "ligne chargée"
-            } else {
-                "lignes chargées"
-            };
-            format!(
-                "{filter_prefix} {unit} · limite atteinte (max_rows = {})",
-                format_count(limit)
-            )
+            let unit = if loaded <= 1 { "ligne chargée" } else { "lignes chargées" };
+            format!("{filter_prefix} {unit} · limite atteinte (max_rows = {})", format_count(limit))
         }
         PagerPhase::Cancelled => {
-            let unit = if loaded <= 1 {
-                "ligne chargée"
-            } else {
-                "lignes chargées"
-            };
+            let unit = if loaded <= 1 { "ligne chargée" } else { "lignes chargées" };
             format!("{filter_prefix} {unit} · chargement interrompu")
         }
     };
@@ -662,11 +640,7 @@ pub fn format_status_line(loaded: usize, status: PagerFetchStatus, elapsed_ms: u
     let n = format_count(loaded);
     match status {
         PagerFetchStatus::HasMore => {
-            let unit = if loaded <= 1 {
-                "ligne chargée"
-            } else {
-                "lignes chargées"
-            };
+            let unit = if loaded <= 1 { "ligne chargée" } else { "lignes chargées" };
             format!("{n} {unit} · d'autres disponibles (Ctrl+End : tout charger) · {elapsed_ms} ms")
         }
         PagerFetchStatus::Complete => {
@@ -674,22 +648,14 @@ pub fn format_status_line(loaded: usize, status: PagerFetchStatus, elapsed_ms: u
             format!("{n} {unit} · {elapsed_ms} ms")
         }
         PagerFetchStatus::LimitReached { limit } => {
-            let unit = if loaded <= 1 {
-                "ligne chargée"
-            } else {
-                "lignes chargées"
-            };
+            let unit = if loaded <= 1 { "ligne chargée" } else { "lignes chargées" };
             format!(
                 "{n} {unit} · limite max_rows ({}) atteinte · {elapsed_ms} ms",
                 format_count(limit)
             )
         }
         PagerFetchStatus::Cancelled => {
-            let unit = if loaded <= 1 {
-                "ligne chargée"
-            } else {
-                "lignes chargées"
-            };
+            let unit = if loaded <= 1 { "ligne chargée" } else { "lignes chargées" };
             format!("Chargement interrompu · {n} {unit} conservées · {elapsed_ms} ms")
         }
     }
@@ -712,11 +678,7 @@ pub fn annotate_partial_status(status: String, loaded: usize, pager: &PagerState
 fn truncate_chars(s: &str, max_chars: usize) -> String {
     let mut chars = s.chars();
     let taken: String = chars.by_ref().take(max_chars).collect();
-    if chars.next().is_some() {
-        format!("{taken}…")
-    } else {
-        taken
-    }
+    if chars.next().is_some() { format!("{taken}…") } else { taken }
 }
 
 // ---------- Modale d'avertissement pour tri (`o`), filtre (`f`) et export (`x`) ----------
@@ -1397,7 +1359,10 @@ mod tests {
         let msg = prompt.open(PendingGridAction::Sort, 1_000, 200_000);
         assert!(prompt.is_open());
         assert!(msg.contains("1 000"));
-        assert_eq!(prompt.on_key(key(KeyCode::Char('t'))), PagerPromptAction::LoadAllThen(PendingGridAction::Sort));
+        assert_eq!(
+            prompt.on_key(key(KeyCode::Char('t'))),
+            PagerPromptAction::LoadAllThen(PendingGridAction::Sort)
+        );
         assert!(!prompt.is_open());
 
         prompt.open(PendingGridAction::Export, 2_000, 200_000);
@@ -1467,13 +1432,14 @@ mod tests {
     #[test]
     #[ignore = "nécessite PostgreSQL sur localhost:55432 (base demo)"]
     fn integration_postgres_cursor_pagination_25k_rows() {
-        use std::time::Duration;
-        use ratatui::crossterm::event::KeyModifiers;
         use crate::app::{App, Focus, NodeKind};
         use crate::config::{Config, Server};
         use crate::tls::SslMode;
+        use ratatui::crossterm::event::KeyModifiers;
+        use std::time::Duration;
 
-        let srv = Server { group: None,
+        let srv = Server {
+            group: None,
             name: "docker-demo".into(),
             host: "localhost".into(),
             port: crate::testenv::port(),
@@ -1548,9 +1514,7 @@ mod tests {
         wait_idle(&mut app);
 
         // 1. Exécute SELECT * FROM page_test.lignes ORDER BY id : charge les 1 000 premières lignes.
-        app.tabs
-            .active_mut()
-            .set_editor_text("SELECT * FROM page_test.lignes ORDER BY id;");
+        app.tabs.active_mut().set_editor_text("SELECT * FROM page_test.lignes ORDER BY id;");
         app.focus = Focus::Editor;
         app.on_key(key(KeyCode::F(5)));
         wait_idle(&mut app);
@@ -1582,7 +1546,10 @@ mod tests {
 
         assert_eq!(app.tabs.active().result.rows.len(), 25_000, "statut: {}", app.status);
         assert_eq!(app.tabs.active().pager.phase, PagerPhase::Complete);
-        assert!(app.tabs.active().grid_view.sort().is_some(), "le tri doit être appliqué après chargement complet");
+        assert!(
+            app.tabs.active().grid_view.sort().is_some(),
+            "le tri doit être appliqué après chargement complet"
+        );
         let title_done = format_grid_counts(
             &app.tabs.active().pager,
             &app.tabs.active().grid_view,
@@ -1605,10 +1572,7 @@ mod tests {
         app.on_key(KeyEvent::new(KeyCode::End, KeyModifiers::CONTROL));
         wait_idle(&mut app);
         assert_eq!(app.tabs.active().result.rows.len(), 3_500, "statut: {}", app.status);
-        assert_eq!(
-            app.tabs.active().pager.phase,
-            PagerPhase::LimitReached { limit: 3_500 }
-        );
+        assert_eq!(app.tabs.active().pager.phase, PagerPhase::LimitReached { limit: 3_500 });
 
         // 5. Relance et teste la fermeture propre par Échap + vérification qu'aucun curseur ne traîne.
         app.max_rows = DEFAULT_MAX_ROWS;
@@ -1626,9 +1590,8 @@ mod tests {
         // Vérifie sur la connexion dédiée de l'onglet que pg_cursors est vide.
         let tab_id = app.tabs.active_id();
         let (_, conn) = app.transactions.get_any_conn(tab_id).unwrap();
-        let cursors = rt
-            .block_on(async { conn.run("SELECT count(*) FROM pg_cursors;").await })
-            .unwrap();
+        let cursors =
+            rt.block_on(async { conn.run("SELECT count(*) FROM pg_cursors;").await }).unwrap();
         assert_eq!(cursors.rows[0][0].as_deref(), Some("0"), "aucun curseur ne doit rester ouvert");
 
         // 6. Filtre (`f`) et export (`x`) avertissent lorsque d'autres lignes sont disponibles.
@@ -1641,7 +1604,10 @@ mod tests {
         app.on_key(key(KeyCode::Char('f')));
         assert!(app.pager_prompt.is_open(), "modale d'avertissement attendue sur filtre partiel");
         app.on_key(key(KeyCode::Char('c')));
-        assert!(app.tabs.active().grid_view.is_modal(), "invite de filtre attendue après continuer");
+        assert!(
+            app.tabs.active().grid_view.is_modal(),
+            "invite de filtre attendue après continuer"
+        );
         assert!(app.status.contains("1 000 lignes chargées uniquement"), "statut: {}", app.status);
         app.on_key(key(KeyCode::Esc));
 

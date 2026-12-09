@@ -245,11 +245,7 @@ pub struct AlterInit {
 #[derive(Debug, Clone)]
 pub enum AlterInitTarget {
     Table(Box<TableProps>),
-    Column {
-        schema: String,
-        table: String,
-        column: ColumnProps,
-    },
+    Column { schema: String, table: String, column: ColumnProps },
 }
 
 // ---------- Helpers de parsing purs ----------
@@ -429,11 +425,7 @@ pub fn normalize_sql_output(raw: &str) -> String {
     while lines.last().is_some_and(|l| l.is_empty()) {
         lines.pop();
     }
-    if lines.is_empty() {
-        NO_CHANGES_SQL.to_string()
-    } else {
-        lines.join("\n")
-    }
+    if lines.is_empty() { NO_CHANGES_SQL.to_string() } else { lines.join("\n") }
 }
 
 /// Fait défiler une suggestion sur le dernier élément d'une liste séparée par des virgules.
@@ -619,8 +611,10 @@ pub fn compute_column_diff(
     // un rejet PostgreSQL pour incompatibilité de cast automatique.
     let drop_default_before_type =
         set_type.is_some() && default_changed && !orig_default.is_empty();
-    let drop_default =
-        !drop_default_before_type && default_changed && new_default.is_empty() && !orig_default.is_empty();
+    let drop_default = !drop_default_before_type
+        && default_changed
+        && new_default.is_empty()
+        && !orig_default.is_empty();
     let set_default = (default_changed && !new_default.is_empty()).then(|| new_default.to_string());
 
     let set_not_null = (edited.not_null != orig.not_null).then_some(edited.not_null);
@@ -628,11 +622,7 @@ pub fn compute_column_diff(
     let set_statistics = if include_statistics {
         let orig_stat = parse_statistics(&orig.statistics)?;
         let new_stat = parse_statistics(&edited.statistics)?;
-        if new_stat != orig_stat {
-            Some(new_stat.unwrap_or(-1))
-        } else {
-            None
-        }
+        if new_stat != orig_stat { Some(new_stat.unwrap_or(-1)) } else { None }
     } else {
         None
     };
@@ -760,10 +750,7 @@ pub fn compute_table_diff(orig: &TableProps, edited: &EditedTable) -> Result<Tab
     for i in 0..active_names.len() {
         for j in (i + 1)..active_names.len() {
             if active_names[i] == active_names[j] {
-                return Err(format!(
-                    "Nom de colonne en double : « {} ».",
-                    active_names[i]
-                ));
+                return Err(format!("Nom de colonne en double : « {} ».", active_names[i]));
             }
         }
     }
@@ -810,7 +797,7 @@ pub fn compute_table_diff(orig: &TableProps, edited: &EditedTable) -> Result<Tab
                         let expr = con.check_expr.trim();
                         if expr.is_empty() {
                             return Err(
-                                "La contrainte CHECK requiert une expression booléenne.".into(),
+                                "La contrainte CHECK requiert une expression booléenne.".into()
                             );
                         }
                         add_constraints.push(AddConstraintSpec {
@@ -829,7 +816,8 @@ pub fn compute_table_diff(orig: &TableProps, edited: &EditedTable) -> Result<Tab
                         let cols = parse_column_list(&con.columns);
                         if cols.is_empty() {
                             return Err(
-                                "La clé étrangère (FK) requiert au moins une colonne locale.".into(),
+                                "La clé étrangère (FK) requiert au moins une colonne locale."
+                                    .into(),
                             );
                         }
                         let (ref_schema, ref_table) =
@@ -968,14 +956,10 @@ pub async fn fetch_table_props(
     let ctx = context! { schema => schema, table => table };
 
     let props_sql = templates.render("forms/table", "props.sql", conn.version_num, ctx.clone())?;
-    let props_res = conn
-        .run(&props_sql)
-        .await
-        .context("Impossible de lire les propriétés de la table")?;
-    let row = props_res
-        .rows
-        .first()
-        .ok_or_else(|| anyhow!("Table « {schema}.{table} » introuvable."))?;
+    let props_res =
+        conn.run(&props_sql).await.context("Impossible de lire les propriétés de la table")?;
+    let row =
+        props_res.rows.first().ok_or_else(|| anyhow!("Table « {schema}.{table} » introuvable."))?;
     let get = |i: usize| row.get(i).and_then(|v| v.clone()).unwrap_or_default();
 
     let loaded_schema = get(1);
@@ -987,10 +971,8 @@ pub async fn fetch_table_props(
 
     // Colonnes
     let cols_sql = templates.render("forms/table", "columns.sql", conn.version_num, ctx.clone())?;
-    let cols_res = conn
-        .run(&cols_sql)
-        .await
-        .context("Impossible de lire les colonnes de la table")?;
+    let cols_res =
+        conn.run(&cols_sql).await.context("Impossible de lire les colonnes de la table")?;
     let mut columns = Vec::with_capacity(cols_res.rows.len());
     for r in &cols_res.rows {
         let g = |i: usize| r.get(i).and_then(|v| v.clone()).unwrap_or_default();
@@ -1008,10 +990,8 @@ pub async fn fetch_table_props(
     // Contraintes
     let cons_sql =
         templates.render("forms/table", "constraints.sql", conn.version_num, ctx.clone())?;
-    let cons_res = conn
-        .run(&cons_sql)
-        .await
-        .context("Impossible de lire les contraintes de la table")?;
+    let cons_res =
+        conn.run(&cons_sql).await.context("Impossible de lire les contraintes de la table")?;
     let mut constraints = Vec::with_capacity(cons_res.rows.len());
     for r in &cons_res.rows {
         let g = |i: usize| r.get(i).and_then(|v| v.clone()).unwrap_or_default();
@@ -1098,10 +1078,7 @@ pub async fn fetch_column_props(
         conn.version_num,
         context! { schema => schema, table => table, column => column },
     )?;
-    let res = conn
-        .run(&sql)
-        .await
-        .context("Impossible de lire les propriétés de la colonne")?;
+    let res = conn.run(&sql).await.context("Impossible de lire les propriétés de la colonne")?;
     let row = res
         .rows
         .first()
@@ -1138,12 +1115,12 @@ pub async fn execute_in_transaction(conn: &Db, sql: &str) -> Result<()> {
     }
 }
 
-mod form;
 mod draw;
+mod form;
 #[cfg(test)]
 mod tests;
 
 #[allow(unused_imports)]
-pub use form::*;
-#[allow(unused_imports)]
 pub use draw::*;
+#[allow(unused_imports)]
+pub use form::*;

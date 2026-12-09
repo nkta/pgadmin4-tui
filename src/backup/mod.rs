@@ -108,29 +108,23 @@ impl VersionMismatch {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ToolStatus {
     Checking,
-    Ready {
-        path: PathBuf,
-        version: Option<ToolVersion>,
-        mismatch: Option<VersionMismatch>,
-    },
-    Missing {
-        tool: PgTool,
-        pg_bin_dir: Option<PathBuf>,
-    },
-    Error {
-        tool: PgTool,
-        message: String,
-    },
+    Ready { path: PathBuf, version: Option<ToolVersion>, mismatch: Option<VersionMismatch> },
+    Missing { tool: PgTool, pg_bin_dir: Option<PathBuf> },
+    Error { tool: PgTool, message: String },
 }
 
 impl ToolStatus {
     /// Message bloquant si l'outil est absent, en erreur ou d'une version majeure inférieure.
     pub fn blocking_error(&self) -> Option<String> {
         match self {
-            Self::Checking => Some("Vérification de l'outil en cours, réessaie dans un instant…".into()),
+            Self::Checking => {
+                Some("Vérification de l'outil en cours, réessaie dans un instant…".into())
+            }
             Self::Ready { mismatch: Some(m), .. } => Some(m.message()),
             Self::Ready { mismatch: None, .. } => None,
-            Self::Missing { tool, pg_bin_dir } => Some(missing_tool_message(*tool, pg_bin_dir.as_deref())),
+            Self::Missing { tool, pg_bin_dir } => {
+                Some(missing_tool_message(*tool, pg_bin_dir.as_deref()))
+            }
             Self::Error { tool, message } => {
                 Some(format!("Impossible d'exécuter {} : {message}", tool.binary_name()))
             }
@@ -227,9 +221,7 @@ pub fn parse_tool_version(output: &str) -> Option<ToolVersion> {
                 .find(|tok| tok.chars().next().is_some_and(|c| c.is_ascii_digit()))
         })?;
 
-    let digits_end = candidate
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(candidate.len());
+    let digits_end = candidate.find(|c: char| !c.is_ascii_digit()).unwrap_or(candidate.len());
     if digits_end == 0 {
         return None;
     }
@@ -239,11 +231,7 @@ pub fn parse_tool_version(output: &str) -> Option<ToolVersion> {
         let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
         if end == 0 { None } else { rest[..end].parse().ok() }
     });
-    Some(ToolVersion {
-        major,
-        minor,
-        raw: candidate.to_string(),
-    })
+    Some(ToolVersion { major, minor, raw: candidate.to_string() })
 }
 
 /// Vérifie que la version majeure du binaire est supérieure ou égale à celle du serveur.
@@ -320,11 +308,23 @@ async fn probe_tool(
 /// Cible d'une sauvegarde : base entière, schéma ou table.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BackupTarget {
-    Database { db: String },
-    Schema { db: String, schema: String },
-    Table { db: String, schema: String, table: String },
+    Database {
+        db: String,
+    },
+    Schema {
+        db: String,
+        schema: String,
+    },
+    Table {
+        db: String,
+        schema: String,
+        table: String,
+    },
     /// Serveur entier ou objets globaux (`pg_dumpall`, connexion par la base `db`).
-    Server { name: String, db: String },
+    Server {
+        name: String,
+        db: String,
+    },
 }
 
 /// Portée d'une sauvegarde `pg_dumpall`.
@@ -497,13 +497,8 @@ pub enum RestoreFormat {
 }
 
 impl RestoreFormat {
-    pub const ALL: [Self; 5] = [
-        Self::Auto,
-        Self::Custom,
-        Self::Tar,
-        Self::Directory,
-        Self::PlainSql,
-    ];
+    pub const ALL: [Self; 5] =
+        [Self::Auto, Self::Custom, Self::Tar, Self::Directory, Self::PlainSql];
 
     pub fn short_label(self) -> &'static str {
         match self {
@@ -600,7 +595,8 @@ pub const RESTORE_JOBS: [u8; 4] = [1, 2, 4, 8];
 impl RestoreOptions {
     /// Nombre de processus effectivement utilisé pour ce format.
     pub fn effective_jobs(&self, format: ResolvedRestoreFormat) -> u8 {
-        let parallel = matches!(format, ResolvedRestoreFormat::Custom | ResolvedRestoreFormat::Directory);
+        let parallel =
+            matches!(format, ResolvedRestoreFormat::Custom | ResolvedRestoreFormat::Directory);
         if parallel && !self.single_transaction { self.jobs.max(1) } else { 1 }
     }
 }
@@ -673,7 +669,11 @@ pub fn build_backup_command(
         }
         BackupTarget::Table { schema, table, .. } => {
             args.push("--table".into());
-            args.push(format!("{}.{}", quote_pg_dump_pattern(schema), quote_pg_dump_pattern(table)));
+            args.push(format!(
+                "{}.{}",
+                quote_pg_dump_pattern(schema),
+                quote_pg_dump_pattern(table)
+            ));
         }
     }
 
@@ -706,7 +706,12 @@ pub fn build_backup_command(
 }
 
 /// Construit la commande `pg_dumpall` (toujours au format SQL).
-fn build_dumpall_command(server: &Server, db: &str, path: &Path, opts: &BackupOptions) -> CommandSpec {
+fn build_dumpall_command(
+    server: &Server,
+    db: &str,
+    path: &Path,
+    opts: &BackupOptions,
+) -> CommandSpec {
     let scope = opts.dumpall_scope;
     let mut args = vec!["--verbose".into(), "-l".into(), db.to_string()];
     if let Some(flag) = scope.flag() {
@@ -751,11 +756,7 @@ pub fn build_restore_command(
     let env = build_pg_env(server);
     match format {
         ResolvedRestoreFormat::PlainSql => {
-            let mut args = vec![
-                "-X".into(),
-                "-d".into(),
-                db.to_string(),
-            ];
+            let mut args = vec!["-X".into(), "-d".into(), db.to_string()];
             if opts.single_transaction || opts.exit_on_error {
                 args.push("-v".into());
                 args.push("ON_ERROR_STOP=1".into());
@@ -772,12 +773,10 @@ pub fn build_restore_command(
                 env,
             }
         }
-        ResolvedRestoreFormat::Custom | ResolvedRestoreFormat::Tar | ResolvedRestoreFormat::Directory => {
-            let mut args = vec![
-                "--verbose".into(),
-                "-d".into(),
-                db.to_string(),
-            ];
+        ResolvedRestoreFormat::Custom
+        | ResolvedRestoreFormat::Tar
+        | ResolvedRestoreFormat::Directory => {
+            let mut args = vec!["--verbose".into(), "-d".into(), db.to_string()];
             if let Some(flag) = format.pg_restore_flag() {
                 args.push(format!("--format={flag}"));
             }
@@ -818,7 +817,10 @@ pub fn build_restore_command(
 }
 
 /// Déduit le format de restauration effectif à partir du choix utilisateur et du chemin.
-pub fn resolve_restore_format(selected: RestoreFormat, path: &Path) -> Result<ResolvedRestoreFormat> {
+pub fn resolve_restore_format(
+    selected: RestoreFormat,
+    path: &Path,
+) -> Result<ResolvedRestoreFormat> {
     match selected {
         RestoreFormat::Custom => Ok(ResolvedRestoreFormat::Custom),
         RestoreFormat::Tar => Ok(ResolvedRestoreFormat::Tar),
@@ -863,16 +865,8 @@ pub fn default_backup_path(db: &str) -> String {
 
 /// Variante testable avec horodatage injecté.
 pub fn default_backup_path_at(db: &str, now: &Zoned) -> String {
-    let safe_db: String = db
-        .chars()
-        .map(|c| {
-            if c == '/' || c == '\\' || c.is_control() {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
+    let safe_db: String =
+        db.chars().map(|c| if c == '/' || c == '\\' || c.is_control() { '_' } else { c }).collect();
     let base = if safe_db.is_empty() { "sauvegarde" } else { &safe_db };
     format!(
         "~/{base}-{:04}{:02}{:02}-{:02}{:02}{:02}.dump",
@@ -910,10 +904,12 @@ pub fn expand_user_path(raw: &str) -> Result<PathBuf> {
         return Err(anyhow!("Indique un chemin de fichier."));
     }
     if trimmed == "~" {
-        return dirs::home_dir().ok_or_else(|| anyhow!("Impossible de résoudre le dossier personnel (~)."));
+        return dirs::home_dir()
+            .ok_or_else(|| anyhow!("Impossible de résoudre le dossier personnel (~)."));
     }
     if let Some(rest) = trimmed.strip_prefix("~/").or_else(|| trimmed.strip_prefix("~\\")) {
-        let home = dirs::home_dir().ok_or_else(|| anyhow!("Impossible de résoudre le dossier personnel (~)."))?;
+        let home = dirs::home_dir()
+            .ok_or_else(|| anyhow!("Impossible de résoudre le dossier personnel (~)."))?;
         return Ok(home.join(rest));
     }
     Ok(PathBuf::from(trimmed))
@@ -966,7 +962,9 @@ impl FileSizeInfo {
     pub fn display(&self) -> String {
         match self {
             Self::File(b) => format_size(*b),
-            Self::Directory { bytes, files } => format!("{} ({files} fichier(s))", format_size(*bytes)),
+            Self::Directory { bytes, files } => {
+                format!("{} ({files} fichier(s))", format_size(*bytes))
+            }
         }
     }
 }
@@ -1033,12 +1031,12 @@ pub fn format_duration(d: Duration) -> String {
     }
 }
 
-mod run;
 mod panel;
+mod run;
 #[cfg(test)]
 mod tests;
 
 #[allow(unused_imports)]
-pub use run::*;
-#[allow(unused_imports)]
 pub use panel::*;
+#[allow(unused_imports)]
+pub use run::*;

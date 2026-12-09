@@ -98,11 +98,8 @@ impl CellViewer {
         let Some(val) = row.get(col_idx) else {
             return "Aucune cellule à afficher.".into();
         };
-        let column = res
-            .columns
-            .get(col_idx)
-            .cloned()
-            .unwrap_or_else(|| format!("colonne {}", col_idx + 1));
+        let column =
+            res.columns.get(col_idx).cloned().unwrap_or_else(|| format!("colonne {}", col_idx + 1));
         let row_number = visible_row.or(orig_row).unwrap_or(0) + 1;
         let cell = detect_and_format(val.as_deref());
         let fmt_label = cell.format.label();
@@ -115,7 +112,9 @@ impl CellViewer {
             last_view_width: 80,
             last_view_height: 20,
         });
-        format!("Visionneuse : {column} (ligne {row_number}, {fmt_label}) · y : copier · Échap : fermer")
+        format!(
+            "Visionneuse : {column} (ligne {row_number}, {fmt_label}) · y : copier · Échap : fermer"
+        )
     }
 
     /// Traite une touche lorsque la visionneuse est ouverte.
@@ -123,7 +122,9 @@ impl CellViewer {
         let Some(state) = &mut self.open else {
             return ViewerAction::Consumed;
         };
-        if key.modifiers.contains(KeyModifiers::CONTROL) || key.modifiers.contains(KeyModifiers::ALT) {
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            || key.modifiers.contains(KeyModifiers::ALT)
+        {
             return ViewerAction::Consumed;
         }
         let max_scroll = state.max_scroll();
@@ -213,10 +214,7 @@ impl CellViewer {
         let meta = if state.cell.format == CellFormat::Null {
             "NULL".to_string()
         } else {
-            format!(
-                "{} · {char_count} car. · {line_count} ligne(s)",
-                state.cell.format.label()
-            )
+            format!("{} · {char_count} car. · {line_count} ligne(s)", state.cell.format.label())
         };
         let title = format!(" Cellule · {} · ligne {} · {meta} ", state.column, state.row_number);
         let footer = if state.cell.format == CellFormat::Json {
@@ -249,9 +247,7 @@ impl CellViewer {
         }
 
         let lines = build_styled_lines(&state.cell);
-        let paragraph = Paragraph::new(lines)
-            .wrap(Wrap { trim: false })
-            .scroll((state.scroll, 0));
+        let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false }).scroll((state.scroll, 0));
         f.render_widget(paragraph, inner);
 
         // Indicateur de position en haut à droite si le contenu dépasse la fenêtre.
@@ -280,9 +276,7 @@ impl OpenCell {
     }
 
     fn max_scroll(&self) -> u16 {
-        let max = self
-            .total_visual_lines()
-            .saturating_sub(self.last_view_height.max(1));
+        let max = self.total_visual_lines().saturating_sub(self.last_view_height.max(1));
         max.min(u16::MAX as usize) as u16
     }
 }
@@ -292,11 +286,7 @@ impl OpenCell {
 /// Détecte le format de la cellule (`NULL`, `JSON`, `XML`, `Texte`) et prépare son texte affichable.
 pub fn detect_and_format(value: Option<&str>) -> FormattedCell {
     let Some(raw) = value else {
-        return FormattedCell {
-            format: CellFormat::Null,
-            raw: None,
-            display: "NULL".into(),
-        };
+        return FormattedCell { format: CellFormat::Null, raw: None, display: "NULL".into() };
     };
 
     if let Some(pretty) = try_pretty_json(raw) {
@@ -324,11 +314,7 @@ pub fn detect_and_format(value: Option<&str>) -> FormattedCell {
         };
     }
 
-    FormattedCell {
-        format: CellFormat::Text,
-        raw: Some(raw.to_string()),
-        display: normalized,
-    }
+    FormattedCell { format: CellFormat::Text, raw: Some(raw.to_string()), display: normalized }
 }
 
 /// Tente de parser `raw` comme un objet `{…}` ou tableau `[…]` JSON et renvoie la version indentée.
@@ -415,10 +401,9 @@ pub fn wrapped_line_count(text: &str, width: usize) -> usize {
 
 fn build_styled_lines(cell: &FormattedCell) -> Vec<Line<'static>> {
     match cell.format {
-        CellFormat::Null => vec![Line::from(Span::styled(
-            "NULL",
-            Style::default().fg(Color::DarkGray).italic(),
-        ))],
+        CellFormat::Null => {
+            vec![Line::from(Span::styled("NULL", Style::default().fg(Color::DarkGray).italic()))]
+        }
         CellFormat::Json => cell.display.lines().map(highlight_json_line).collect(),
         CellFormat::Geometry => cell
             .display
@@ -431,11 +416,9 @@ fn build_styled_lines(cell: &FormattedCell) -> Vec<Line<'static>> {
                 _ => Line::styled(l.to_string(), Style::default().fg(Color::LightGreen)),
             })
             .collect(),
-        CellFormat::Xml | CellFormat::Text => cell
-            .display
-            .split('\n')
-            .map(|l| Line::raw(l.to_string()))
-            .collect(),
+        CellFormat::Xml | CellFormat::Text => {
+            cell.display.split('\n').map(|l| Line::raw(l.to_string())).collect()
+        }
     }
 }
 
@@ -478,11 +461,7 @@ fn push_json_value_spans(val: &str, spans: &mut Vec<Span<'static>>) {
         Style::default().fg(Color::Yellow)
     } else if core == "null" {
         Style::default().fg(Color::DarkGray).italic()
-    } else if core
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_ascii_digit() || c == '-')
-    {
+    } else if core.chars().next().is_some_and(|c| c.is_ascii_digit() || c == '-') {
         Style::default().fg(Color::Magenta)
     } else {
         Style::default().fg(Color::Gray)
@@ -511,12 +490,8 @@ fn find_json_string_end(s: &str) -> Option<usize> {
 }
 
 fn centered_rect(area: Rect, percent_x: u16, percent_y: u16) -> Rect {
-    let w = ((area.width as u32 * percent_x as u32) / 100)
-        .max(20)
-        .min(area.width as u32) as u16;
-    let h = ((area.height as u32 * percent_y as u32) / 100)
-        .max(7)
-        .min(area.height as u32) as u16;
+    let w = ((area.width as u32 * percent_x as u32) / 100).max(20).min(area.width as u32) as u16;
+    let h = ((area.height as u32 * percent_y as u32) / 100).max(7).min(area.height as u32) as u16;
     let x = area.x + area.width.saturating_sub(w) / 2;
     let y = area.y + area.height.saturating_sub(h) / 2;
     Rect::new(x, y, w, h)
@@ -678,13 +653,8 @@ mod tests {
         let backend = TestBackend::new(100, 30);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
-        let rendered: String = terminal
-            .backend()
-            .buffer()
-            .content()
-            .iter()
-            .map(|c| c.symbol())
-            .collect();
+        let rendered: String =
+            terminal.backend().buffer().content().iter().map(|c| c.symbol()).collect();
         assert!(rendered.contains("Cellule · meta · ligne 1 · JSON"));
         assert!(rendered.contains("\"cle\""));
         assert!(rendered.contains("\"valeur\""));
@@ -703,13 +673,8 @@ mod tests {
         app.on_key(key(KeyCode::Char('v')));
         assert!(app.viewer.is_open());
         terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
-        let rendered_xml: String = terminal
-            .backend()
-            .buffer()
-            .content()
-            .iter()
-            .map(|c| c.symbol())
-            .collect();
+        let rendered_xml: String =
+            terminal.backend().buffer().content().iter().map(|c| c.symbol()).collect();
         assert!(rendered_xml.contains("Cellule · xml_doc · ligne 1 · XML"));
         assert!(rendered_xml.contains("<doc><titre>Test</titre></doc>"));
     }

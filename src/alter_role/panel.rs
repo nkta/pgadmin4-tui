@@ -37,19 +37,8 @@ impl AlterRolePanel {
         self.pending_refresh = None;
     }
 
-    pub fn open_loading(
-        &mut self,
-        title: String,
-        server: usize,
-        db: String,
-        parent_key: NodeKey,
-    ) {
-        self.state = Some(PanelState::Loading(LoadingContext {
-            title,
-            server,
-            db,
-            parent_key,
-        }));
+    pub fn open_loading(&mut self, title: String, server: usize, db: String, parent_key: NodeKey) {
+        self.state = Some(PanelState::Loading(LoadingContext { title, server, db, parent_key }));
     }
 
     pub fn finish_load_role(&mut self, bundle: RoleLoadBundle, tpl: &Templates) {
@@ -153,8 +142,10 @@ impl AlterRolePanel {
         match state {
             PanelState::Loading(_) => {
                 f.render_widget(
-                    Paragraph::new("  Chargement des propriétés depuis PostgreSQL… (Échap pour annuler)")
-                        .style(Style::default().fg(Color::Yellow)),
+                    Paragraph::new(
+                        "  Chargement des propriétés depuis PostgreSQL… (Échap pour annuler)",
+                    )
+                    .style(Style::default().fg(Color::Yellow)),
                     inner,
                 );
             }
@@ -188,10 +179,7 @@ pub(super) fn draw_tab_bar<T: Copy + PartialEq>(
             spans.push(Span::raw(" "));
         }
         let style = if *id == active {
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::Cyan)
-                .add_modifier(Modifier::BOLD)
+            Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
         } else {
             Style::default().fg(Color::Gray).bg(Color::DarkGray)
         };
@@ -216,10 +204,7 @@ pub(super) fn draw_labeled_input(
         Style::default().fg(Color::Gray)
     };
     let prefix = if focused { "▸ " } else { "  " };
-    f.render_widget(
-        Paragraph::new(format!("{prefix}{label}")).style(label_style),
-        parts[0],
-    );
+    f.render_widget(Paragraph::new(format!("{prefix}{label}")).style(label_style), parts[0]);
     f.render_widget(
         Paragraph::new(input.render_line(parts[1].width as usize, focused, placeholder)),
         parts[1],
@@ -255,10 +240,7 @@ pub(super) fn draw_labeled_masked_input(
         Style::default().fg(Color::Gray)
     };
     let prefix = if focused { "▸ " } else { "  " };
-    f.render_widget(
-        Paragraph::new(format!("{prefix}{label}")).style(label_style),
-        parts[0],
-    );
+    f.render_widget(Paragraph::new(format!("{prefix}{label}")).style(label_style), parts[0]);
     f.render_widget(
         Paragraph::new(render_masked_input_line(
             input,
@@ -286,10 +268,7 @@ pub(super) fn draw_labeled_checkbox(
         Style::default().fg(Color::Gray)
     };
     let prefix = if focused { "▸ " } else { "  " };
-    f.render_widget(
-        Paragraph::new(format!("{prefix}{label}")).style(label_style),
-        parts[0],
-    );
+    f.render_widget(Paragraph::new(format!("{prefix}{label}")).style(label_style), parts[0]);
     let box_str = if checked { "[x]" } else { "[ ]" };
     let box_style = if focused {
         Style::default()
@@ -343,17 +322,16 @@ pub(super) fn draw_sql_preview(f: &mut Frame, area: Rect, title: &str, sql: &str
             .map(|(toks, line)| {
                 Line::from(
                     toks.into_iter()
-                        .map(|t| Span::styled(line[t.start..t.end].to_string(), token_style(t.kind)))
+                        .map(|t| {
+                            Span::styled(line[t.start..t.end].to_string(), token_style(t.kind))
+                        })
                         .collect::<Vec<_>>(),
                 )
             })
             .collect()
     };
     f.render_widget(
-        Paragraph::new(lines)
-            .block(block)
-            .wrap(Wrap { trim: false })
-            .scroll((scroll, 0)),
+        Paragraph::new(lines).block(block).wrap(Wrap { trim: false }).scroll((scroll, 0)),
         area,
     );
 }

@@ -19,9 +19,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use anyhow::{Context, Result, anyhow};
 use bytes::Bytes;
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use futures_util::SinkExt;
 use ratatui::Frame;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -42,15 +42,8 @@ const PREVIEW_MAX_ROWS: usize = 5;
 const STREAM_CHUNK_SIZE: usize = 64 * 1024;
 
 /// Encodages PostgreSQL courants proposés au cycle (`Ctrl+T` / `Alt+←/→`).
-pub const COMMON_ENCODINGS: &[&str] = &[
-    "UTF8",
-    "LATIN1",
-    "LATIN9",
-    "WIN1252",
-    "WIN1250",
-    "ISO_8859_15",
-    "SQL_ASCII",
-];
+pub const COMMON_ENCODINGS: &[&str] =
+    &["UTF8", "LATIN1", "LATIN9", "WIN1252", "WIN1250", "ISO_8859_15", "SQL_ASCII"];
 
 /// Séparateurs courants proposés au cycle (`Ctrl+T`) sur le champ séparateur.
 const COMMON_DELIMITERS: &[&str] = &[",", ";", "\\t", "|"];
@@ -358,14 +351,8 @@ pub fn parse_single_char_option(
         return Err(anyhow!("Le champ {field_name} ne peut pas être vide."));
     };
     if chars.next().is_some() {
-        let hint = if allow_tab_escape {
-            " (ou \\t pour une tabulation)"
-        } else {
-            ""
-        };
-        return Err(anyhow!(
-            "Le champ {field_name} doit contenir un seul caractère ASCII{hint}."
-        ));
+        let hint = if allow_tab_escape { " (ou \\t pour une tabulation)" } else { "" };
+        return Err(anyhow!("Le champ {field_name} doit contenir un seul caractère ASCII{hint}."));
     }
     if !ch.is_ascii() {
         return Err(anyhow!(
@@ -373,9 +360,7 @@ pub fn parse_single_char_option(
         ));
     }
     if ch == '\n' || ch == '\r' {
-        return Err(anyhow!(
-            "Le champ {field_name} ne peut pas être un retour à la ligne."
-        ));
+        return Err(anyhow!("Le champ {field_name} ne peut pas être un retour à la ligne."));
     }
     Ok(ch)
 }
@@ -414,9 +399,7 @@ pub fn build_copy_sql(
 
     let delimiter = parse_single_char_option(&options.delimiter, "Séparateur", true)?;
     if !options.format.supports_quote_escape() && delimiter == '\\' {
-        return Err(anyhow!(
-            "En format texte/TSV, le séparateur ne peut pas être « \\ »."
-        ));
+        return Err(anyhow!("En format texte/TSV, le séparateur ne peut pas être « \\ »."));
     }
 
     let encoding = options.encoding.trim();
@@ -430,17 +413,12 @@ pub fn build_copy_sql(
     let mut copy_opts = Vec::with_capacity(7);
     copy_opts.push(format!("FORMAT {}", options.format.pg_format()));
     copy_opts.push(format!("HEADER {}", if options.header { "true" } else { "false" }));
-    copy_opts.push(format!(
-        "DELIMITER {}",
-        quote_copy_literal(&delimiter.to_string())
-    ));
+    copy_opts.push(format!("DELIMITER {}", quote_copy_literal(&delimiter.to_string())));
 
     if options.format.supports_quote_escape() {
         let quote = parse_single_char_option(&options.quote, "Guillemet", false)?;
         if quote == delimiter {
-            return Err(anyhow!(
-                "Le séparateur et le guillemet doivent être différents."
-            ));
+            return Err(anyhow!("Le séparateur et le guillemet doivent être différents."));
         }
         let escape = if options.escape.is_empty() {
             quote
@@ -482,9 +460,7 @@ pub fn parse_preview_text(
         ImportFormat::Csv => {
             let quote = parse_single_char_option(&options.quote, "Guillemet", false)?;
             if quote == delimiter {
-                return Err(anyhow!(
-                    "Le séparateur et le guillemet doivent être différents."
-                ));
+                return Err(anyhow!("Le séparateur et le guillemet doivent être différents."));
             }
             let escape = if options.escape.is_empty() {
                 quote
@@ -503,17 +479,9 @@ pub fn parse_preview_text(
         }
         ImportFormat::Tsv | ImportFormat::Text => {
             if delimiter == '\\' {
-                return Err(anyhow!(
-                    "En format texte/TSV, le séparateur ne peut pas être « \\ »."
-                ));
+                return Err(anyhow!("En format texte/TSV, le séparateur ne peut pas être « \\ »."));
             }
-            Ok(parse_text_records(
-                content,
-                delimiter,
-                &options.null_str,
-                options.header,
-                max_rows,
-            ))
+            Ok(parse_text_records(content, delimiter, &options.null_str, options.header, max_rows))
         }
     }
 }
@@ -630,8 +598,7 @@ fn parse_csv_records(
 
     let mut iter = records.into_iter();
     let header = if has_header {
-        iter.next()
-            .map(|r| r.into_iter().map(|(val, _)| val).collect())
+        iter.next().map(|r| r.into_iter().map(|(val, _)| val).collect())
     } else {
         None
     };
@@ -639,22 +606,12 @@ fn parse_csv_records(
     let rows = iter
         .map(|r| {
             r.into_iter()
-                .map(|(val, quoted)| {
-                    if !quoted && val == null_str {
-                        None
-                    } else {
-                        Some(val)
-                    }
-                })
+                .map(|(val, quoted)| if !quoted && val == null_str { None } else { Some(val) })
                 .collect()
         })
         .collect();
 
-    ParsedPreview {
-        header,
-        rows,
-        has_more,
-    }
+    ParsedPreview { header, rows, has_more }
 }
 
 /// Parseur texte / TSV conforme aux règles PostgreSQL `COPY … WITH (FORMAT text)`.
@@ -688,11 +645,7 @@ fn parse_text_records(
 
         if has_header && first_line {
             first_line = false;
-            header = Some(
-                line.split(delimiter)
-                    .map(unescape_pg_text_field)
-                    .collect(),
-            );
+            header = Some(line.split(delimiter).map(unescape_pg_text_field).collect());
             continue;
         }
         first_line = false;
@@ -702,24 +655,20 @@ fn parse_text_records(
             break;
         }
 
-        let fields = line
-            .split(delimiter)
-            .map(|raw_field| {
-                if raw_field == null_str {
-                    None
-                } else {
-                    Some(unescape_pg_text_field(raw_field))
-                }
-            })
-            .collect();
+        let fields =
+            line.split(delimiter)
+                .map(|raw_field| {
+                    if raw_field == null_str {
+                        None
+                    } else {
+                        Some(unescape_pg_text_field(raw_field))
+                    }
+                })
+                .collect();
         rows.push(fields);
     }
 
-    ParsedPreview {
-        header,
-        rows,
-        has_more,
-    }
+    ParsedPreview { header, rows, has_more }
 }
 
 /// Déséchappe les séquences backslash du format `text` PostgreSQL.
@@ -772,11 +721,7 @@ pub fn decode_preview_bytes(bytes: &[u8], encoding: &str, truncated: bool) -> St
         _ => {
             // UTF-8 (ou repli UTF-8 tolérant) : retire une éventuelle séquence multi-octets
             // coupée net à la frontière de lecture des 64 Ko.
-            let slice = if truncated {
-                trim_incomplete_utf8_tail(bytes)
-            } else {
-                bytes
-            };
+            let slice = if truncated { trim_incomplete_utf8_tail(bytes) } else { bytes };
             let text = String::from_utf8_lossy(slice);
             text.strip_prefix('\u{feff}').unwrap_or(&text).to_string()
         }
@@ -839,8 +784,8 @@ pub fn load_file_preview(
     }
     let file_size = meta.len();
 
-    let mut file = File::open(path)
-        .with_context(|| format!("Impossible d'ouvrir « {} »", path.display()))?;
+    let mut file =
+        File::open(path).with_context(|| format!("Impossible d'ouvrir « {} »", path.display()))?;
     let mut buf = vec![0u8; PREVIEW_READ_LIMIT.min(file_size as usize).max(1)];
     let mut read_total = 0usize;
     while read_total < buf.len() {
@@ -858,23 +803,16 @@ pub fn load_file_preview(
         parsed.has_more = true;
     }
 
-    let sample_cols = parsed
-        .rows
-        .first()
-        .map(Vec::len)
-        .or_else(|| parsed.header.as_ref().map(Vec::len));
+    let sample_cols =
+        parsed.rows.first().map(Vec::len).or_else(|| parsed.header.as_ref().map(Vec::len));
     let column_warning = match sample_cols {
-        Some(n) if target_col_count > 0 && n != target_col_count => Some(format!(
-            "⚠ Fichier : {n} col. · Cible : {target_col_count} col."
-        )),
+        Some(n) if target_col_count > 0 && n != target_col_count => {
+            Some(format!("⚠ Fichier : {n} col. · Cible : {target_col_count} col."))
+        }
         _ => None,
     };
 
-    Ok(FilePreview {
-        file_size,
-        parsed,
-        column_warning,
-    })
+    Ok(FilePreview { file_size, parsed, column_warning })
 }
 
 /// Met en forme une erreur PostgreSQL `COPY` en incluant le `CONTEXT` (numéro de ligne/colonne).
@@ -917,16 +855,13 @@ pub async fn execute_copy_import(
     target: &str,
     progress: &ImportProgress,
 ) -> Result<ImportResult> {
-    let mut file = File::open(path)
-        .with_context(|| format!("Impossible d'ouvrir « {} »", path.display()))?;
+    let mut file =
+        File::open(path).with_context(|| format!("Impossible d'ouvrir « {} »", path.display()))?;
 
     let (copy_sql, mut skip_header) = adapt_text_header(copy_sql, db.version_num);
     let copy_sql = copy_sql.as_str();
     let client = db.client();
-    client
-        .batch_execute("BEGIN")
-        .await
-        .map_err(|e| anyhow!("{}", format_copy_pg_error(&e)))?;
+    client.batch_execute("BEGIN").await.map_err(|e| anyhow!("{}", format_copy_pg_error(&e)))?;
 
     let raw_sink = match client.copy_in::<_, Bytes>(copy_sql).await {
         Ok(s) => s,
@@ -1001,7 +936,7 @@ pub async fn execute_copy_import(
         match outcome {
             SendOutcome::Cancelled => {
                 drop(sink);
-                    let _ = client.batch_execute("ROLLBACK").await;
+                let _ = client.batch_execute("ROLLBACK").await;
                 return Ok(ImportResult {
                     target: target.to_string(),
                     rows: 0,

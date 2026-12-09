@@ -90,11 +90,9 @@ impl MaintenanceTarget {
     /// Opérations de maintenance disponibles pour ce type de nœud.
     pub fn available_ops(&self) -> &'static [MaintenanceOp] {
         match self {
-            Self::Database { .. } => &[
-                MaintenanceOp::Vacuum,
-                MaintenanceOp::Analyze,
-                MaintenanceOp::Reindex,
-            ],
+            Self::Database { .. } => {
+                &[MaintenanceOp::Vacuum, MaintenanceOp::Analyze, MaintenanceOp::Reindex]
+            }
             Self::Schema { .. } => &[MaintenanceOp::Reindex],
             Self::Table { .. } => &[
                 MaintenanceOp::Vacuum,
@@ -254,9 +252,11 @@ pub fn validate_parallel(raw: &str) -> std::result::Result<Option<u32>, String> 
     if trimmed.is_empty() {
         return Ok(None);
     }
-    let n: u32 = trimmed
-        .parse()
-        .map_err(|_| format!("PARALLEL invalide : « {trimmed} » (entier attendu entre 0 et {VACUUM_PARALLEL_MAX})."))?;
+    let n: u32 = trimmed.parse().map_err(|_| {
+        format!(
+            "PARALLEL invalide : « {trimmed} » (entier attendu entre 0 et {VACUUM_PARALLEL_MAX})."
+        )
+    })?;
     if n > VACUUM_PARALLEL_MAX {
         return Err(format!("PARALLEL hors limites : {n} (maximum {VACUUM_PARALLEL_MAX})."));
     }
@@ -278,9 +278,7 @@ pub fn validate_buffer_usage_limit(raw: &str) -> std::result::Result<Option<Stri
             }
         }
     }
-    Err(format!(
-        "BUFFER_USAGE_LIMIT invalide : « {trimmed} » (ex. 256kB, 16MB, 1GB, 1TB)."
-    ))
+    Err(format!("BUFFER_USAGE_LIMIT invalide : « {trimmed} » (ex. 256kB, 16MB, 1GB, 1TB)."))
 }
 
 /// Formate `server_version_num` (ex. `170004` → `17.4`, `120000` → `12.0`).
@@ -313,9 +311,7 @@ pub fn validate_options(
             if version_num >= PG_VACUUM_PARALLEL && !opts.vacuum_full {
                 validate_parallel(&opts.vacuum_parallel)?;
             }
-            if version_num >= PG_BUFFER_USAGE_LIMIT
-                && (!opts.vacuum_full || opts.vacuum_analyze)
-            {
+            if version_num >= PG_BUFFER_USAGE_LIMIT && (!opts.vacuum_full || opts.vacuum_analyze) {
                 validate_buffer_usage_limit(&opts.buffer_usage_limit)?;
             }
         }
@@ -326,9 +322,7 @@ pub fn validate_options(
         }
         MaintenanceOp::RefreshMatView => {
             if opts.refresh_concurrently && opts.refresh_with_no_data {
-                return Err(
-                    "CONCURRENTLY et WITH NO DATA ne peuvent pas être combinés.".into(),
-                );
+                return Err("CONCURRENTLY et WITH NO DATA ne peuvent pas être combinés.".into());
             }
         }
         MaintenanceOp::Reindex | MaintenanceOp::Cluster => {}
@@ -353,20 +347,12 @@ pub fn build_sql(
         MaintenanceTarget::Schema { db, schema, .. } => {
             (Some(db.as_str()), Some(schema.as_str()), None, false, None)
         }
-        MaintenanceTarget::Table { db, schema, table, .. } => (
-            Some(db.as_str()),
-            Some(schema.as_str()),
-            Some(table.as_str()),
-            false,
-            None,
-        ),
-        MaintenanceTarget::MatView { db, schema, mview, .. } => (
-            Some(db.as_str()),
-            Some(schema.as_str()),
-            Some(mview.as_str()),
-            true,
-            None,
-        ),
+        MaintenanceTarget::Table { db, schema, table, .. } => {
+            (Some(db.as_str()), Some(schema.as_str()), Some(table.as_str()), false, None)
+        }
+        MaintenanceTarget::MatView { db, schema, mview, .. } => {
+            (Some(db.as_str()), Some(schema.as_str()), Some(mview.as_str()), true, None)
+        }
         MaintenanceTarget::Index { db, schema, table, index, .. } => (
             Some(db.as_str()),
             Some(schema.as_str()),
@@ -397,19 +383,14 @@ pub fn build_sql(
         None
     };
     let vacuum_parallel = if is_vacuum && !vacuum_full && version_num >= PG_VACUUM_PARALLEL {
-        validate_parallel(&opts.vacuum_parallel)
-            .ok()
-            .flatten()
-            .map(|n| n.to_string())
+        validate_parallel(&opts.vacuum_parallel).ok().flatten().map(|n| n.to_string())
     } else {
         None
     };
     let buffer_usage_limit = if version_num >= PG_BUFFER_USAGE_LIMIT
         && ((is_vacuum && (!vacuum_full || vacuum_analyze)) || is_analyze)
     {
-        validate_buffer_usage_limit(&opts.buffer_usage_limit)
-            .ok()
-            .flatten()
+        validate_buffer_usage_limit(&opts.buffer_usage_limit).ok().flatten()
     } else {
         None
     };
@@ -465,17 +446,11 @@ pub fn format_notices_result(
             if trimmed.is_empty() {
                 continue;
             }
-            rows.push(vec![
-                Some(notice.severity.clone()),
-                Some(trimmed.to_string()),
-            ]);
+            rows.push(vec![Some(notice.severity.clone()), Some(trimmed.to_string())]);
             pushed_any = true;
         }
         if !pushed_any && !notice.message.is_empty() {
-            rows.push(vec![
-                Some(notice.severity.clone()),
-                Some(notice.message.clone()),
-            ]);
+            rows.push(vec![Some(notice.severity.clone()), Some(notice.message.clone())]);
         }
         if let Some(detail) = &notice.detail {
             for line in detail.lines() {
@@ -509,11 +484,7 @@ pub fn format_notices_result(
                 ),
             ]);
         }
-        format!(
-            "{} sur {} terminé en {elapsed_ms} ms",
-            op.label(),
-            target.display_label()
-        )
+        format!("{} sur {} terminé en {elapsed_ms} ms", op.label(), target.display_label())
     } else {
         let count = rows.len();
         format!(
@@ -523,12 +494,7 @@ pub fn format_notices_result(
         )
     };
 
-    let res = QueryResult {
-        columns,
-        rows,
-        message: status.clone(),
-        truncated: false,
-    };
+    let res = QueryResult { columns, rows, message: status.clone(), truncated: false };
     (res, status)
 }
 
@@ -641,19 +607,16 @@ impl ActiveMaintenance {
                 OptionField::Parallel,
                 OptionField::BufferUsageLimit,
             ],
-            MaintenanceOp::Analyze => vec![
-                OptionField::Verbose,
-                OptionField::SkipLocked,
-                OptionField::BufferUsageLimit,
-            ],
+            MaintenanceOp::Analyze => {
+                vec![OptionField::Verbose, OptionField::SkipLocked, OptionField::BufferUsageLimit]
+            }
             MaintenanceOp::Reindex => {
                 vec![OptionField::Verbose, OptionField::ReindexConcurrently]
             }
             MaintenanceOp::Cluster => vec![OptionField::Verbose],
-            MaintenanceOp::RefreshMatView => vec![
-                OptionField::RefreshConcurrently,
-                OptionField::RefreshWithNoData,
-            ],
+            MaintenanceOp::RefreshMatView => {
+                vec![OptionField::RefreshConcurrently, OptionField::RefreshWithNoData]
+            }
         }
     }
 
@@ -1002,11 +965,8 @@ impl MaintenanceState {
             Ok(sql) => {
                 form.error = None;
                 form.submitting = true;
-                let task_label = format!(
-                    "{} sur {}",
-                    form.opts.op.label(),
-                    form.target.display_label()
-                );
+                let task_label =
+                    format!("{} sur {}", form.opts.op.label(), form.target.display_label());
                 MaintenanceAction::Execute(MaintenanceExecRequest {
                     target: form.target.clone(),
                     op: form.opts.op,
@@ -1086,22 +1046,14 @@ fn draw_operation_section(f: &mut Frame, form: &ActiveMaintenance, area: Rect) {
     for &op in form.target.available_ops() {
         let selected = op == form.opts.op;
         let style = if selected && focused {
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::Cyan)
-                .add_modifier(Modifier::BOLD)
+            Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
         } else if selected {
-            Style::default()
-                .fg(Color::Cyan)
-                .add_modifier(Modifier::BOLD)
+            Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
         } else {
             Style::default().fg(Color::Gray)
         };
-        let text = if selected {
-            format!(" [{}] ", op.label())
-        } else {
-            format!("  {}  ", op.label())
-        };
+        let text =
+            if selected { format!(" [{}] ", op.label()) } else { format!("  {}  ", op.label()) };
         spans.push(Span::styled(text, style));
     }
 
@@ -1190,15 +1142,13 @@ fn render_option_line(
     match field {
         OptionField::IndexCleanup => {
             let val = form.opts.vacuum_index_cleanup;
-            let name_style = field_name_style(is_cur, disabled.is_some(), val != IndexCleanup::Default);
+            let name_style =
+                field_name_style(is_cur, disabled.is_some(), val != IndexCleanup::Default);
             spans.push(Span::styled("INDEX_CLEANUP         : ", name_style));
             let val_style = if disabled.is_some() {
                 Style::default().fg(Color::DarkGray)
             } else if is_cur {
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD)
+                Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
             } else if val != IndexCleanup::Default {
                 Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)
             } else {
@@ -1267,36 +1217,28 @@ fn render_option_line(
         }
         _ => {
             let (checked, label, desc) = match field {
-                OptionField::VacuumFull => (
-                    form.opts.vacuum_full,
-                    "FULL",
-                    "réécrit la table (verrou exclusif)",
-                ),
-                OptionField::VacuumFreeze => (
-                    form.opts.vacuum_freeze,
-                    "FREEZE",
-                    "gèle agressivement les tuples",
-                ),
+                OptionField::VacuumFull => {
+                    (form.opts.vacuum_full, "FULL", "réécrit la table (verrou exclusif)")
+                }
+                OptionField::VacuumFreeze => {
+                    (form.opts.vacuum_freeze, "FREEZE", "gèle agressivement les tuples")
+                }
                 OptionField::VacuumAnalyze => (
                     form.opts.vacuum_analyze,
                     "ANALYZE",
                     "met à jour les statistiques du planificateur",
                 ),
-                OptionField::Verbose => (
-                    form.opts.verbose,
-                    "VERBOSE",
-                    "affiche le journal détaillé dans Résultats",
-                ),
+                OptionField::Verbose => {
+                    (form.opts.verbose, "VERBOSE", "affiche le journal détaillé dans Résultats")
+                }
                 OptionField::DisablePageSkipping => (
                     form.opts.vacuum_disable_page_skipping,
                     "DISABLE_PAGE_SKIPPING",
                     "parcourt toutes les pages sans visibility map",
                 ),
-                OptionField::SkipLocked => (
-                    form.opts.skip_locked,
-                    "SKIP_LOCKED",
-                    "ignore les relations verrouillées",
-                ),
+                OptionField::SkipLocked => {
+                    (form.opts.skip_locked, "SKIP_LOCKED", "ignore les relations verrouillées")
+                }
                 OptionField::ReindexConcurrently => (
                     form.opts.reindex_concurrently,
                     "CONCURRENTLY",
@@ -1321,10 +1263,7 @@ fn render_option_line(
             let box_style = if disabled.is_some() {
                 Style::default().fg(Color::DarkGray)
             } else if is_cur {
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD)
+                Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
             } else if effective_checked {
                 Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)
             } else {
@@ -1334,19 +1273,13 @@ fn render_option_line(
             spans.push(Span::styled(box_str, box_style));
             spans.push(Span::styled(format!(" {label:<22}"), name_style));
             if disabled.is_none() {
-                spans.push(Span::styled(
-                    format!(" {desc}"),
-                    Style::default().fg(Color::DarkGray),
-                ));
+                spans.push(Span::styled(format!(" {desc}"), Style::default().fg(Color::DarkGray)));
             }
         }
     }
 
     if let Some(reason) = disabled {
-        spans.push(Span::styled(
-            format!(" ({reason})"),
-            Style::default().fg(Color::DarkGray),
-        ));
+        spans.push(Span::styled(format!(" ({reason})"), Style::default().fg(Color::DarkGray)));
     }
 
     Line::from(spans)
@@ -1368,10 +1301,7 @@ fn text_value_style(is_cur: bool, disabled: bool, empty: bool) -> Style {
     if disabled {
         Style::default().fg(Color::DarkGray)
     } else if is_cur {
-        Style::default()
-            .fg(Color::Black)
-            .bg(Color::Cyan)
-            .add_modifier(Modifier::BOLD)
+        Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
     } else if empty {
         Style::default().fg(Color::DarkGray)
     } else {
@@ -1423,10 +1353,7 @@ fn draw_footer(f: &mut Frame, form: &ActiveMaintenance, area: Rect) {
         " Tab : section · ↑/↓ : option · Espace/←/→ : modifier · Ctrl+S/Entrée : exécuter · Échap : fermer "
     };
     f.render_widget(
-        Paragraph::new(Line::from(Span::styled(
-            text,
-            Style::default().fg(Color::DarkGray),
-        ))),
+        Paragraph::new(Line::from(Span::styled(text, Style::default().fg(Color::DarkGray)))),
         area,
     );
 }
@@ -1816,7 +1743,9 @@ mod tests {
             },
             PgNotice {
                 severity: "INFO".into(),
-                message: "finished vacuuming:\npages: 0 removed, 2 remain\ntuples: 0 removed, 10 remain".into(),
+                message:
+                    "finished vacuuming:\npages: 0 removed, 2 remain\ntuples: 0 removed, 10 remain"
+                        .into(),
                 detail: Some("détail supplémentaire".into()),
                 hint: Some("conseil".into()),
             },
@@ -1830,8 +1759,14 @@ mod tests {
         );
         assert_eq!(res.columns, vec!["Niveau", "Message"]);
         assert_eq!(res.rows.len(), 6);
-        assert_eq!(res.rows[0], vec![Some("INFO".into()), Some("vacuuming \"demo.ventes.commandes\"".into())]);
-        assert_eq!(res.rows[2], vec![Some("INFO".into()), Some("pages: 0 removed, 2 remain".into())]);
+        assert_eq!(
+            res.rows[0],
+            vec![Some("INFO".into()), Some("vacuuming \"demo.ventes.commandes\"".into())]
+        );
+        assert_eq!(
+            res.rows[2],
+            vec![Some("INFO".into()), Some("pages: 0 removed, 2 remain".into())]
+        );
         assert_eq!(res.rows[4], vec![Some("DÉTAIL".into()), Some("détail supplémentaire".into())]);
         assert_eq!(res.rows[5], vec![Some("CONSEIL".into()), Some("conseil".into())]);
         assert!(status.contains("35 ms") && status.contains("6 ligne(s)"));
@@ -1931,9 +1866,7 @@ mod tests {
         st.open(MaintenanceInit { target: table_target(), version_num: 170_004 });
         let backend = TestBackend::new(100, 32);
         let mut terminal = Terminal::new(backend).unwrap();
-        terminal
-            .draw(|f| st.draw(f, f.area()))
-            .expect("rendu modale maintenance");
+        terminal.draw(|f| st.draw(f, f.area())).expect("rendu modale maintenance");
         let buf = terminal.backend().buffer();
         let screen: String = (0..32)
             .map(|y| (0..100).map(|x| buf[(x, y)].symbol()).collect::<String>())
@@ -1955,7 +1888,8 @@ mod tests {
         use crate::config::Server;
         use crate::tls::SslMode;
 
-        let srv = Server { group: None,
+        let srv = Server {
+            group: None,
             name: "test-local".into(),
             host: "localhost".into(),
             port: crate::testenv::port(),
@@ -2035,10 +1969,8 @@ mod tests {
             .await
             .expect("VACUUM VERBOSE");
         assert!(
-            vac_res
-                .rows
-                .iter()
-                .any(|r| r[0].as_deref() == Some("INFO") && r[1].as_deref().unwrap_or("").contains("vacuuming")),
+            vac_res.rows.iter().any(|r| r[0].as_deref() == Some("INFO")
+                && r[1].as_deref().unwrap_or("").contains("vacuuming")),
             "notices VACUUM attendus, reçu : {:?}",
             vac_res.rows
         );
@@ -2053,10 +1985,8 @@ mod tests {
             .await
             .expect("ANALYZE VERBOSE");
         assert!(
-            ana_res
-                .rows
-                .iter()
-                .any(|r| r[0].as_deref() == Some("INFO") && r[1].as_deref().unwrap_or("").contains("analyzing")),
+            ana_res.rows.iter().any(|r| r[0].as_deref() == Some("INFO")
+                && r[1].as_deref().unwrap_or("").contains("analyzing")),
             "notices ANALYZE attendus, reçu : {:?}",
             ana_res.rows
         );
@@ -2067,10 +1997,9 @@ mod tests {
         reidx_opts.verbose = true;
         reidx_opts.reindex_concurrently = true;
         let reidx_tbl_sql = build_sql(&t, &tbl, &reidx_opts, db.version_num).unwrap();
-        let (reidx_res, _) =
-            execute_maintenance(&db, MaintenanceOp::Reindex, &tbl, &reidx_tbl_sql)
-                .await
-                .expect("REINDEX TABLE CONCURRENTLY");
+        let (reidx_res, _) = execute_maintenance(&db, MaintenanceOp::Reindex, &tbl, &reidx_tbl_sql)
+            .await
+            .expect("REINDEX TABLE CONCURRENTLY");
         assert!(
             reidx_res.rows.iter().any(|r| r[0].as_deref() == Some("INFO")),
             "notices REINDEX attendus, reçu : {:?}",

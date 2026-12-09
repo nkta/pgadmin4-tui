@@ -51,8 +51,10 @@ pub fn load(path: &Path) -> Result<Vec<Favorite>> {
     if !path.exists() {
         return Ok(Vec::new());
     }
-    let text = fs::read_to_string(path).with_context(|| format!("lecture de {}", path.display()))?;
-    let file: FavoritesFile = toml::from_str(&text).with_context(|| format!("format invalide : {}", path.display()))?;
+    let text =
+        fs::read_to_string(path).with_context(|| format!("lecture de {}", path.display()))?;
+    let file: FavoritesFile =
+        toml::from_str(&text).with_context(|| format!("format invalide : {}", path.display()))?;
     Ok(file.favori)
 }
 
@@ -302,11 +304,7 @@ impl Favorites {
                 let Some(i) = self.selected_index() else { return FavAction::None };
                 let sql = self.items[i].sql.clone();
                 self.close();
-                return if alt {
-                    FavAction::Insert(sql)
-                } else {
-                    FavAction::Load(sql)
-                };
+                return if alt { FavAction::Insert(sql) } else { FavAction::Load(sql) };
             }
             KeyCode::Up => {
                 let i = self.state.selected().unwrap_or(0);
@@ -346,11 +344,7 @@ impl Favorites {
 
 /// Nom proposé : début de la première ligne non vide (hors commentaire `--`).
 pub fn suggest_name(sql: &str) -> String {
-    let line = sql
-        .lines()
-        .map(str::trim)
-        .find(|l| !l.is_empty())
-        .unwrap_or("");
+    let line = sql.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("");
     let line = line.strip_prefix("--").map(str::trim).unwrap_or(line);
     let mut name: String = line.chars().take(40).collect();
     if line.chars().count() > 40 {
@@ -362,7 +356,12 @@ pub fn suggest_name(sql: &str) -> String {
 fn centered(area: Rect, pct_w: u16, pct_h: u16) -> Rect {
     let w = area.width * pct_w / 100;
     let h = area.height * pct_h / 100;
-    Rect { x: area.x + (area.width - w) / 2, y: area.y + (area.height - h) / 2, width: w, height: h }
+    Rect {
+        x: area.x + (area.width - w) / 2,
+        y: area.y + (area.height - h) / 2,
+        width: w,
+        height: h,
+    }
 }
 
 pub fn draw(f: &mut Frame, fav: &mut Favorites, area: Rect) {
@@ -391,7 +390,8 @@ pub fn draw(f: &mut Frame, fav: &mut Favorites, area: Rect) {
         return;
     }
     let [bar, body] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(inner);
-    let [left, right] = Layout::horizontal([Constraint::Percentage(40), Constraint::Min(10)]).areas(body);
+    let [left, right] =
+        Layout::horizontal([Constraint::Percentage(40), Constraint::Min(10)]).areas(body);
 
     let label = Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD);
     let bar_line = match &fav.prompt {
@@ -403,7 +403,10 @@ pub fn draw(f: &mut Frame, fav: &mut Favorites, area: Rect) {
             Line::from(vec![
                 Span::styled(what, label),
                 Span::raw(" "),
-                Span::styled(format!("{}▏", fav.name), Style::default().fg(Color::White).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    format!("{}▏", fav.name),
+                    Style::default().fg(Color::White).add_modifier(Modifier::BOLD),
+                ),
             ])
         }
         None => Line::from(vec![
@@ -416,7 +419,9 @@ pub fn draw(f: &mut Frame, fav: &mut Favorites, area: Rect) {
 
     if let Some(err) = &fav.error {
         f.render_widget(
-            Paragraph::new(err.as_str()).style(Style::default().fg(Color::LightRed)).wrap(Wrap { trim: false }),
+            Paragraph::new(err.as_str())
+                .style(Style::default().fg(Color::LightRed))
+                .wrap(Wrap { trim: false }),
             body,
         );
         return;
@@ -451,11 +456,14 @@ pub fn draw(f: &mut Frame, fav: &mut Favorites, area: Rect) {
 
     let preview: Vec<Line> = match fav.selected_index() {
         Some(i) => crate::highlight::highlight_sql_lines(&fav.items[i].sql),
-        None => vec![Line::styled("(aucun favori ne correspond)", Style::default().fg(Color::Gray))],
+        None => {
+            vec![Line::styled("(aucun favori ne correspond)", Style::default().fg(Color::Gray))]
+        }
     };
     f.render_widget(
-        Paragraph::new(preview)
-            .block(Block::bordered().title(" SQL ").border_style(Style::default().fg(Color::DarkGray))),
+        Paragraph::new(preview).block(
+            Block::bordered().title(" SQL ").border_style(Style::default().fg(Color::DarkGray)),
+        ),
         right,
     );
 }
@@ -493,15 +501,28 @@ mod tests {
         f.open();
         assert!(f.items().is_empty());
         // Ajout avec nom proposé puis remplacé.
-        assert_eq!(f.on_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL), || "select 2".into()), FavAction::None);
+        assert_eq!(
+            f.on_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL), || "select 2"
+                .into()),
+            FavAction::None
+        );
         f.on_key(KeyEvent::new(KeyCode::Char('u'), KeyModifiers::CONTROL), String::new);
         typ(&mut f, "Zeta");
-        assert_eq!(f.on_key(k(KeyCode::Enter), String::new), FavAction::Status("Favori « Zeta » enregistré.".into()));
-        f.on_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL), || "-- Alpha\nselect 1".into());
+        assert_eq!(
+            f.on_key(k(KeyCode::Enter), String::new),
+            FavAction::Status("Favori « Zeta » enregistré.".into())
+        );
+        f.on_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL), || {
+            "-- Alpha\nselect 1".into()
+        });
         f.on_key(k(KeyCode::Enter), String::new);
         // Doublon refusé.
-        f.on_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL), || "-- Alpha\nselect 3".into());
-        assert!(matches!(f.on_key(k(KeyCode::Enter), String::new), FavAction::Status(m) if m.contains("existe déjà")));
+        f.on_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::CONTROL), || {
+            "-- Alpha\nselect 3".into()
+        });
+        assert!(
+            matches!(f.on_key(k(KeyCode::Enter), String::new), FavAction::Status(m) if m.contains("existe déjà"))
+        );
         f.on_key(k(KeyCode::Esc), String::new);
         // Persistance + tri.
         let saved = load(&path).unwrap();
@@ -512,7 +533,10 @@ mod tests {
         assert!(!f.open);
         // Insertion au curseur.
         f.open();
-        assert_eq!(f.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT), String::new), FavAction::Insert("-- Alpha\nselect 1".into()));
+        assert_eq!(
+            f.on_key(KeyEvent::new(KeyCode::Enter, KeyModifiers::ALT), String::new),
+            FavAction::Insert("-- Alpha\nselect 1".into())
+        );
         // Renommage.
         f.open();
         f.on_key(k(KeyCode::Down), String::new);

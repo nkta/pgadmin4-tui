@@ -482,7 +482,8 @@ pub(super) enum SchemaField {
 }
 
 impl SchemaField {
-    pub(super) const ALL: [SchemaField; 3] = [SchemaField::Name, SchemaField::Owner, SchemaField::Comment];
+    pub(super) const ALL: [SchemaField; 3] =
+        [SchemaField::Name, SchemaField::Owner, SchemaField::Comment];
     pub(super) fn idx(self) -> usize {
         Self::ALL.iter().position(|&f| f == self).unwrap_or(0)
     }
@@ -553,7 +554,8 @@ pub(super) enum DbField {
 }
 
 impl DbField {
-    pub(super) const ALL: [DbField; 4] = [DbField::Name, DbField::Owner, DbField::Encoding, DbField::Template];
+    pub(super) const ALL: [DbField; 4] =
+        [DbField::Name, DbField::Owner, DbField::Encoding, DbField::Template];
     pub(super) fn idx(self) -> usize {
         Self::ALL.iter().position(|&f| f == self).unwrap_or(0)
     }
@@ -635,7 +637,8 @@ impl CreateDatabaseForm {
                 return true;
             }
             KeyCode::BackTab | KeyCode::Up => {
-                self.focus = DbField::ALL[(self.focus.idx() + DbField::ALL.len() - 1) % DbField::ALL.len()];
+                self.focus =
+                    DbField::ALL[(self.focus.idx() + DbField::ALL.len() - 1) % DbField::ALL.len()];
                 return true;
             }
             _ => {}
@@ -699,21 +702,18 @@ impl RenameForm {
             return Err("Le nouveau nom est identique au nom actuel.".into());
         }
         Ok(match &self.target {
-            RenameTarget::Table { schema, old_name } => RenameSpec::Table {
-                schema: schema.clone(),
-                old_name: old_name.clone(),
-                new_name,
-            },
+            RenameTarget::Table { schema, old_name } => {
+                RenameSpec::Table { schema: schema.clone(), old_name: old_name.clone(), new_name }
+            }
             RenameTarget::Column { schema, table, old_name } => RenameSpec::Column {
                 schema: schema.clone(),
                 table: table.clone(),
                 old_name: old_name.clone(),
                 new_name,
             },
-            RenameTarget::Schema { old_name } => RenameSpec::Schema {
-                old_name: old_name.clone(),
-                new_name,
-            },
+            RenameTarget::Schema { old_name } => {
+                RenameSpec::Schema { old_name: old_name.clone(), new_name }
+            }
         })
     }
 
@@ -725,16 +725,48 @@ impl RenameForm {
 /// Cible d'un formulaire de suppression (`Suppr`).
 #[derive(Debug, Clone)]
 pub enum DropTarget {
-    Table { schema: String, name: String },
-    View { schema: String, name: String },
-    MatView { schema: String, name: String },
-    Column { schema: String, table: String, name: String },
-    Index { schema: String, name: String },
-    Schema { name: String },
-    Function { schema: String, name: String, args: String, is_procedure: bool },
-    Sequence { schema: String, name: String },
+    Table {
+        schema: String,
+        name: String,
+    },
+    View {
+        schema: String,
+        name: String,
+    },
+    MatView {
+        schema: String,
+        name: String,
+    },
+    Column {
+        schema: String,
+        table: String,
+        name: String,
+    },
+    Index {
+        schema: String,
+        name: String,
+    },
+    Schema {
+        name: String,
+    },
+    Function {
+        schema: String,
+        name: String,
+        args: String,
+        is_procedure: bool,
+    },
+    Sequence {
+        schema: String,
+        name: String,
+    },
     /// Autre objet : `sql` = `DROP …` sans `CASCADE` ni `;`.
-    Raw { label: &'static str, name: String, display: String, sql: String, cascade_ok: bool },
+    Raw {
+        label: &'static str,
+        name: String,
+        display: String,
+        sql: String,
+        cascade_ok: bool,
+    },
 }
 
 impl DropTarget {
@@ -835,12 +867,7 @@ pub(super) struct DropForm {
 
 impl DropForm {
     pub(super) fn new(target: DropTarget) -> Self {
-        Self {
-            target,
-            cascade: false,
-            confirm: TextInput::default(),
-            focus: DropFocus::Confirm,
-        }
+        Self { target, cascade: false, confirm: TextInput::default(), focus: DropFocus::Confirm }
     }
 
     pub(super) fn is_confirmed(&self) -> bool {

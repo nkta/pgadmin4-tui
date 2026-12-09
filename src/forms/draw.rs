@@ -13,7 +13,8 @@ pub(super) fn draw_labeled_input(
     focused: bool,
     placeholder: &str,
 ) {
-    let [lbl, val] = Layout::horizontal([Constraint::Length(label_w), Constraint::Min(1)]).areas(area);
+    let [lbl, val] =
+        Layout::horizontal([Constraint::Length(label_w), Constraint::Min(1)]).areas(area);
     let marker = if focused { "▸ " } else { "  " };
     let lbl_style = if focused {
         Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
@@ -21,7 +22,10 @@ pub(super) fn draw_labeled_input(
         Style::default().fg(Color::Gray)
     };
     f.render_widget(Paragraph::new(format!("{marker}{label}")).style(lbl_style), lbl);
-    f.render_widget(Paragraph::new(input.render_line(val.width as usize, focused, placeholder)), val);
+    f.render_widget(
+        Paragraph::new(input.render_line(val.width as usize, focused, placeholder)),
+        val,
+    );
 }
 
 pub(super) struct CheckboxRow<'a> {
@@ -34,7 +38,8 @@ pub(super) struct CheckboxRow<'a> {
 }
 
 pub(super) fn draw_checkbox_row(f: &mut Frame, area: Rect, row: &CheckboxRow<'_>) {
-    let [lbl, val] = Layout::horizontal([Constraint::Length(row.label_w), Constraint::Min(1)]).areas(area);
+    let [lbl, val] =
+        Layout::horizontal([Constraint::Length(row.label_w), Constraint::Min(1)]).areas(area);
     let marker = if row.focused { "▸ " } else { "  " };
     let lbl_style = if row.focused {
         Style::default()
@@ -72,13 +77,17 @@ pub(super) fn draw_checkbox_row(f: &mut Frame, area: Rect, row: &CheckboxRow<'_>
     );
 }
 
-pub(super) fn draw_suggestions_bar(f: &mut Frame, area: Rect, current: &str, list: &[&str], prefix_label: &str) {
+pub(super) fn draw_suggestions_bar(
+    f: &mut Frame,
+    area: Rect,
+    current: &str,
+    list: &[&str],
+    prefix_label: &str,
+) {
     let matches = matching_suggestions(current, list);
     let trimmed = current.trim();
-    let mut spans = vec![Span::styled(
-        format!("  {prefix_label} : "),
-        Style::default().fg(Color::DarkGray),
-    )];
+    let mut spans =
+        vec![Span::styled(format!("  {prefix_label} : "), Style::default().fg(Color::DarkGray))];
     for (i, item) in matches.iter().take(10).enumerate() {
         if i > 0 {
             spans.push(Span::styled(" · ", Style::default().fg(Color::DarkGray)));
@@ -135,12 +144,11 @@ pub(super) fn draw_create_table(f: &mut Frame, form: &mut CreateTableForm, area:
         "optionnel",
     );
 
-    let col_title = format!(
-        " Colonnes ({}) · Ctrl+A ajouter · Ctrl+D supprimer",
-        form.columns.len()
-    );
+    let col_title =
+        format!(" Colonnes ({}) · Ctrl+A ajouter · Ctrl+D supprimer", form.columns.len());
     f.render_widget(
-        Paragraph::new(col_title).style(Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)),
+        Paragraph::new(col_title)
+            .style(Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)),
         chunks[2],
     );
 
@@ -194,7 +202,11 @@ pub(super) fn draw_create_table(f: &mut Frame, form: &mut CreateTableForm, area:
             let f_def = form.focus == TableFocus::Column(idx, ColSubField::DefaultExpr);
 
             f.render_widget(
-                Paragraph::new(col.name.render_line(cells[1].width.saturating_sub(1) as usize, f_name, "colonne")),
+                Paragraph::new(col.name.render_line(
+                    cells[1].width.saturating_sub(1) as usize,
+                    f_name,
+                    "colonne",
+                )),
                 cells[1],
             );
             f.render_widget(
@@ -220,7 +232,10 @@ pub(super) fn draw_create_table(f: &mut Frame, form: &mut CreateTableForm, area:
         }
     }
 
-    if show_sugg && let TableFocus::Column(row, _) = form.focus && let Some(col) = form.columns.get(row) {
+    if show_sugg
+        && let TableFocus::Column(row, _) = form.focus
+        && let Some(col) = form.columns.get(row)
+    {
         draw_suggestions_bar(f, chunks[5], &col.data_type.value(), COMMON_TYPES, "Types (Ctrl+T)");
     }
 }
@@ -422,12 +437,8 @@ pub(super) fn draw_create_database(f: &mut Frame, form: &CreateDatabaseForm, are
 }
 
 pub(super) fn draw_rename(f: &mut Frame, form: &RenameForm, area: Rect) {
-    let rows = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Length(1),
-        Constraint::Min(0),
-    ])
-    .split(area);
+    let rows = Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Min(0)])
+        .split(area);
     let lw = 18;
     f.render_widget(
         Paragraph::new(Line::from(vec![
@@ -462,7 +473,10 @@ pub(super) fn draw_drop(f: &mut Frame, form: &DropForm, area: Rect) {
     let lw = 18;
     f.render_widget(
         Paragraph::new(Line::from(vec![
-            Span::styled("  ⚠ Objet      : ", Style::default().fg(Color::LightRed).add_modifier(Modifier::BOLD)),
+            Span::styled(
+                "  ⚠ Objet      : ",
+                Style::default().fg(Color::LightRed).add_modifier(Modifier::BOLD),
+            ),
             Span::styled(
                 format!("{} « {} »", form.target.kind_label(), form.target.display_object()),
                 Style::default().fg(Color::White).add_modifier(Modifier::BOLD),

@@ -48,11 +48,7 @@ pub enum ErdScope {
     /// Toutes les tables d'un schéma donné.
     Schema { schema: String },
     /// Une table et ses voisines directes par clé étrangère.
-    Table {
-        schema: String,
-        table: String,
-        oid: u32,
-    },
+    Table { schema: String, table: String, oid: u32 },
 }
 
 /// Colonne d'une table dans le diagramme ERD.
@@ -77,11 +73,7 @@ pub struct ErdTable {
 impl ErdTable {
     /// Titre affiché dans l'en-tête de la boîte (`schema.table` si plusieurs schémas).
     pub fn display_title(&self, multi_schema: bool) -> String {
-        if multi_schema {
-            format!("{}.{}", self.schema, self.name)
-        } else {
-            self.name.clone()
-        }
+        if multi_schema { format!("{}.{}", self.schema, self.name) } else { self.name.clone() }
     }
 }
 
@@ -115,11 +107,7 @@ impl ErdForeignKey {
 
     /// Libellé de cardinalité côté table référençante (enfant).
     pub fn child_cardinality(&self) -> &'static str {
-        if self.is_unique {
-            if self.is_nullable { "0..1" } else { "1" }
-        } else {
-            "N"
-        }
+        if self.is_unique { if self.is_nullable { "0..1" } else { "1" } } else { "N" }
     }
 
     /// Résumé lisible de la cardinalité parent → enfant (ex. `1:N`, `0..1:N`, `1:1`).
@@ -307,10 +295,7 @@ pub async fn fetch_erd(
         }
     };
 
-    let tables_res = db
-        .run(&tables_sql)
-        .await
-        .context("chargement des tables pour l'ERD")?;
+    let tables_res = db.run(&tables_sql).await.context("chargement des tables pour l'ERD")?;
 
     let mut tables = Vec::with_capacity(tables_res.rows.len());
     let mut oid_to_idx: HashMap<u32, usize> = HashMap::new();
@@ -322,112 +307,61 @@ pub async fn fetch_erd(
             .and_then(|c| c.as_deref())
             .and_then(|s| s.parse().ok())
             .context("OID de table invalide dans la requête ERD")?;
-        let schema = row
-            .get(1)
-            .and_then(|c| c.as_deref())
-            .unwrap_or("")
-            .to_string();
-        let name = row
-            .get(2)
-            .and_then(|c| c.as_deref())
-            .unwrap_or("")
-            .to_string();
+        let schema = row.get(1).and_then(|c| c.as_deref()).unwrap_or("").to_string();
+        let name = row.get(2).and_then(|c| c.as_deref()).unwrap_or("").to_string();
         let idx = tables.len();
         oid_to_idx.insert(oid, idx);
         oids.push(oid);
-        tables.push(ErdTable {
-            oid,
-            schema,
-            name,
-            columns: Vec::new(),
-        });
+        tables.push(ErdTable { oid, schema, name, columns: Vec::new() });
     }
 
     if tables.is_empty() {
-        return Ok(ErdDiagram {
-            server,
-            db: db_name,
-            scope,
-            tables,
-            foreign_keys: Vec::new(),
-        });
+        return Ok(ErdDiagram { server, db: db_name, scope, tables, foreign_keys: Vec::new() });
     }
 
     // Chargement des colonnes (PK, FK, NOT NULL).
     let cols_sql = templates.render("erd", "columns.sql", v, context! { oids => &oids })?;
-    let cols_res = db
-        .run(&cols_sql)
-        .await
-        .context("chargement des colonnes pour l'ERD")?;
+    let cols_res = db.run(&cols_sql).await.context("chargement des colonnes pour l'ERD")?;
 
     for row in &cols_res.rows {
-        let Some(table_oid) = row
-            .first()
-            .and_then(|c| c.as_deref())
-            .and_then(|s| s.parse::<u32>().ok())
+        let Some(table_oid) =
+            row.first().and_then(|c| c.as_deref()).and_then(|s| s.parse::<u32>().ok())
         else {
             continue;
         };
         let Some(&tidx) = oid_to_idx.get(&table_oid) else {
             continue;
         };
-        let name = row
-            .get(2)
-            .and_then(|c| c.as_deref())
-            .unwrap_or("")
-            .to_string();
-        let data_type = row
-            .get(3)
-            .and_then(|c| c.as_deref())
-            .unwrap_or("")
-            .to_string();
+        let name = row.get(2).and_then(|c| c.as_deref()).unwrap_or("").to_string();
+        let data_type = row.get(3).and_then(|c| c.as_deref()).unwrap_or("").to_string();
         let not_null = parse_pg_bool(row.get(4).and_then(|c| c.as_deref()));
         let is_pk = parse_pg_bool(row.get(5).and_then(|c| c.as_deref()));
         let is_fk = parse_pg_bool(row.get(6).and_then(|c| c.as_deref()));
 
-        tables[tidx].columns.push(ErdColumn {
-            name,
-            data_type,
-            not_null,
-            is_pk,
-            is_fk,
-        });
+        tables[tidx].columns.push(ErdColumn { name, data_type, not_null, is_pk, is_fk });
     }
 
     // Chargement des clés étrangères (y compris multi-colonnes et auto-références).
     let fk_sql = templates.render("erd", "foreign_keys.sql", v, context! { oids => &oids })?;
-    let fk_res = db
-        .run(&fk_sql)
-        .await
-        .context("chargement des clés étrangères pour l'ERD")?;
+    let fk_res = db.run(&fk_sql).await.context("chargement des clés étrangères pour l'ERD")?;
 
     let mut foreign_keys: Vec<ErdForeignKey> = Vec::new();
     let mut fk_oid_to_idx: HashMap<u32, usize> = HashMap::new();
 
     for row in &fk_res.rows {
-        let Some(fk_oid) = row
-            .first()
-            .and_then(|c| c.as_deref())
-            .and_then(|s| s.parse::<u32>().ok())
+        let Some(fk_oid) =
+            row.first().and_then(|c| c.as_deref()).and_then(|s| s.parse::<u32>().ok())
         else {
             continue;
         };
-        let name = row
-            .get(1)
-            .and_then(|c| c.as_deref())
-            .unwrap_or("")
-            .to_string();
-        let Some(from_oid) = row
-            .get(2)
-            .and_then(|c| c.as_deref())
-            .and_then(|s| s.parse::<u32>().ok())
+        let name = row.get(1).and_then(|c| c.as_deref()).unwrap_or("").to_string();
+        let Some(from_oid) =
+            row.get(2).and_then(|c| c.as_deref()).and_then(|s| s.parse::<u32>().ok())
         else {
             continue;
         };
-        let Some(to_oid) = row
-            .get(3)
-            .and_then(|c| c.as_deref())
-            .and_then(|s| s.parse::<u32>().ok())
+        let Some(to_oid) =
+            row.get(3).and_then(|c| c.as_deref()).and_then(|s| s.parse::<u32>().ok())
         else {
             continue;
         };
@@ -436,16 +370,8 @@ pub async fn fetch_erd(
         else {
             continue;
         };
-        let from_col = row
-            .get(5)
-            .and_then(|c| c.as_deref())
-            .unwrap_or("")
-            .to_string();
-        let to_col = row
-            .get(6)
-            .and_then(|c| c.as_deref())
-            .unwrap_or("")
-            .to_string();
+        let from_col = row.get(5).and_then(|c| c.as_deref()).unwrap_or("").to_string();
+        let to_col = row.get(6).and_then(|c| c.as_deref()).unwrap_or("").to_string();
         let is_nullable = parse_pg_bool(row.get(7).and_then(|c| c.as_deref()));
         let is_unique = parse_pg_bool(row.get(8).and_then(|c| c.as_deref()));
 
@@ -467,31 +393,25 @@ pub async fn fetch_erd(
         }
     }
 
-    Ok(ErdDiagram {
-        server,
-        db: db_name,
-        scope,
-        tables,
-        foreign_keys,
-    })
+    Ok(ErdDiagram { server, db: db_name, scope, tables, foreign_keys })
 }
 
 fn parse_pg_bool(val: Option<&str>) -> bool {
     matches!(val, Some("t" | "true" | "TRUE" | "1"))
 }
 
-mod layout;
 mod canvas;
 mod export;
+mod layout;
 mod panel;
 #[cfg(test)]
 mod tests;
 
 #[allow(unused_imports)]
-pub use layout::*;
-#[allow(unused_imports)]
 pub use canvas::*;
 #[allow(unused_imports)]
 pub use export::*;
+#[allow(unused_imports)]
+pub use layout::*;
 #[allow(unused_imports)]
 pub use panel::*;

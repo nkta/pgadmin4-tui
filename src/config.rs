@@ -92,9 +92,7 @@ impl Server {
 
     /// Indique si ce serveur passe par un tunnel SSH.
     pub fn has_ssh(&self) -> bool {
-        self.ssh_host
-            .as_deref()
-            .is_some_and(|h| !h.trim().is_empty())
+        self.ssh_host.as_deref().is_some_and(|h| !h.trim().is_empty())
     }
 
     /// Utilisateur SSH effectif : `ssh_user`, sinon `$USER`/`$USERNAME`, sinon `self.user`.
@@ -155,8 +153,8 @@ pub fn load() -> Result<Config> {
         }
         std::fs::write(&path, EXAMPLE)?;
     }
-    let text = std::fs::read_to_string(&path)
-        .with_context(|| format!("lecture de {}", path.display()))?;
+    let text =
+        std::fs::read_to_string(&path).with_context(|| format!("lecture de {}", path.display()))?;
     let _ = crate::pager::parse_max_rows(&text)
         .with_context(|| format!("syntaxe de {}", path.display()))?;
     toml::from_str(&text).with_context(|| format!("syntaxe de {}", path.display()))

@@ -121,11 +121,7 @@ impl TextInput {
 
         let len = self.chars.len();
         let cursor = self.cursor.min(len);
-        let scroll = if focused && cursor >= avail {
-            cursor + 1 - avail
-        } else {
-            0
-        };
+        let scroll = if focused && cursor >= avail { cursor + 1 - avail } else { 0 };
         let end = (scroll + avail).min(len);
 
         if !focused {

@@ -22,7 +22,10 @@ impl Geometry {
     /// Texte pour la visionneuse : en-tête puis WKT (EWKT si SRID).
     pub fn describe(&self) -> String {
         let mut out = format!("Type    : {}\n", self.kind);
-        out.push_str(&format!("SRID    : {}\n", self.srid.map_or("—".to_string(), |s| s.to_string())));
+        out.push_str(&format!(
+            "SRID    : {}\n",
+            self.srid.map_or("—".to_string(), |s| s.to_string())
+        ));
         out.push_str(&format!("Points  : {}\n", self.points));
         if let Some((x1, y1, x2, y2)) = self.bbox {
             out.push_str(&format!("Emprise : {} {}, {} {}\n", num(x1), num(y1), num(x2), num(y2)));
@@ -233,7 +236,9 @@ mod tests {
         let mut hex = String::from("01030000000100000004000000");
         for (x, y) in [(0.0f64, 0.0f64), (1.0, 0.0), (1.0, 1.0), (0.0, 0.0)] {
             for v in [x, y] {
-                hex.push_str(&v.to_le_bytes().iter().map(|b| format!("{b:02X}")).collect::<String>());
+                hex.push_str(
+                    &v.to_le_bytes().iter().map(|b| format!("{b:02X}")).collect::<String>(),
+                );
             }
         }
         let g = decode_hex_ewkb(&hex).unwrap();

@@ -15,10 +15,18 @@ impl App {
             };
             let db = self.servers[n.server].dbname.clone();
             let name = n.label.clone();
-            self.spawn_for_tab(n.server, &db, format!("DDL de {name}"), move |conn, tpl| async move {
-                let text = roles::fetch_role_ddl(&conn, &tpl, oid).await?;
-                Ok(Outcome::Editor { text, status: format!("DDL du rôle {name} · modifiable dans l'éditeur") })
-            });
+            self.spawn_for_tab(
+                n.server,
+                &db,
+                format!("DDL de {name}"),
+                move |conn, tpl| async move {
+                    let text = roles::fetch_role_ddl(&conn, &tpl, oid).await?;
+                    Ok(Outcome::Editor {
+                        text,
+                        status: format!("DDL du rôle {name} · modifiable dans l'éditeur"),
+                    })
+                },
+            );
             return;
         }
         if n.kind == NodeKind::Table {
@@ -27,10 +35,18 @@ impl App {
                 return;
             };
             let name = n.table.clone().unwrap_or_else(|| n.label.clone());
-            self.spawn_for_tab(n.server, &db, format!("DDL de {name}"), move |conn, tpl| async move {
-                let text = objects::fetch_table_or_partition_ddl(&conn, &tpl, oid).await?;
-                Ok(Outcome::Editor { text, status: format!("DDL de {name} · modifiable dans l'éditeur") })
-            });
+            self.spawn_for_tab(
+                n.server,
+                &db,
+                format!("DDL de {name}"),
+                move |conn, tpl| async move {
+                    let text = objects::fetch_table_or_partition_ddl(&conn, &tpl, oid).await?;
+                    Ok(Outcome::Editor {
+                        text,
+                        status: format!("DDL de {name} · modifiable dans l'éditeur"),
+                    })
+                },
+            );
             return;
         }
         if let Some(ddl_kind) = DdlKind::from_node_kind(n.kind) {
@@ -48,13 +64,21 @@ impl App {
                 db
             };
             let name = n.label.clone();
-            self.spawn_for_tab(n.server, &db, format!("DDL de {name}"), move |conn, tpl| async move {
-                let text = objects::fetch_object_ddl(&conn, &tpl, ddl_kind, oid).await?;
-                Ok(Outcome::Editor {
-                    text,
-                    status: format!("DDL {} {name} · modifiable dans l'éditeur", ddl_kind.label_fr()),
-                })
-            });
+            self.spawn_for_tab(
+                n.server,
+                &db,
+                format!("DDL de {name}"),
+                move |conn, tpl| async move {
+                    let text = objects::fetch_object_ddl(&conn, &tpl, ddl_kind, oid).await?;
+                    Ok(Outcome::Editor {
+                        text,
+                        status: format!(
+                            "DDL {} {name} · modifiable dans l'éditeur",
+                            ddl_kind.label_fr()
+                        ),
+                    })
+                },
+            );
             return;
         }
         if let Some(ddl_kind) = crate::objects2::DdlKind2::from_node_kind(n.kind) {
@@ -63,25 +87,48 @@ impl App {
                 return;
             };
             let name = n.label.clone();
-            self.spawn_for_tab(n.server, &db, format!("DDL de {name}"), move |conn, tpl| async move {
-                let text = crate::objects2::fetch_object_ddl2(&conn, &tpl, ddl_kind, oid).await?;
-                Ok(Outcome::Editor {
-                    text,
-                    status: format!("DDL {} {name} · modifiable dans l'éditeur", ddl_kind.label_fr()),
-                })
-            });
+            self.spawn_for_tab(
+                n.server,
+                &db,
+                format!("DDL de {name}"),
+                move |conn, tpl| async move {
+                    let text =
+                        crate::objects2::fetch_object_ddl2(&conn, &tpl, ddl_kind, oid).await?;
+                    Ok(Outcome::Editor {
+                        text,
+                        status: format!(
+                            "DDL {} {name} · modifiable dans l'éditeur",
+                            ddl_kind.label_fr()
+                        ),
+                    })
+                },
+            );
             return;
         }
-        let (Some(kind), Some(oid), Some(db)) = (n.kind.definition_kind(), n.oid, n.db.clone()) else {
+        let (Some(kind), Some(oid), Some(db)) = (n.kind.definition_kind(), n.oid, n.db.clone())
+        else {
             self.status = "Pas de définition SQL pour cet élément.".into();
             return;
         };
         let name = n.label.clone();
-        self.spawn_for_tab(n.server, &db, format!("Définition de {name}"), move |conn, tpl| async move {
-            let sql = tpl.render("nodes", "definition.sql", conn.version_num, minijinja::context! { kind, oid })?;
-            let text = conn.scalar(&sql).await?.ok_or_else(|| anyhow!("objet introuvable"))?;
-            Ok(Outcome::Editor { text, status: format!("Définition de {name} · modifiable dans l'éditeur") })
-        });
+        self.spawn_for_tab(
+            n.server,
+            &db,
+            format!("Définition de {name}"),
+            move |conn, tpl| async move {
+                let sql = tpl.render(
+                    "nodes",
+                    "definition.sql",
+                    conn.version_num,
+                    minijinja::context! { kind, oid },
+                )?;
+                let text = conn.scalar(&sql).await?.ok_or_else(|| anyhow!("objet introuvable"))?;
+                Ok(Outcome::Editor {
+                    text,
+                    status: format!("Définition de {name} · modifiable dans l'éditeur"),
+                })
+            },
+        );
     }
 
     pub(super) fn preview_table(&mut self) {
@@ -111,7 +158,8 @@ impl App {
                         let pk_cols = edit::fetch_primary_key(&conn, &schema, &table).await?;
                         let res = conn.run(&sql).await?;
                         let extra = if res.truncated { " (tronqué)" } else { "" };
-                        let status = format!("{}{extra} · {} ms", res.message, start.elapsed().as_millis());
+                        let status =
+                            format!("{}{extra} · {} ms", res.message, start.elapsed().as_millis());
                         Ok(Outcome::TablePreview {
                             res,
                             status,
@@ -131,7 +179,8 @@ impl App {
                         let start = Instant::now();
                         let res = conn.run(&sql).await?;
                         let extra = if res.truncated { " (tronqué)" } else { "" };
-                        let status = format!("{}{extra} · {} ms", res.message, start.elapsed().as_millis());
+                        let status =
+                            format!("{}{extra} · {} ms", res.message, start.elapsed().as_millis());
                         Ok(Outcome::Rows { res, status })
                     });
                 }
@@ -153,10 +202,15 @@ impl App {
             let db = self.servers[n.server].dbname.clone();
             let name = n.label.clone();
             self.view = View::Query;
-            self.spawn_for_tab(n.server, &db, format!("Propriétés de {name}"), move |conn, tpl| async move {
-                let res = roles::fetch_role_properties(&conn, &tpl, oid).await?;
-                Ok(Outcome::Rows { res, status: format!("Propriétés du rôle {name}") })
-            });
+            self.spawn_for_tab(
+                n.server,
+                &db,
+                format!("Propriétés de {name}"),
+                move |conn, tpl| async move {
+                    let res = roles::fetch_role_properties(&conn, &tpl, oid).await?;
+                    Ok(Outcome::Rows { res, status: format!("Propriétés du rôle {name}") })
+                },
+            );
             return;
         }
         let Some(kind) = n.kind.properties_kind() else {
@@ -175,11 +229,17 @@ impl App {
         let file = format!("{kind}.sql");
         let ctx = minijinja::context! { oid => n.oid, schema => n.schema, table => n.table, name => n.label };
         self.view = View::Query;
-        self.spawn_for_tab(n.server, &db, format!("Propriétés de {name}"), move |conn, tpl| async move {
-            let sql = tpl.render("properties", &file, conn.version_num, ctx)?;
-            let res = transpose(conn.run(&sql).await?).ok_or_else(|| anyhow!("objet introuvable"))?;
-            Ok(Outcome::Rows { res, status: format!("Propriétés de {name}") })
-        });
+        self.spawn_for_tab(
+            n.server,
+            &db,
+            format!("Propriétés de {name}"),
+            move |conn, tpl| async move {
+                let sql = tpl.render("properties", &file, conn.version_num, ctx)?;
+                let res =
+                    transpose(conn.run(&sql).await?).ok_or_else(|| anyhow!("objet introuvable"))?;
+                Ok(Outcome::Rows { res, status: format!("Propriétés de {name}") })
+            },
+        );
     }
 
     /// Statistiques de l'objet ou du dossier sélectionné (`S`), inspiré de pgAdmin4.
@@ -210,9 +270,8 @@ impl App {
             return;
         };
         let default_db = &self.servers[n.server].dbname;
-        let active_db = self
-            .current()
-            .and_then(|(srv, db)| (*srv == n.server).then_some(db.as_str()));
+        let active_db =
+            self.current().and_then(|(srv, db)| (*srv == n.server).then_some(db.as_str()));
         let target = match DependsTarget::from_node(&n, default_db, active_db) {
             Ok(t) => t,
             Err(msg) => {
@@ -287,7 +346,9 @@ impl App {
             let next = match action {
                 crate::script::ScriptShortcut::PrevResult => tab.script_results.prev_pane(),
                 crate::script::ScriptShortcut::NextResult => tab.script_results.next_pane(),
-                crate::script::ScriptShortcut::ToggleMessages => tab.script_results.toggle_messages(),
+                crate::script::ScriptShortcut::ToggleMessages => {
+                    tab.script_results.toggle_messages()
+                }
                 crate::script::ScriptShortcut::ExecCurrentOrSelection => None,
             };
             if let Some(res) = next {
@@ -312,8 +373,7 @@ impl App {
                 ed.lines(),
                 (cursor.0, cursor.1),
                 ed.selection_range(),
-            )
-            {
+            ) {
                 Ok(s) => s,
                 Err(msg) => {
                     self.status = msg.into();
@@ -336,11 +396,7 @@ impl App {
         });
     }
 
-    pub(super) fn run_editor(
-        &mut self,
-        mode: crate::script::ExecutionMode,
-        record_history: bool,
-    ) {
+    pub(super) fn run_editor(&mut self, mode: crate::script::ExecutionMode, record_history: bool) {
         if self.pending_blocks() {
             return;
         }
@@ -403,10 +459,8 @@ impl App {
         let had_cursor = self.tabs.active().pager.has_open_cursor();
         let same_conn_key = (srv, db.to_string());
         if had_cursor
-            && let Some((_, old_conn)) = self
-                .transactions
-                .get_any_conn(tab_id)
-                .filter(|(k, _)| *k != same_conn_key)
+            && let Some((_, old_conn)) =
+                self.transactions.get_any_conn(tab_id).filter(|(k, _)| *k != same_conn_key)
         {
             self.rt.spawn(async move {
                 pager::close_cursor(&old_conn).await;
@@ -533,24 +587,12 @@ impl App {
         let cancel_flag = Arc::new(AtomicBool::new(false));
         self.pager_cancel = Some(cancel_flag.clone());
         self.tabs.active_mut().pager.mark_loading();
-        self.spawn_tab_query(
-            tab_id,
-            srv,
-            &db,
-            "Chargement complet",
-            move |conn, _| async move {
-                let out = pager::fetch_all(
-                    &conn,
-                    loaded,
-                    max_rows,
-                    cancel_flag,
-                    jump_to_end,
-                    pending_action,
-                )
-                .await;
-                Ok(Outcome::PagerMore(out))
-            },
-        );
+        self.spawn_tab_query(tab_id, srv, &db, "Chargement complet", move |conn, _| async move {
+            let out =
+                pager::fetch_all(&conn, loaded, max_rows, cancel_flag, jump_to_end, pending_action)
+                    .await;
+            Ok(Outcome::PagerMore(out))
+        });
     }
 
     pub(super) fn close_active_cursor_on_esc(&mut self) {
@@ -565,22 +607,14 @@ impl App {
                 .apply_status(pager::PagerFetchStatus::Cancelled, self.max_rows);
             return;
         };
-        self.spawn_tab_query(
-            tab_id,
-            srv,
-            &db,
-            "Fermeture du curseur",
-            move |conn, _| async move {
-                pager::close_cursor(&conn).await;
-                Ok(Outcome::PagerClosed)
-            },
-        );
+        self.spawn_tab_query(tab_id, srv, &db, "Fermeture du curseur", move |conn, _| async move {
+            pager::close_cursor(&conn).await;
+            Ok(Outcome::PagerClosed)
+        });
     }
 
     pub(super) fn close_tab_cursor_if(&self, tab_id: TabId, had_cursor: bool) {
-        if had_cursor
-            && let Some((_, conn)) = self.transactions.get_any_conn(tab_id)
-        {
+        if had_cursor && let Some((_, conn)) = self.transactions.get_any_conn(tab_id) {
             self.rt.spawn(async move {
                 pager::close_cursor(&conn).await;
             });
@@ -600,8 +634,7 @@ impl App {
                 s.col == tab.edit.selected_col && s.dir == crate::gridview::SortDirection::Desc
             });
         if has_data && !clearing_sort && tab.pager.has_more() {
-            self.status =
-                self.pager_prompt.open(action, tab.result.rows.len(), self.max_rows);
+            self.status = self.pager_prompt.open(action, tab.result.rows.len(), self.max_rows);
             return;
         }
         self.execute_grid_action(action);
@@ -616,19 +649,22 @@ impl App {
                     &tab.result,
                     &mut tab.result_state,
                 );
-                self.status = pager::annotate_partial_status(msg, tab.result.rows.len(), &tab.pager);
+                self.status =
+                    pager::annotate_partial_status(msg, tab.result.rows.len(), &tab.pager);
             }
             PendingGridAction::Filter => {
                 let tab = self.tabs.active_mut();
                 let msg = tab.grid_view.start_filter_prompt(&tab.result);
-                self.status = pager::annotate_partial_status(msg, tab.result.rows.len(), &tab.pager);
+                self.status =
+                    pager::annotate_partial_status(msg, tab.result.rows.len(), &tab.pager);
             }
             PendingGridAction::Export => {
                 let tab = self.tabs.active();
                 let visible = tab.grid_view.visible_result(&tab.result);
                 let msg = self.export.start_prompt(&visible);
                 let msg = tab.grid_view.export_prompt_status(&tab.result, msg);
-                self.status = pager::annotate_partial_status(msg, tab.result.rows.len(), &tab.pager);
+                self.status =
+                    pager::annotate_partial_status(msg, tab.result.rows.len(), &tab.pager);
             }
         }
     }
@@ -725,7 +761,8 @@ impl App {
         let tab = self.tabs.active_mut();
         let orig_row = tab.selected_original_row();
         if orig_row.is_some_and(|r| tab.pending.is_deleted(r)) {
-            self.status = "Ligne marquée pour suppression : u pour annuler la suppression d'abord.".into();
+            self.status =
+                "Ligne marquée pour suppression : u pour annuler la suppression d'abord.".into();
             return;
         }
         match tab.edit.start_edit(orig_row, &tab.result, in_dashboard) {
@@ -805,7 +842,10 @@ impl App {
         }
         let srv = batch.target.server;
         let db = batch.target.db.clone();
-        let label = format!("Enregistrement du lot ({} modification(s))", self.tabs.active().pending.count());
+        let label = format!(
+            "Enregistrement du lot ({} modification(s))",
+            self.tabs.active().pending.count()
+        );
         self.spawn_for_tab(srv, &db, label, move |conn, _| async move {
             let saved = crate::pending::save_batch(&conn, &batch).await?;
             Ok(Outcome::BatchSaved(saved))

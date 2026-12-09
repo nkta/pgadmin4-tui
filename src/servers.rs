@@ -10,8 +10,8 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow, bail};
-use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::Frame;
+use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -29,13 +29,8 @@ use crate::ssh::{self, SshError};
 use crate::tls::SslMode;
 
 /// Modes TLS disponibles dans le sélecteur du formulaire.
-pub const ALL_SSL_MODES: [SslMode; 5] = [
-    SslMode::Disable,
-    SslMode::Prefer,
-    SslMode::Require,
-    SslMode::VerifyCa,
-    SslMode::VerifyFull,
-];
+pub const ALL_SSL_MODES: [SslMode; 5] =
+    [SslMode::Disable, SslMode::Prefer, SslMode::Require, SslMode::VerifyCa, SslMode::VerifyFull];
 
 /// Courte explication en français du mode TLS sélectionné.
 pub fn sslmode_description(mode: SslMode) -> &'static str {
@@ -229,7 +224,7 @@ pub fn validate_server_draft(
 
     if sslcert.is_some() != sslkey.is_some() {
         return Err(
-            "sslcert et sslkey vont ensemble : renseigne les deux ou laisse-les vides.".into(),
+            "sslcert et sslkey vont ensemble : renseigne les deux ou laisse-les vides.".into()
         );
     }
 
@@ -238,25 +233,20 @@ pub fn validate_server_draft(
     let ssh_port: u16 = if ssh_port_raw.is_empty() {
         default_ssh_port()
     } else {
-        ssh_port_raw
-            .parse()
-            .ok()
-            .filter(|&p| p > 0)
-            .ok_or_else(|| {
-                "Port SSH invalide : saisis un entier entre 1 et 65535 (ou laisse vide pour 22)."
-                    .to_string()
-            })?
+        ssh_port_raw.parse().ok().filter(|&p| p > 0).ok_or_else(|| {
+            "Port SSH invalide : saisis un entier entre 1 et 65535 (ou laisse vide pour 22)."
+                .to_string()
+        })?
     };
     let ssh_user = opt_str(&draft.ssh_user);
     let ssh_key = opt_path(&draft.ssh_key);
 
     if ssh_host.is_none() && (ssh_user.is_some() || ssh_key.is_some()) {
-        return Err(
-            "Renseigne l'hôte SSH pour utiliser un utilisateur ou une clé SSH.".into(),
-        );
+        return Err("Renseigne l'hôte SSH pour utiliser un utilisateur ou une clé SSH.".into());
     }
 
-    Ok(Server { group: opt_str(&draft.group),
+    Ok(Server {
+        group: opt_str(&draft.group),
         name: name.to_string(),
         host: host.to_string(),
         port,
@@ -288,20 +278,12 @@ enum FormMode {
 
 fn opt_str(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(trimmed.to_string())
-    }
+    if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }
 }
 
 fn opt_path(raw: &str) -> Option<PathBuf> {
     let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        None
-    } else {
-        Some(PathBuf::from(trimmed))
-    }
+    if trimmed.is_empty() { None } else { Some(PathBuf::from(trimmed)) }
 }
 
 /// Indique si les paramètres de connexion effectifs ont changé entre deux versions d'un serveur.
@@ -453,9 +435,8 @@ fn extract_file_header(prefix: &str) -> Option<String> {
 
 /// Ajoute un bloc `[[servers]]` dans un contenu TOML en préservant commentaires et ordre.
 pub fn add_server_in_toml(src: &str, server: &Server) -> Result<String> {
-    let mut doc: DocumentMut = src
-        .parse()
-        .context("Impossible d'analyser config.toml avec toml_edit")?;
+    let mut doc: DocumentMut =
+        src.parse().context("Impossible d'analyser config.toml avec toml_edit")?;
 
     let has_existing_content = !src.trim().is_empty();
 
@@ -482,9 +463,8 @@ pub fn add_server_in_toml(src: &str, server: &Server) -> Result<String> {
 /// Met à jour le `index`-ième bloc `[[servers]]` en préservant l'ordre, les commentaires
 /// et les champs non gérés par le formulaire (ex. `password`).
 pub fn update_server_in_toml(src: &str, index: usize, server: &Server) -> Result<String> {
-    let mut doc: DocumentMut = src
-        .parse()
-        .context("Impossible d'analyser config.toml avec toml_edit")?;
+    let mut doc: DocumentMut =
+        src.parse().context("Impossible d'analyser config.toml avec toml_edit")?;
 
     let arr = doc
         .get_mut("servers")
@@ -510,9 +490,8 @@ pub fn update_server_in_toml(src: &str, index: usize, server: &Server) -> Result
 /// Retire le `index`-ième bloc `[[servers]]` en préservant les commentaires des autres
 /// serveurs ainsi que l'éventuel en-tête de fichier.
 pub fn remove_server_in_toml(src: &str, index: usize) -> Result<String> {
-    let mut doc: DocumentMut = src
-        .parse()
-        .context("Impossible d'analyser config.toml avec toml_edit")?;
+    let mut doc: DocumentMut =
+        src.parse().context("Impossible d'analyser config.toml avec toml_edit")?;
 
     let (header_to_keep, became_empty) = {
         let arr = doc
@@ -529,16 +508,8 @@ pub fn remove_server_in_toml(src: &str, index: usize) -> Result<String> {
         }
 
         let removed = arr.remove(index);
-        let prefix = removed
-            .decor()
-            .prefix()
-            .and_then(|s| s.as_str())
-            .unwrap_or("");
-        let header = if index == 0 {
-            extract_file_header(prefix)
-        } else {
-            None
-        };
+        let prefix = removed.decor().prefix().and_then(|s| s.as_str()).unwrap_or("");
+        let header = if index == 0 { extract_file_header(prefix) } else { None };
 
         if let Some(ref hdr) = header
             && let Some(first) = arr.get_mut(0)
@@ -562,12 +533,7 @@ pub fn remove_server_in_toml(src: &str, index: usize) -> Result<String> {
         doc.remove("servers");
         if let Some(hdr) = header_to_keep {
             let root = doc.as_table_mut();
-            let existing = root
-                .decor()
-                .prefix()
-                .and_then(|s| s.as_str())
-                .unwrap_or("")
-                .to_string();
+            let existing = root.decor().prefix().and_then(|s| s.as_str()).unwrap_or("").to_string();
             if !existing.contains(hdr.trim()) {
                 root.decor_mut().set_prefix(format!("{existing}{hdr}"));
             }
@@ -611,10 +577,7 @@ fn persist_config_edit(
     if existed {
         let bak = backup_path(config_path);
         fs::copy(config_path, &bak).with_context(|| {
-            format!(
-                "Impossible de créer la sauvegarde {} avant écriture",
-                bak.display()
-            )
+            format!("Impossible de créer la sauvegarde {} avant écriture", bak.display())
         })?;
     }
 
@@ -629,15 +592,14 @@ fn persist_config_edit(
         .with_context(|| format!("Impossible d'écrire {}", tmp_path.display()))?;
 
     // Conserve les permissions existantes (ex. 0600 si config.toml contient un mot de passe).
-    if existed
-        && let Ok(meta) = fs::metadata(config_path)
-    {
+    if existed && let Ok(meta) = fs::metadata(config_path) {
         let _ = fs::set_permissions(&tmp_path, meta.permissions());
     }
 
     if let Err(e) = fs::rename(&tmp_path, config_path) {
         let _ = fs::remove_file(&tmp_path);
-        return Err(e).with_context(|| format!("Impossible de remplacer {}", config_path.display()));
+        return Err(e)
+            .with_context(|| format!("Impossible de remplacer {}", config_path.display()));
     }
 
     Ok(())
@@ -667,12 +629,7 @@ struct TestMessage {
 
 enum TestState {
     Idle,
-    Running {
-        id: u64,
-        started: Instant,
-        target: String,
-        abort: AbortHandle,
-    },
+    Running { id: u64, started: Instant, target: String, abort: AbortHandle },
     Ok(String),
     Err(String),
 }
@@ -694,12 +651,7 @@ fn format_pg_version(version_num: u32) -> String {
     if version_num >= 100_000 {
         format!("{}.{}", version_num / 10_000, version_num % 10_000)
     } else if version_num > 0 {
-        format!(
-            "{}.{}.{}",
-            version_num / 10_000,
-            (version_num / 100) % 100,
-            version_num % 100
-        )
+        format!("{}.{}.{}", version_num / 10_000, (version_num / 100) % 100, version_num % 100)
     } else {
         "?".to_string()
     }
@@ -733,19 +685,11 @@ struct FieldInput {
 
 impl FieldInput {
     fn new(val: &str) -> Self {
-        Self {
-            inner: TextInput::new(val),
-            is_default: false,
-            selected_all: false,
-        }
+        Self { inner: TextInput::new(val), is_default: false, selected_all: false }
     }
 
     fn with_default(val: &str) -> Self {
-        Self {
-            inner: TextInput::new(val),
-            is_default: !val.is_empty(),
-            selected_all: false,
-        }
+        Self { inner: TextInput::new(val), is_default: !val.is_empty(), selected_all: false }
     }
 
     fn value(&self) -> String {
@@ -790,9 +734,7 @@ impl FieldInput {
         if self.selected_all {
             match key.code {
                 KeyCode::Char(c)
-                    if !key
-                        .modifiers
-                        .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
+                    if !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) =>
                 {
                     let mut s = String::with_capacity(c.len_utf8());
                     s.push(c);
@@ -809,14 +751,12 @@ impl FieldInput {
                 }
                 KeyCode::Left | KeyCode::Home => {
                     self.selected_all = false;
-                    self.inner
-                        .handle_key(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE));
+                    self.inner.handle_key(KeyEvent::new(KeyCode::Home, KeyModifiers::NONE));
                     return false;
                 }
                 KeyCode::Right | KeyCode::End => {
                     self.selected_all = false;
-                    self.inner
-                        .handle_key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE));
+                    self.inner.handle_key(KeyEvent::new(KeyCode::End, KeyModifiers::NONE));
                     return false;
                 }
                 _ => {
@@ -839,32 +779,20 @@ impl FieldInput {
             let shown: String = val.chars().take(width.max(1)).collect();
             let mut spans = vec![Span::styled(
                 shown.clone(),
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD),
             )];
             let tag = " (défaut)";
             if self.is_default && shown.chars().count() + tag.chars().count() <= width {
-                spans.push(Span::styled(
-                    tag,
-                    Style::default().fg(Color::DarkGray).italic(),
-                ));
+                spans.push(Span::styled(tag, Style::default().fg(Color::DarkGray).italic()));
             }
             return Line::from(spans);
         }
         if !focused && self.is_default && !val.is_empty() {
             let shown: String = val.chars().take(width.max(1)).collect();
-            let mut spans = vec![Span::styled(
-                shown.clone(),
-                Style::default().fg(Color::Gray),
-            )];
+            let mut spans = vec![Span::styled(shown.clone(), Style::default().fg(Color::Gray))];
             let tag = " (défaut)";
             if shown.chars().count() + tag.chars().count() <= width {
-                spans.push(Span::styled(
-                    tag,
-                    Style::default().fg(Color::DarkGray).italic(),
-                ));
+                spans.push(Span::styled(tag, Style::default().fg(Color::DarkGray).italic()));
             }
             return Line::from(spans);
         }
@@ -1013,11 +941,7 @@ impl ServerForm {
         match self.mode {
             FormMode::Add => " Ajouter un serveur ".to_string(),
             FormMode::Edit { index } => {
-                let orig = self
-                    .existing_names
-                    .get(index)
-                    .map(String::as_str)
-                    .unwrap_or("");
+                let orig = self.existing_names.get(index).map(String::as_str).unwrap_or("");
                 format!(" Propriétés du serveur « {orig} » ")
             }
         }
@@ -1108,10 +1032,7 @@ impl ServerForm {
 
     fn cycle_sslmode(&mut self, delta: isize) {
         let len = ALL_SSL_MODES.len() as isize;
-        let idx = ALL_SSL_MODES
-            .iter()
-            .position(|&m| m == self.sslmode)
-            .unwrap_or(1) as isize;
+        let idx = ALL_SSL_MODES.iter().position(|&m| m == self.sslmode).unwrap_or(1) as isize;
         let next = (idx + delta).rem_euclid(len) as usize;
         self.sslmode = ALL_SSL_MODES[next];
     }
@@ -1162,13 +1083,7 @@ impl Default for ServerPanel {
 impl ServerPanel {
     pub fn new() -> Self {
         let (test_tx, test_rx) = mpsc::channel();
-        Self {
-            modal: None,
-            test_tx,
-            test_rx,
-            next_test_id: 1,
-            config_path_override: None,
-        }
+        Self { modal: None, test_tx, test_rx, next_test_id: 1, config_path_override: None }
     }
 
     #[cfg(test)]
@@ -1179,9 +1094,7 @@ impl ServerPanel {
     }
 
     fn config_path(&self) -> PathBuf {
-        self.config_path_override
-            .clone()
-            .unwrap_or_else(crate::config::path)
+        self.config_path_override.clone().unwrap_or_else(crate::config::path)
     }
 
     /// Vrai si une modale de gestion des serveurs (formulaire ou confirmation) est ouverte.
@@ -1269,11 +1182,7 @@ impl ServerPanel {
     /// Traite une touche lorsque le panneau est ouvert.
     pub fn on_key(&mut self, key: KeyEvent, rt: &Runtime) -> ServerAction {
         let is_form = matches!(self.modal, Some(ServerModal::Form(_)));
-        if is_form {
-            self.on_form_key(key, rt)
-        } else {
-            self.on_delete_key(key)
-        }
+        if is_form { self.on_form_key(key, rt) } else { self.on_delete_key(key) }
     }
 
     fn on_form_key(&mut self, key: KeyEvent, rt: &Runtime) -> ServerAction {
@@ -1415,15 +1324,11 @@ impl ServerPanel {
             None
         };
 
-        let same_ssh_endpoint =
-            form.original_ssh_endpoint.as_ref().is_some_and(|(h, p, u)| {
-                *h == candidate.ssh_host && *p == candidate.ssh_port && *u == candidate.ssh_user
-            });
+        let same_ssh_endpoint = form.original_ssh_endpoint.as_ref().is_some_and(|(h, p, u)| {
+            *h == candidate.ssh_host && *p == candidate.ssh_port && *u == candidate.ssh_user
+        });
         let (session_ssh_pw, session_ssh_passphrase) = if same_ssh_endpoint {
-            (
-                form.session_ssh_password.clone(),
-                form.session_ssh_passphrase.clone(),
-            )
+            (form.session_ssh_password.clone(), form.session_ssh_passphrase.clone())
         } else {
             candidate.ssh_password = None;
             candidate.ssh_key_passphrase = None;
@@ -1439,10 +1344,7 @@ impl ServerPanel {
                 candidate.user, candidate.host, candidate.port, candidate.dbname
             )
         } else {
-            format!(
-                "{}@{}:{}/{}",
-                candidate.user, candidate.host, candidate.port, candidate.dbname
-            )
+            format!("{}@{}:{}/{}", candidate.user, candidate.host, candidate.port, candidate.dbname)
         };
 
         let handle = rt.spawn(async move {
@@ -1603,8 +1505,8 @@ impl ServerPanel {
 // ---------- Rendu ratatui ----------
 
 fn centered_rect(area: Rect, width_pct: u16, min_width: u16, max_width: u16, height: u16) -> Rect {
-    let w = (area.width * width_pct / 100)
-        .clamp(min_width.min(area.width), max_width.min(area.width));
+    let w =
+        (area.width * width_pct / 100).clamp(min_width.min(area.width), max_width.min(area.width));
     let h = height.min(area.height);
     let x = area.x + (area.width.saturating_sub(w)) / 2;
     let y = area.y + (area.height.saturating_sub(h)) / 2;
@@ -1680,10 +1582,7 @@ fn draw_server_form(f: &mut Frame, area: Rect, form: &ServerForm) {
                 }
                 let selected = form.sslmode == mode;
                 let style = if selected && focused {
-                    Style::default()
-                        .fg(Color::Black)
-                        .bg(Color::Cyan)
-                        .add_modifier(Modifier::BOLD)
+                    Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
                 } else if selected {
                     Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
                 } else {
@@ -1707,23 +1606,16 @@ fn draw_server_form(f: &mut Frame, area: Rect, form: &ServerForm) {
         } else if field == ServerField::ReadOnly {
             let box_str = if form.read_only { "[x]" } else { "[ ]" };
             let box_style = if focused {
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD)
+                Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
             } else if form.read_only {
-                Style::default()
-                    .fg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD)
+                Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)
             } else {
                 Style::default().fg(Color::DarkGray)
             };
             let desc_span = if form.read_only {
                 Span::styled(
                     " Protégé en lecture seule (default_transaction_read_only = on)",
-                    Style::default()
-                        .fg(Color::Yellow)
-                        .add_modifier(Modifier::BOLD),
+                    Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
                 )
             } else {
                 Span::styled(
@@ -1749,9 +1641,7 @@ fn draw_server_form(f: &mut Frame, area: Rect, form: &ServerForm) {
                 } else {
                     spans.push(Span::styled(
                         "✗ ",
-                        Style::default()
-                            .fg(Color::LightRed)
-                            .add_modifier(Modifier::BOLD),
+                        Style::default().fg(Color::LightRed).add_modifier(Modifier::BOLD),
                     ));
                     input_w = value_w.saturating_sub(2).max(6);
                 }
@@ -1768,11 +1658,8 @@ fn draw_server_form(f: &mut Frame, area: Rect, form: &ServerForm) {
     }
 
     let visible_h = fields_area.height as usize;
-    let scroll_y = if focused_line_idx >= visible_h {
-        (focused_line_idx + 1 - visible_h) as u16
-    } else {
-        0
-    };
+    let scroll_y =
+        if focused_line_idx >= visible_h { (focused_line_idx + 1 - visible_h) as u16 } else { 0 };
     f.render_widget(Paragraph::new(lines).scroll((scroll_y, 0)), fields_area);
 
     // Note mot de passe.
@@ -1804,26 +1691,25 @@ fn draw_server_form(f: &mut Frame, area: Rect, form: &ServerForm) {
                 ))
             }
             TestState::Ok(msg) => Line::from(vec![
-                Span::styled("  ✓ ", Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    "  ✓ ",
+                    Style::default().fg(Color::Green).add_modifier(Modifier::BOLD),
+                ),
                 Span::styled(msg.clone(), Style::default().fg(Color::Green)),
             ]),
             TestState::Err(msg) => Line::from(vec![
-                Span::styled("  ✗ ", Style::default().fg(Color::LightRed).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    "  ✗ ",
+                    Style::default().fg(Color::LightRed).add_modifier(Modifier::BOLD),
+                ),
                 Span::styled(msg.clone(), Style::default().fg(Color::LightRed)),
             ]),
         }
     };
-    f.render_widget(
-        Paragraph::new(status_line).wrap(Wrap { trim: false }),
-        status_area,
-    );
+    f.render_widget(Paragraph::new(status_line).wrap(Wrap { trim: false }), status_area);
 
     // Barre d'actions et raccourcis.
-    let esc_label = if form.test_state.is_running() {
-        "Annuler le test"
-    } else {
-        "Annuler"
-    };
+    let esc_label = if form.test_state.is_running() { "Annuler le test" } else { "Annuler" };
     let footer_lines = vec![
         Line::from(vec![
             Span::raw("  "),
@@ -1967,10 +1853,7 @@ mod tests {
         assert_eq!(srv.sslrootcert, Some(PathBuf::from("/etc/ssl/ca.crt")));
         assert_eq!(srv.sslcert, Some(PathBuf::from("/etc/ssl/client.crt")));
         assert_eq!(srv.sslkey, Some(PathBuf::from("/etc/ssl/client.key")));
-        assert_eq!(
-            srv.pg_bin_dir,
-            Some(PathBuf::from("/usr/lib/postgresql/17/bin"))
-        );
+        assert_eq!(srv.pg_bin_dir, Some(PathBuf::from("/usr/lib/postgresql/17/bin")));
         assert!(srv.password.is_none());
     }
 
@@ -2008,10 +1891,7 @@ mod tests {
         }
         let mut ok = base;
         ok.port = "65535".into();
-        assert_eq!(
-            validate_server_draft(&ok, &[], None, None).unwrap().port,
-            65535
-        );
+        assert_eq!(validate_server_draft(&ok, &[], None, None).unwrap().port, 65535);
     }
 
     #[test]
@@ -2063,7 +1943,8 @@ port = 5432 # port standard
 user = "postgres"
 dbname = "demo"
 "#;
-        let added = Server { group: None,
+        let added = Server {
+            group: None,
             name: "staging".into(),
             host: "10.0.0.5".into(),
             port: 5433,
@@ -2099,14 +1980,8 @@ dbname = "demo"
         assert_eq!(parsed.servers[1].name, "staging");
         assert_eq!(parsed.servers[1].port, 5433);
         assert_eq!(parsed.servers[1].sslmode, SslMode::Require);
-        assert_eq!(
-            parsed.servers[1].sslrootcert,
-            Some(PathBuf::from("/etc/ssl/ca.pem"))
-        );
-        assert_eq!(
-            parsed.servers[1].pg_bin_dir,
-            Some(PathBuf::from("/usr/lib/postgresql/17/bin"))
-        );
+        assert_eq!(parsed.servers[1].sslrootcert, Some(PathBuf::from("/etc/ssl/ca.pem")));
+        assert_eq!(parsed.servers[1].pg_bin_dir, Some(PathBuf::from("/usr/lib/postgresql/17/bin")));
     }
 
     #[test]
@@ -2138,7 +2013,8 @@ name = "gamma"
 host = "gamma.local"
 user = "postgres"
 "#;
-        let updated = Server { group: None,
+        let updated = Server {
+            group: None,
             name: "beta-v2".into(),
             host: "new-host.lan".into(),
             port: 55432,
@@ -2227,7 +2103,8 @@ user = "u2"
     #[test]
     fn toml_edit_add_on_empty_or_comment_only_file() {
         let src = "# Fichier vide commenté\n";
-        let srv = Server { group: None,
+        let srv = Server {
+            group: None,
             name: "premier".into(),
             host: "localhost".into(),
             port: 5432,
@@ -2261,10 +2138,7 @@ user = "u2"
         let unique = format!(
             "pgadmin4-tui-servers-test-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         );
         let dir = std::env::temp_dir().join(unique);
         let cfg = dir.join("pgadmin4-tui").join("config.toml");
@@ -2273,7 +2147,8 @@ user = "u2"
         let initial = "# Mon fichier\n\n[[servers]]\nname = \"init\"\nhost = \"localhost\"\nport = 5432\nuser = \"postgres\"\n";
         fs::write(&cfg, initial).unwrap();
 
-        let srv = Server { group: None,
+        let srv = Server {
+            group: None,
             name: "docker".into(),
             host: "localhost".into(),
             port: crate::testenv::port(),
@@ -2326,10 +2201,7 @@ user = "u2"
         let unique = format!(
             "pgadmin4-tui-panel-test-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         );
         let dir = std::env::temp_dir().join(unique);
         let cfg = dir.join("config.toml");
@@ -2478,10 +2350,7 @@ user = "uc"
         let unique = format!(
             "pgadmin4-tui-app-srv-test-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         );
         let dir = std::env::temp_dir().join(unique);
         let cfg_path = dir.join("config.toml");
@@ -2682,10 +2551,7 @@ user = "uc"
         let unique = format!(
             "pgadmin4-tui-color-ro-test-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         );
         let dir = std::env::temp_dir().join(unique);
         let cfg_path = dir.join("config.toml");
@@ -2720,10 +2586,11 @@ user = "uc"
         panel.on_key(KeyEvent::new(KeyCode::Char(' '), KeyModifiers::NONE), &rt);
 
         // Ctrl+S enregistre
-        let added = match panel.on_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL), &rt) {
-            ServerAction::Added(s) => s,
-            _ => panic!("ServerAction::Added attendu"),
-        };
+        let added =
+            match panel.on_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL), &rt) {
+                ServerAction::Added(s) => s,
+                _ => panic!("ServerAction::Added attendu"),
+            };
         assert_eq!(added.color.as_deref(), Some("red"));
         assert!(added.read_only);
 
@@ -2749,10 +2616,11 @@ user = "uc"
         for ch in "#e11d48".chars() {
             panel.on_key(KeyEvent::new(KeyCode::Char(ch), KeyModifiers::NONE), &rt);
         }
-        let updated = match panel.on_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL), &rt) {
-            ServerAction::Updated { server, .. } => server,
-            _ => panic!("ServerAction::Updated attendu"),
-        };
+        let updated =
+            match panel.on_key(KeyEvent::new(KeyCode::Char('s'), KeyModifiers::CONTROL), &rt) {
+                ServerAction::Updated { server, .. } => server,
+                _ => panic!("ServerAction::Updated attendu"),
+            };
         assert_eq!(updated.color.as_deref(), Some("#e11d48"));
         assert!(updated.read_only);
 
@@ -2765,7 +2633,8 @@ user = "uc"
         use std::time::Duration;
 
         let rt = Runtime::new().unwrap();
-        let docker_srv = Server { group: None,
+        let docker_srv = Server {
+            group: None,
             name: "docker-demo".into(),
             host: "localhost".into(),
             port: crate::testenv::port(),
@@ -2789,11 +2658,7 @@ user = "uc"
 
         let mut panel = ServerPanel::new();
         // 1) Édition avec mot de passe de session -> Ctrl+T réussit
-        panel.open_edit(
-            0,
-            std::slice::from_ref(&docker_srv),
-            Some("postgres".into()),
-        );
+        panel.open_edit(0, std::slice::from_ref(&docker_srv), Some("postgres".into()));
         panel.on_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL), &rt);
 
         let deadline = Instant::now() + Duration::from_secs(10);
@@ -2816,10 +2681,7 @@ user = "uc"
         }
 
         // 2) Port fermé (1) -> Ctrl+T renvoie une erreur claire
-        let bad_srv = Server {
-            port: 1,
-            ..docker_srv
-        };
+        let bad_srv = Server { port: 1, ..docker_srv };
         panel.open_edit(0, &[bad_srv], None);
         panel.on_key(KeyEvent::new(KeyCode::Char('t'), KeyModifiers::CONTROL), &rt);
 

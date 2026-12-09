@@ -13,12 +13,8 @@ pub(super) enum RoleTab {
 }
 
 impl RoleTab {
-    pub(super) const ALL: [Self; 4] = [
-        Self::General,
-        Self::Privileges,
-        Self::Memberships,
-        Self::Settings,
-    ];
+    pub(super) const ALL: [Self; 4] =
+        [Self::General, Self::Privileges, Self::Memberships, Self::Settings];
 
     pub(super) fn step(self, delta: isize) -> Self {
         let idx = Self::ALL.iter().position(|&t| t == self).unwrap_or(0);
@@ -67,7 +63,13 @@ impl SettingEditor {
         }
     }
 
-    pub(super) fn new_edit(idx: usize, name: &str, value: &str, database: Option<&str>, with_database: bool) -> Self {
+    pub(super) fn new_edit(
+        idx: usize,
+        name: &str,
+        value: &str,
+        database: Option<&str>,
+        with_database: bool,
+    ) -> Self {
         Self {
             editing_idx: Some(idx),
             with_database,
@@ -312,10 +314,7 @@ impl RoleForm {
         let member_of = self
             .selected_memberships
             .iter()
-            .map(|(role, &admin)| RoleMembershipChoice {
-                role: role.clone(),
-                admin,
-            })
+            .map(|(role, &admin)| RoleMembershipChoice { role: role.clone(), admin })
             .collect();
         let data = RoleFormData {
             name: self.name.trimmed(),
@@ -338,7 +337,11 @@ impl RoleForm {
         Ok(data)
     }
 
-    pub(super) fn generate_sql(&self, tpl: &Templates, masked: bool) -> std::result::Result<String, String> {
+    pub(super) fn generate_sql(
+        &self,
+        tpl: &Templates,
+        masked: bool,
+    ) -> std::result::Result<String, String> {
         let data = self.to_data()?;
         let res = match &self.original {
             None => render_create_role_sql(tpl, &data, self.version_num, masked),
@@ -622,14 +625,15 @@ impl RoleForm {
                 }
             }
             KeyCode::Delete | KeyCode::Char('d') | KeyCode::Char('D') | KeyCode::Char('-')
-                if self.setting_cursor < self.settings.len() => {
-                    self.settings.remove(self.setting_cursor);
-                    if !self.settings.is_empty() {
-                        self.setting_cursor = self.setting_cursor.min(self.settings.len() - 1);
-                    } else {
-                        self.setting_cursor = 0;
-                    }
+                if self.setting_cursor < self.settings.len() =>
+            {
+                self.settings.remove(self.setting_cursor);
+                if !self.settings.is_empty() {
+                    self.setting_cursor = self.setting_cursor.min(self.settings.len() - 1);
+                } else {
+                    self.setting_cursor = 0;
                 }
+            }
             _ => {}
         }
     }
@@ -647,21 +651,14 @@ impl RoleForm {
             return AlterRoleAction::Consumed;
         }
         let new_name = self.name.trimmed();
-        let kind = if self.can_login {
-            NodeKind::LoginRole
-        } else {
-            NodeKind::GroupRole
-        };
+        let kind = if self.can_login { NodeKind::LoginRole } else { NodeKind::GroupRole };
         let (task_label, success_status) = if self.is_edit() {
             (
                 format!("Modification du rôle « {new_name} »"),
                 format!("Rôle « {new_name} » mis à jour."),
             )
         } else {
-            (
-                format!("Création du rôle « {new_name} »"),
-                format!("Rôle « {new_name} » créé."),
-            )
+            (format!("Création du rôle « {new_name} »"), format!("Rôle « {new_name} » créé."))
         };
         let refresh = RefreshPlan {
             parent_key: self.parent_key.clone(),
@@ -703,14 +700,8 @@ impl RoleForm {
         let tab_specs = [
             (RoleTab::General, "1 Général".to_string()),
             (RoleTab::Privileges, "2 Privilèges".to_string()),
-            (
-                RoleTab::Memberships,
-                format!("3 Membre de ({})", self.selected_memberships.len()),
-            ),
-            (
-                RoleTab::Settings,
-                format!("4 Paramètres ({})", self.settings.len()),
-            ),
+            (RoleTab::Memberships, format!("3 Membre de ({})", self.selected_memberships.len())),
+            (RoleTab::Settings, format!("4 Paramètres ({})", self.settings.len())),
         ];
         draw_tab_bar(f, chunks[0], &tab_specs, self.tab);
 
@@ -768,7 +759,15 @@ impl RoleForm {
             let focused = self.general_focus == i;
             match field {
                 RoleGeneralField::Name => {
-                    draw_labeled_input(f, row, "Nom                 : ", label_w, &self.name, focused, "ex. app_reader");
+                    draw_labeled_input(
+                        f,
+                        row,
+                        "Nom                 : ",
+                        label_w,
+                        &self.name,
+                        focused,
+                        "ex. app_reader",
+                    );
                 }
                 RoleGeneralField::Password => {
                     let ph = if self.is_edit() {
@@ -780,7 +779,15 @@ impl RoleForm {
                     } else {
                         "optionnel (masqué ●)"
                     };
-                    draw_labeled_masked_input(f, row, "Mot de passe        : ", label_w, &self.password, focused, ph);
+                    draw_labeled_masked_input(
+                        f,
+                        row,
+                        "Mot de passe        : ",
+                        label_w,
+                        &self.password,
+                        focused,
+                        ph,
+                    );
                 }
                 RoleGeneralField::ClearPassword => {
                     draw_labeled_checkbox(
@@ -833,14 +840,22 @@ impl RoleForm {
     pub(super) fn draw_privileges(&self, f: &mut Frame, area: Rect) {
         let mut items: Vec<(&str, bool, &str)> = vec![
             ("LOGIN       ", self.can_login, "Peut se connecter (rôle de connexion)"),
-            ("SUPERUSER   ", self.superuser, "Superutilisateur (contourne toutes les vérifications)"),
+            (
+                "SUPERUSER   ",
+                self.superuser,
+                "Superutilisateur (contourne toutes les vérifications)",
+            ),
             ("CREATEDB    ", self.createdb, "Peut créer des bases de données"),
             ("CREATEROLE  ", self.createrole, "Peut créer / gérer d'autres rôles"),
             ("INHERIT     ", self.inherit, "Hérite des privilèges des rôles membres"),
             ("REPLICATION ", self.replication, "Peut initier une réplication en flux / sauvegarde"),
         ];
         if self.version_num >= PG_VERSION_9_5 {
-            items.push(("BYPASSRLS   ", self.bypassrls, "Contourne les politiques Row-Level Security (PG >= 9.5)"));
+            items.push((
+                "BYPASSRLS   ",
+                self.bypassrls,
+                "Contourne les politiques Row-Level Security (PG >= 9.5)",
+            ));
         }
         for (i, (label, checked, note)) in items.iter().enumerate() {
             if i as u16 >= area.height {
@@ -863,12 +878,9 @@ impl RoleForm {
         if area.height < 3 {
             return;
         }
-        let parts = Layout::vertical([
-            Constraint::Length(1),
-            Constraint::Length(1),
-            Constraint::Min(1),
-        ])
-        .split(area);
+        let parts =
+            Layout::vertical([Constraint::Length(1), Constraint::Length(1), Constraint::Min(1)])
+                .split(area);
 
         draw_labeled_input(
             f,
@@ -886,10 +898,7 @@ impl RoleForm {
             filtered.len(),
             self.selected_memberships.len()
         );
-        f.render_widget(
-            Paragraph::new(hdr).style(Style::default().fg(Color::DarkGray)),
-            parts[1],
-        );
+        f.render_widget(Paragraph::new(hdr).style(Style::default().fg(Color::DarkGray)), parts[1]);
 
         let list_area = parts[2];
         let visible = list_area.height as usize;
@@ -914,7 +923,9 @@ impl RoleForm {
             let is_cur = !self.member_filter_focused && idx == self.member_cursor;
             let (badge, badge_style, suffix) = match self.selected_memberships.get(role) {
                 None => ("[ ]", Style::default().fg(Color::DarkGray), ""),
-                Some(false) => ("[x]", Style::default().fg(Color::Green).add_modifier(Modifier::BOLD), ""),
+                Some(false) => {
+                    ("[x]", Style::default().fg(Color::Green).add_modifier(Modifier::BOLD), "")
+                }
                 Some(true) => (
                     "[A]",
                     Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
@@ -928,7 +939,10 @@ impl RoleForm {
             };
             lines.push(Line::from(vec![
                 Span::styled(if is_cur { "▸ " } else { "  " }, row_style),
-                Span::styled(badge, if is_cur { badge_style.bg(Color::DarkGray) } else { badge_style }),
+                Span::styled(
+                    badge,
+                    if is_cur { badge_style.bg(Color::DarkGray) } else { badge_style },
+                ),
                 Span::styled(format!(" {role}"), row_style),
                 Span::styled(
                     suffix,
@@ -962,7 +976,8 @@ impl RoleForm {
             ])
             .split(area);
             f.render_widget(
-                Paragraph::new(title).style(Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)),
+                Paragraph::new(title)
+                    .style(Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)),
                 parts[0],
             );
             draw_labeled_input(
@@ -997,16 +1012,20 @@ impl RoleForm {
 
         let parts = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).split(area);
         f.render_widget(
-            Paragraph::new("  Paramètres ALTER ROLE … SET (a : ajouter · e : modifier · d : supprimer)")
-                .style(Style::default().fg(Color::DarkGray)),
+            Paragraph::new(
+                "  Paramètres ALTER ROLE … SET (a : ajouter · e : modifier · d : supprimer)",
+            )
+            .style(Style::default().fg(Color::DarkGray)),
             parts[0],
         );
 
         let list_area = parts[1];
         if self.settings.is_empty() {
             f.render_widget(
-                Paragraph::new("  Aucun paramètre configuré (appuie sur 'a' ou '+' pour en ajouter).")
-                    .style(Style::default().fg(Color::DarkGray).italic()),
+                Paragraph::new(
+                    "  Aucun paramètre configuré (appuie sur 'a' ou '+' pour en ajouter).",
+                )
+                .style(Style::default().fg(Color::DarkGray).italic()),
                 list_area,
             );
             return;

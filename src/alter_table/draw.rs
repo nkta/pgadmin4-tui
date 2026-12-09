@@ -19,10 +19,7 @@ pub(super) fn draw_table_tabs(f: &mut Frame, form: &AlterTableForm, area: Rect) 
             spans.push(Span::styled("  │  ", Style::default().fg(Color::DarkGray)));
         }
         let style = if form.tab == tab {
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::Cyan)
-                .add_modifier(Modifier::BOLD)
+            Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
         } else {
             Style::default().fg(Color::Gray)
         };
@@ -32,20 +29,14 @@ pub(super) fn draw_table_tabs(f: &mut Frame, form: &AlterTableForm, area: Rect) 
 }
 
 pub(super) fn draw_column_tabs(f: &mut Frame, form: &AlterColumnForm, area: Rect) {
-    let labels = [
-        (SingleColTab::General, "[Alt+1] Général"),
-        (SingleColTab::Sql, "[Alt+2] SQL"),
-    ];
+    let labels = [(SingleColTab::General, "[Alt+1] Général"), (SingleColTab::Sql, "[Alt+2] SQL")];
     let mut spans = vec![Span::raw(" ")];
     for (i, (tab, lbl)) in labels.into_iter().enumerate() {
         if i > 0 {
             spans.push(Span::styled("  │  ", Style::default().fg(Color::DarkGray)));
         }
         let style = if form.tab == tab {
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::Cyan)
-                .add_modifier(Modifier::BOLD)
+            Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
         } else {
             Style::default().fg(Color::Gray)
         };
@@ -145,11 +136,8 @@ pub(super) fn draw_table_general(f: &mut Frame, form: &AlterTableForm, area: Rec
     );
 
     f.render_widget(
-        Paragraph::new(" Options de stockage").style(
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::BOLD),
-        ),
+        Paragraph::new(" Options de stockage")
+            .style(Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)),
         rows[6],
     );
 
@@ -191,18 +179,21 @@ pub(super) fn draw_table_columns(f: &mut Frame, form: &mut AlterTableForm, area:
     let list_focused = form.col_focus == ColTabFocus::List;
     let list_block = Block::bordered()
         .title(" Colonnes (Ctrl+A ajouter · Ctrl+D supprimer · Entrée éditer) ")
-        .border_style(Style::default().fg(if list_focused { Color::Cyan } else { Color::DarkGray }));
+        .border_style(Style::default().fg(if list_focused {
+            Color::Cyan
+        } else {
+            Color::DarkGray
+        }));
     let list_inner = list_block.inner(list_box_area);
     f.render_widget(list_block, list_box_area);
 
     if list_inner.height >= 2 {
         let [hdr_area, rows_area] =
             Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(list_inner);
-        let hdr_style = Style::default()
-            .fg(Color::DarkGray)
-            .add_modifier(Modifier::UNDERLINED);
+        let hdr_style = Style::default().fg(Color::DarkGray).add_modifier(Modifier::UNDERLINED);
         f.render_widget(
-            Paragraph::new("   É  Nom                    Type                   NN  Défaut").style(hdr_style),
+            Paragraph::new("   É  Nom                    Type                   NN  Défaut")
+                .style(hdr_style),
             hdr_area,
         );
 
@@ -233,14 +224,9 @@ pub(super) fn draw_table_columns(f: &mut Frame, form: &mut AlterTableForm, area:
             let def_txt = pad_trunc(&c.default_expr.trimmed(), 24);
 
             let base_style = if c.deleted {
-                Style::default()
-                    .fg(Color::DarkGray)
-                    .add_modifier(Modifier::CROSSED_OUT)
+                Style::default().fg(Color::DarkGray).add_modifier(Modifier::CROSSED_OUT)
             } else if selected && list_focused {
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Cyan)
-                    .add_modifier(Modifier::BOLD)
+                Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
             } else if selected {
                 Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
             } else {
@@ -268,15 +254,16 @@ pub(super) fn draw_table_columns(f: &mut Frame, form: &mut AlterTableForm, area:
 
     // Éditeur de la colonne sélectionnée
     let edit_focused = matches!(form.col_focus, ColTabFocus::Field(_));
-    let edit_block = Block::bordered()
-        .title(" Édition de la colonne sélectionnée ")
-        .border_style(Style::default().fg(if edit_focused { Color::Cyan } else { Color::DarkGray }));
+    let edit_block = Block::bordered().title(" Édition de la colonne sélectionnée ").border_style(
+        Style::default().fg(if edit_focused { Color::Cyan } else { Color::DarkGray }),
+    );
     let edit_inner = edit_block.inner(edit_box_area);
     f.render_widget(edit_block, edit_box_area);
 
     let Some(col) = form.columns.get(form.col_selected) else {
         f.render_widget(
-            Paragraph::new(" Aucune colonne sélectionnée.").style(Style::default().fg(Color::DarkGray)),
+            Paragraph::new(" Aucune colonne sélectionnée.")
+                .style(Style::default().fg(Color::DarkGray)),
             edit_inner,
         );
         return;
@@ -398,7 +385,11 @@ pub(super) fn draw_table_constraints(f: &mut Frame, form: &mut AlterTableForm, a
     let list_focused = form.con_focus == ConTabFocus::List;
     let list_block = Block::bordered()
         .title(" Contraintes PK / UNIQUE / CHECK / FK (Ctrl+A ajouter · Ctrl+D supprimer) ")
-        .border_style(Style::default().fg(if list_focused { Color::Cyan } else { Color::DarkGray }));
+        .border_style(Style::default().fg(if list_focused {
+            Color::Cyan
+        } else {
+            Color::DarkGray
+        }));
     let list_inner = list_block.inner(list_box_area);
     f.render_widget(list_block, list_box_area);
 
@@ -423,21 +414,14 @@ pub(super) fn draw_table_constraints(f: &mut Frame, form: &mut AlterTableForm, a
         let marker = if selected { "▸" } else { " " };
         let kind_txt = pad_trunc(c.kind.badge(), 6);
         let trimmed_name = c.name.trimmed();
-        let name_txt = pad_trunc(
-            if trimmed_name.is_empty() { "(auto)" } else { &trimmed_name },
-            22,
-        );
+        let name_txt =
+            pad_trunc(if trimmed_name.is_empty() { "(auto)" } else { &trimmed_name }, 22);
         let sum_txt = c.summary();
 
         let base_style = if c.deleted {
-            Style::default()
-                .fg(Color::DarkGray)
-                .add_modifier(Modifier::CROSSED_OUT)
+            Style::default().fg(Color::DarkGray).add_modifier(Modifier::CROSSED_OUT)
         } else if selected && list_focused {
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::Cyan)
-                .add_modifier(Modifier::BOLD)
+            Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
         } else if selected {
             Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
         } else {
@@ -464,9 +448,9 @@ pub(super) fn draw_table_constraints(f: &mut Frame, form: &mut AlterTableForm, a
 
     // Zone détail / édition de la contrainte sélectionnée
     let edit_focused = matches!(form.con_focus, ConTabFocus::Field(_));
-    let edit_block = Block::bordered()
-        .title(" Détail / Nouvelle contrainte ")
-        .border_style(Style::default().fg(if edit_focused { Color::Cyan } else { Color::DarkGray }));
+    let edit_block = Block::bordered().title(" Détail / Nouvelle contrainte ").border_style(
+        Style::default().fg(if edit_focused { Color::Cyan } else { Color::DarkGray }),
+    );
     let edit_inner = edit_block.inner(edit_box_area);
     f.render_widget(edit_block, edit_box_area);
 
@@ -483,7 +467,10 @@ pub(super) fn draw_table_constraints(f: &mut Frame, form: &mut AlterTableForm, a
         let mut info = vec![
             Line::from(vec![
                 Span::styled(" Nom        : ", Style::default().fg(Color::Gray)),
-                Span::styled(orig.name.clone(), Style::default().fg(Color::White).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    orig.name.clone(),
+                    Style::default().fg(Color::White).add_modifier(Modifier::BOLD),
+                ),
             ]),
             Line::from(vec![
                 Span::styled(" Type       : ", Style::default().fg(Color::Gray)),
@@ -515,12 +502,14 @@ pub(super) fn draw_table_constraints(f: &mut Frame, form: &mut AlterTableForm, a
     // Édition d'une nouvelle contrainte
     let lw = 24;
     let active_cols = form.active_column_names();
-    let show_col_sugg = form.con_focus == ConTabFocus::Field(ConEditField::Columns) && !active_cols.is_empty();
-    let show_tbl_sugg =
-        form.con_focus == ConTabFocus::Field(ConEditField::RefTable) && !form.orig.available_tables.is_empty();
+    let show_col_sugg =
+        form.con_focus == ConTabFocus::Field(ConEditField::Columns) && !active_cols.is_empty();
+    let show_tbl_sugg = form.con_focus == ConTabFocus::Field(ConEditField::RefTable)
+        && !form.orig.available_tables.is_empty();
 
     let field_count = con.editable_fields().len();
-    let mut constraints: Vec<Constraint> = (0..field_count).map(|_| Constraint::Length(1)).collect();
+    let mut constraints: Vec<Constraint> =
+        (0..field_count).map(|_| Constraint::Length(1)).collect();
     if show_col_sugg || show_tbl_sugg {
         constraints.push(Constraint::Length(1));
     }
@@ -763,7 +752,8 @@ pub(super) fn draw_labeled_input(
     placeholder: &str,
     modified: bool,
 ) {
-    let [lbl, val] = Layout::horizontal([Constraint::Length(label_w), Constraint::Min(1)]).areas(area);
+    let [lbl, val] =
+        Layout::horizontal([Constraint::Length(label_w), Constraint::Min(1)]).areas(area);
     let marker = if focused { "▸ " } else { "  " };
     let mod_dot = if modified { "*" } else { " " };
     let lbl_style = if focused {
@@ -773,10 +763,7 @@ pub(super) fn draw_labeled_input(
     } else {
         Style::default().fg(Color::Gray)
     };
-    f.render_widget(
-        Paragraph::new(format!("{marker}{mod_dot}{label} :")).style(lbl_style),
-        lbl,
-    );
+    f.render_widget(Paragraph::new(format!("{marker}{mod_dot}{label} :")).style(lbl_style), lbl);
     f.render_widget(
         Paragraph::new(input.render_line(val.width as usize, focused, placeholder)),
         val,
@@ -794,7 +781,8 @@ pub(super) fn draw_checkbox_row(
     note: &str,
     modified: bool,
 ) {
-    let [lbl, val] = Layout::horizontal([Constraint::Length(label_w), Constraint::Min(1)]).areas(area);
+    let [lbl, val] =
+        Layout::horizontal([Constraint::Length(label_w), Constraint::Min(1)]).areas(area);
     let marker = if focused { "▸ " } else { "  " };
     let mod_dot = if modified { "*" } else { " " };
     let lbl_style = if focused {
@@ -804,17 +792,11 @@ pub(super) fn draw_checkbox_row(
     } else {
         Style::default().fg(Color::Gray)
     };
-    f.render_widget(
-        Paragraph::new(format!("{marker}{mod_dot}{label} :")).style(lbl_style),
-        lbl,
-    );
+    f.render_widget(Paragraph::new(format!("{marker}{mod_dot}{label} :")).style(lbl_style), lbl);
 
     let box_str = if checked { "[x]" } else { "[ ]" };
     let box_style = if focused {
-        Style::default()
-            .fg(Color::Black)
-            .bg(Color::Cyan)
-            .add_modifier(Modifier::BOLD)
+        Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
     } else if checked {
         Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)
     } else {
@@ -840,7 +822,8 @@ pub(super) fn draw_selector_row(
     note: &str,
     modified: bool,
 ) {
-    let [lbl, val] = Layout::horizontal([Constraint::Length(label_w), Constraint::Min(1)]).areas(area);
+    let [lbl, val] =
+        Layout::horizontal([Constraint::Length(label_w), Constraint::Min(1)]).areas(area);
     let marker = if focused { "▸ " } else { "  " };
     let mod_dot = if modified { "*" } else { " " };
     let lbl_style = if focused {
@@ -850,16 +833,10 @@ pub(super) fn draw_selector_row(
     } else {
         Style::default().fg(Color::Gray)
     };
-    f.render_widget(
-        Paragraph::new(format!("{marker}{mod_dot}{label} :")).style(lbl_style),
-        lbl,
-    );
+    f.render_widget(Paragraph::new(format!("{marker}{mod_dot}{label} :")).style(lbl_style), lbl);
 
     let val_style = if focused {
-        Style::default()
-            .fg(Color::Black)
-            .bg(Color::Cyan)
-            .add_modifier(Modifier::BOLD)
+        Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
     } else {
         Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)
     };
@@ -872,27 +849,26 @@ pub(super) fn draw_selector_row(
     );
 }
 
-pub(super) fn draw_suggestions_bar(f: &mut Frame, area: Rect, current: &str, list: &[&str], prefix: &str) {
+pub(super) fn draw_suggestions_bar(
+    f: &mut Frame,
+    area: Rect,
+    current: &str,
+    list: &[&str],
+    prefix: &str,
+) {
     let matches = matching_suggestions(current, list);
     let trimmed = current.trim();
-    let mut spans = vec![Span::styled(
-        format!("  {prefix} : "),
-        Style::default().fg(Color::DarkGray),
-    )];
+    let mut spans =
+        vec![Span::styled(format!("  {prefix} : "), Style::default().fg(Color::DarkGray))];
     for (i, item) in matches.iter().take(10).enumerate() {
         if i > 0 {
             spans.push(Span::styled(" · ", Style::default().fg(Color::DarkGray)));
         }
         let is_exact = item.eq_ignore_ascii_case(trimmed);
         let style = if is_exact {
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::Yellow)
-                .add_modifier(Modifier::BOLD)
+            Style::default().fg(Color::Black).bg(Color::Yellow).add_modifier(Modifier::BOLD)
         } else if i == 0 && !trimmed.is_empty() {
-            Style::default()
-                .fg(Color::Yellow)
-                .add_modifier(Modifier::UNDERLINED)
+            Style::default().fg(Color::Yellow).add_modifier(Modifier::UNDERLINED)
         } else {
             Style::default().fg(Color::Gray)
         };
@@ -924,9 +900,7 @@ pub(super) fn draw_sql_box(
     } else {
         " Aperçu SQL en direct (PageUp/PageDown) "
     };
-    let block = Block::bordered()
-        .title(title)
-        .border_style(Style::default().fg(border_color));
+    let block = Block::bordered().title(title).border_style(Style::default().fg(border_color));
     let inner = block.inner(area);
     f.render_widget(block, area);
 
@@ -962,8 +936,8 @@ pub(super) fn pad_trunc(s: &str, width: usize) -> String {
 }
 
 pub(super) fn centered_rect_pct(area: Rect, width_pct: u16, height_pct: u16) -> Rect {
-    let w = ((u32::from(area.width) * u32::from(width_pct)) / 100)
-        .clamp(40, u32::from(area.width)) as u16;
+    let w = ((u32::from(area.width) * u32::from(width_pct)) / 100).clamp(40, u32::from(area.width))
+        as u16;
     let h = ((u32::from(area.height) * u32::from(height_pct)) / 100)
         .clamp(14, u32::from(area.height)) as u16;
     let x = area.x + area.width.saturating_sub(w) / 2;

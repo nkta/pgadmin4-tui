@@ -2,7 +2,6 @@
 
 use super::*;
 
-
 /// Complétion de chemin priorisant les dossiers puis les fichiers `.csv`/`.tsv`/`.txt`.
 pub fn complete_import_path(input: &str, base_dir: &Path) -> files::CompletionOutcome {
     let mut outcome = files::complete_path(input, base_dir);
@@ -16,9 +15,7 @@ pub fn complete_import_path(input: &str, base_dir: &Path) -> files::CompletionOu
                 2
             }
         };
-        rank(a)
-            .cmp(&rank(b))
-            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+        rank(a).cmp(&rank(b)).then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
     outcome
 }
@@ -57,11 +54,7 @@ impl LineInput {
     }
 
     pub(super) fn byte_index(&self, char_idx: usize) -> usize {
-        self.text
-            .char_indices()
-            .nth(char_idx)
-            .map(|(idx, _)| idx)
-            .unwrap_or(self.text.len())
+        self.text.char_indices().nth(char_idx).map(|(idx, _)| idx).unwrap_or(self.text.len())
     }
 
     /// Traite une touche d'édition standard. Retourne `true` si le texte a changé.
@@ -134,22 +127,22 @@ impl LineInput {
     }
 
     /// Rend le champ avec curseur visible s'il est focalisé.
-    pub(super) fn render_spans(&self, focused: bool, placeholder: &str, disabled: bool) -> Vec<Span<'static>> {
+    pub(super) fn render_spans(
+        &self,
+        focused: bool,
+        placeholder: &str,
+        disabled: bool,
+    ) -> Vec<Span<'static>> {
         if disabled {
-            let shown = if self.text.is_empty() {
-                placeholder.to_string()
-            } else {
-                self.text.clone()
-            };
+            let shown =
+                if self.text.is_empty() { placeholder.to_string() } else { self.text.clone() };
             return vec![Span::styled(shown, Style::default().fg(Color::DarkGray))];
         }
         if !focused {
             if self.text.is_empty() {
                 return vec![Span::styled(
                     placeholder.to_string(),
-                    Style::default()
-                        .fg(Color::DarkGray)
-                        .add_modifier(Modifier::ITALIC),
+                    Style::default().fg(Color::DarkGray).add_modifier(Modifier::ITALIC),
                 )];
             }
             return vec![Span::styled(self.text.clone(), Style::default().fg(Color::White))];
@@ -169,10 +162,7 @@ impl LineInput {
         }
         spans.push(Span::styled(
             cursor_char.to_string(),
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::Cyan)
-                .add_modifier(Modifier::BOLD),
+            Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD),
         ));
         if !after.is_empty() {
             spans.push(Span::styled(after, Style::default().fg(Color::White)));

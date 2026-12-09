@@ -31,7 +31,9 @@ use crate::explain::{self, ExplainPanel, ExplainPlan};
 use crate::export::GridExport;
 use crate::files::{self, FileAction, FilePanel, FileShortcut};
 use crate::format::{self, FormatOptions};
-use crate::forms::{self, CreateResolution, DropResolution, FormAction, FormInit, FormPanel, RefreshPlan};
+use crate::forms::{
+    self, CreateResolution, DropResolution, FormAction, FormInit, FormPanel, RefreshPlan,
+};
 use crate::grant::{self, GrantAction, GrantInit, GrantPanel};
 use crate::help::{HelpGroup, HelpPanel};
 use crate::history::{self, Action as HistoryAction, History};
@@ -49,25 +51,26 @@ use crate::schema_diff::{
     self, SchemaDiffAction, SchemaDiffModal, SchemaDiffReport, SchemaEndpoint,
 };
 use crate::search::{self, RevealAction, Search, SearchAction, SearchResult};
-use crate::ssh::{self, HostKeyAction, HostKeyModal, SshError, TunnelPool};
 use crate::servers::{self, ServerAction, ServerPanel};
 use crate::sessions::{
-    self, DashboardKeyAction, SessionAction, SessionDetail, SessionPanel, SessionSignal, SignalResult,
+    self, DashboardKeyAction, SessionAction, SessionDetail, SessionPanel, SessionSignal,
+    SignalResult,
 };
+use crate::ssh::{self, HostKeyAction, HostKeyModal, SshError, TunnelPool};
+use crate::stats;
 use crate::tabs::{
     self, CloseOutcome, ConfirmAction, ConnKey, QueryTab, Routed, TabId, TabManager, TabShortcut,
 };
-use crate::stats;
 use crate::templates::Templates;
-use crate::viewer::{CellViewer, ViewerAction};
 use crate::transaction::{
     self, BatchFinishItem, BatchFinishOutcome, OpenTxTab, TxConfirmAction, TxControlOutcome,
     TxFinishOp, TxManager, TxMode, TxPostAction, TxQueryOutcome, TxShortcut, TxStatus,
 };
+use crate::viewer::{CellViewer, ViewerAction};
 
 mod alter;
-mod debug;
 mod create_objects;
+mod debug;
 mod jobs;
 mod keys;
 mod node;
@@ -79,7 +82,6 @@ mod tree;
 mod walk_tests;
 
 pub use node::*;
-
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Focus {
@@ -96,14 +98,37 @@ pub enum View {
 
 /// Ce que renvoie une tâche de fond.
 enum Outcome {
-    Children { parent: NodeKey, kind: NodeKind, items: Vec<(String, Option<u32>)> },
-    Tables { parent: NodeKey, items: Vec<TableNode> },
-    Partitions { parent: NodeKey, items: Vec<PartitionNode> },
-    Roles { parent: NodeKey, items: Vec<roles::RoleNode> },
+    Children {
+        parent: NodeKey,
+        kind: NodeKind,
+        items: Vec<(String, Option<u32>)>,
+    },
+    Tables {
+        parent: NodeKey,
+        items: Vec<TableNode>,
+    },
+    Partitions {
+        parent: NodeKey,
+        items: Vec<PartitionNode>,
+    },
+    Roles {
+        parent: NodeKey,
+        items: Vec<roles::RoleNode>,
+    },
     /// Texte à placer dans l'éditeur (définition d'un objet).
-    Editor { text: String, status: String },
-    Rows { res: QueryResult, status: String },
-    Depends { res: QueryResult, view: DependsView, status: String },
+    Editor {
+        text: String,
+        status: String,
+    },
+    Rows {
+        res: QueryResult,
+        status: String,
+    },
+    Depends {
+        res: QueryResult,
+        view: DependsView,
+        status: String,
+    },
     TablePreview {
         res: QueryResult,
         status: String,
@@ -113,12 +138,18 @@ enum Outcome {
         table: String,
         pk_cols: Vec<String>,
     },
-    CellUpdated { row_idx: usize, row: Option<Vec<Option<String>>> },
+    CellUpdated {
+        row_idx: usize,
+        row: Option<Vec<Option<String>>>,
+    },
     /// Lot de modifications enregistré (mode lot).
     BatchSaved(crate::pending::BatchSaved),
     /// Lignes collées puis insérées (relues).
     RowsPasted(Vec<Vec<Option<String>>>),
-    RowDeleted { row_idx: usize, affected: u64 },
+    RowDeleted {
+        row_idx: usize,
+        affected: u64,
+    },
     InsertFormReady {
         server: usize,
         db: String,
@@ -126,7 +157,9 @@ enum Outcome {
         table: String,
         columns: Vec<crate::insert::ColumnInfo>,
     },
-    RowInserted { row: Option<Vec<Option<String>>> },
+    RowInserted {
+        row: Option<Vec<Option<String>>>,
+    },
     Explain(ExplainPlan),
     Erd(ErdDiagram),
     SearchResults {
@@ -136,24 +169,43 @@ enum Outcome {
         truncated: bool,
     },
     Dashboard(Snapshot),
-    SessionDetailReady { pid: i32, detail: Option<SessionDetail> },
-    SessionConfirmReady { signal: SessionSignal, pid: i32, detail: Option<SessionDetail> },
+    SessionDetailReady {
+        pid: i32,
+        detail: Option<SessionDetail>,
+    },
+    SessionConfirmReady {
+        signal: SessionSignal,
+        pid: i32,
+        detail: Option<SessionDetail>,
+    },
     SessionSignaled(SignalResult),
     FormReady(FormInit),
     FormExecuted(RefreshPlan),
     AlterTableReady(Box<crate::alter_table::AlterInit>),
     AlterObjectReady(Box<crate::alter_objects::AlterObjectLoaded>),
-    CreateObjectReady(Box<(crate::create_objects::CreateKind, crate::create_objects::CreateCtx, crate::create_objects::Lookups)>),
+    CreateObjectReady(
+        Box<(
+            crate::create_objects::CreateKind,
+            crate::create_objects::CreateCtx,
+            crate::create_objects::Lookups,
+        )>,
+    ),
     AlterRoleBundle(Box<crate::alter_role::RoleLoadBundle>),
     AlterDatabaseBundle(Box<crate::alter_role::DatabaseLoadBundle>),
     AlterSchemaBundle(Box<crate::alter_role::SchemaLoadBundle>),
     AlterMiscReady(Box<crate::alter_misc::Loaded>),
     GrantReady(Box<GrantInit>),
-    GrantExecuted { res: QueryResult, status: String },
+    GrantExecuted {
+        res: QueryResult,
+        status: String,
+    },
     ImportReady(Box<ImportInit>),
     ImportFinished(ImportResult),
     MaintenanceReady(Box<MaintenanceInit>),
-    MaintenanceExecuted { res: QueryResult, status: String },
+    MaintenanceExecuted {
+        res: QueryResult,
+        status: String,
+    },
     TxQuery(TxQueryOutcome),
     ScriptQuery(crate::script::ScriptOutcome),
     TxControl(TxControlOutcome),
@@ -161,9 +213,19 @@ enum Outcome {
     PagerFirst(PagerFirstOutcome),
     PagerMore(PagerMoreOutcome),
     PagerClosed,
-    SchemaDiffDatabases { server_idx: usize, databases: Vec<String> },
-    SchemaDiffSchemas { server_idx: usize, db: String, schemas: Vec<String> },
-    SchemaDiffResult { report: Box<SchemaDiffReport>, extra_conn: Option<(ConnKey, Arc<Db>)> },
+    SchemaDiffDatabases {
+        server_idx: usize,
+        databases: Vec<String>,
+    },
+    SchemaDiffSchemas {
+        server_idx: usize,
+        db: String,
+        schemas: Vec<String>,
+    },
+    SchemaDiffResult {
+        report: Box<SchemaDiffReport>,
+        extra_conn: Option<(ConnKey, Arc<Db>)>,
+    },
 }
 
 /// Portée de connexion d'une tâche de fond : partagée (utilitaire) ou dédiée à un onglet.
@@ -189,16 +251,8 @@ struct PendingJob {
 enum AuthRetryKind {
     Postgres(AuthFailure),
     SshHostKey(Box<ssh::HostKeyPrompt>),
-    SshPassword {
-        ssh_host: String,
-        ssh_port: u16,
-        ssh_user: String,
-        reason: String,
-    },
-    SshPassphrase {
-        key_path: String,
-        reason: String,
-    },
+    SshPassword { ssh_host: String, ssh_port: u16, ssh_user: String, reason: String },
+    SshPassphrase { key_path: String, reason: String },
 }
 
 struct AuthRetry {
@@ -447,11 +501,7 @@ impl App {
     }
 
     fn active_grid_server(&self) -> Option<usize> {
-        self.tabs
-            .active()
-            .edit
-            .source_server()
-            .or_else(|| self.current().map(|(s, _)| *s))
+        self.tabs.active().edit.source_server().or_else(|| self.current().map(|(s, _)| *s))
     }
 
     // ---------- Sauvegarde et restauration ----------
@@ -463,7 +513,10 @@ impl App {
     /// Copie du serveur avec le mot de passe saisi pendant la session (modale),
     /// et le cas échéant l'adresse locale du tunnel SSH (`127.0.0.1:<port>`),
     /// pour que pg_dump / pg_restore / psql passent par le tunnel.
-    fn server_with_session_password(&self, idx: usize) -> std::result::Result<crate::config::Server, String> {
+    fn server_with_session_password(
+        &self,
+        idx: usize,
+    ) -> std::result::Result<crate::config::Server, String> {
         let mut server = self.servers[idx].clone();
         if server.password.is_none()
             && let Some(pw) = self.auth.session_password(idx)
@@ -528,11 +581,7 @@ impl Drop for App {
 }
 
 fn format_routed_status(routed: &Routed, status: String) -> String {
-    if routed.is_active {
-        status
-    } else {
-        format!("[{}] {status}", routed.tab_title)
-    }
+    if routed.is_active { status } else { format!("[{}] {status}", routed.tab_title) }
 }
 
 /// Retourne une ligne de résultat en liste « Propriété / Valeur ».

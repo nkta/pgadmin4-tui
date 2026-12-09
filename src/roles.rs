@@ -158,7 +158,11 @@ pub struct GrantSummaryRow {
 // ---------- Requêtes base de données ----------
 
 /// Charge la liste des rôles du serveur.
-pub async fn fetch_roles(db: &Db, tpl: &Templates, show_system_roles: bool) -> Result<Vec<RoleNode>> {
+pub async fn fetch_roles(
+    db: &Db,
+    tpl: &Templates,
+    show_system_roles: bool,
+) -> Result<Vec<RoleNode>> {
     let ctx = minijinja::context! { show_system_roles };
     let sql = tpl.render("roles", "nodes.sql", db.version_num, ctx)?;
     let res = db.run(&sql).await?;
@@ -250,16 +254,16 @@ pub fn parse_role_nodes(res: &QueryResult) -> Vec<RoleNode> {
 }
 
 /// Parse le résultat de `templates/roles/<version>/properties.sql`.
-pub fn parse_role_properties_row(res: &QueryResult, version_num: u32) -> Result<Option<RoleDetails>> {
+pub fn parse_role_properties_row(
+    res: &QueryResult,
+    version_num: u32,
+) -> Result<Option<RoleDetails>> {
     let Some(row) = res.rows.first() else {
         return Ok(None);
     };
-    let oid = cell(row, 0)
-        .and_then(|s| s.parse().ok())
-        .ok_or_else(|| anyhow!("OID de rôle manquant"))?;
-    let name = cell(row, 1)
-        .ok_or_else(|| anyhow!("nom de rôle manquant"))?
-        .to_string();
+    let oid =
+        cell(row, 0).and_then(|s| s.parse().ok()).ok_or_else(|| anyhow!("OID de rôle manquant"))?;
+    let name = cell(row, 1).ok_or_else(|| anyhow!("nom de rôle manquant"))?.to_string();
     let conn_limit = cell(row, 9).and_then(|s| s.parse().ok()).unwrap_or(-1);
     Ok(Some(RoleDetails {
         oid,
@@ -372,10 +376,7 @@ pub fn render_role_properties(role: &RoleDetails) -> QueryResult {
         role.conn_limit.to_string()
     };
     push("Limite de connexions", limit);
-    push(
-        "Date d'expiration",
-        role.valid_until.clone().unwrap_or_else(|| "aucune".into()),
-    );
+    push("Date d'expiration", role.valid_until.clone().unwrap_or_else(|| "aucune".into()));
 
     let member_of = if role.member_of.is_empty() {
         "aucun".into()
@@ -391,11 +392,7 @@ pub fn render_role_properties(role: &RoleDetails) -> QueryResult {
     let members = if role.members.is_empty() {
         "aucun".into()
     } else {
-        role.members
-            .iter()
-            .map(|m| format_membership_badge(m, None))
-            .collect::<Vec<_>>()
-            .join(", ")
+        role.members.iter().map(|m| format_membership_badge(m, None)).collect::<Vec<_>>().join(", ")
     };
     push("Membres", members);
 
@@ -427,12 +424,9 @@ pub fn render_role_properties(role: &RoleDetails) -> QueryResult {
 fn format_guc_name(name: &str) -> String {
     let mut chars = name.chars();
     let valid_start = matches!(chars.next(), Some(c) if c.is_ascii_lowercase() || c == '_');
-    let valid_rest = chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.');
-    if valid_start && valid_rest {
-        name.to_string()
-    } else {
-        quote_ident(name)
-    }
+    let valid_rest =
+        chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.');
+    if valid_start && valid_rest { name.to_string() } else { quote_ident(name) }
 }
 
 fn format_guc_value(param: &str, value: &str) -> String {
@@ -468,7 +462,9 @@ pub fn render_role_ddl(role: &RoleDetails) -> String {
         opts.push(format!("VALID UNTIL {}", quote_literal(until)));
     }
 
-    let mut create = format!("-- Rôle : {qname}\n-- DROP ROLE IF EXISTS {qname};\n\nCREATE ROLE {qname} WITH\n  ");
+    let mut create = format!(
+        "-- Rôle : {qname}\n-- DROP ROLE IF EXISTS {qname};\n\nCREATE ROLE {qname} WITH\n  "
+    );
     create.push_str(&opts.join("\n  "));
     create.push(';');
     blocks.push(create);
@@ -612,12 +608,16 @@ fn parse_acl_role(input: &str, stop: Option<char>) -> Result<(String, &str)> {
                     let rest = &input[1 + idx + 1..];
                     if let Some(delim) = stop {
                         if !rest.starts_with(delim) {
-                            return Err(anyhow!("délimiteur '{delim}' attendu dans l'ACL : {input}"));
+                            return Err(anyhow!(
+                                "délimiteur '{delim}' attendu dans l'ACL : {input}"
+                            ));
                         }
                         return Ok((out, &rest[delim.len_utf8()..]));
                     }
                     if !rest.is_empty() {
-                        return Err(anyhow!("caractères inattendus après le rôle dans l'ACL : {rest}"));
+                        return Err(anyhow!(
+                            "caractères inattendus après le rôle dans l'ACL : {rest}"
+                        ));
                     }
                     return Ok((out, rest));
                 }
@@ -772,14 +772,8 @@ pub fn group_acl_entries(entries: &[AclEntry]) -> Vec<GrantSummaryRow> {
             None => (0u8, "PUBLIC".to_string()),
             Some(name) => (1u8, name.clone()),
         };
-        let key = (
-            col_bucket,
-            col_name,
-            pub_bucket,
-            grantee_label,
-            e.grantor.clone(),
-            e.is_grantable,
-        );
+        let key =
+            (col_bucket, col_name, pub_bucket, grantee_label, e.grantor.clone(), e.is_grantable);
         let privs = groups.entry(key).or_default();
         if !privs.contains(&e.privilege) {
             privs.push(e.privilege.clone());
@@ -839,10 +833,7 @@ pub fn render_grants_table(entries: &[AclEntry]) -> (QueryResult, bool) {
         })
         .collect();
 
-    (
-        QueryResult { columns, rows, ..QueryResult::default() },
-        is_default,
-    )
+    (QueryResult { columns, rows, ..QueryResult::default() }, is_default)
 }
 
 fn format_grants_status(label: &str, count: usize, is_default: bool) -> String {
@@ -949,36 +940,81 @@ mod tests {
 
     #[test]
     fn decodes_acl_array_with_escaped_quotes() {
-        let entries =
-            decode_acl_array(r#"{postgres=arwdDxtm/postgres,=r/postgres,"\"rt_role,1\"=rw*/postgres"}"#).unwrap();
+        let entries = decode_acl_array(
+            r#"{postgres=arwdDxtm/postgres,=r/postgres,"\"rt_role,1\"=rw*/postgres"}"#,
+        )
+        .unwrap();
         assert_eq!(entries.len(), 11);
         assert!(entries.iter().any(|e| e.grantee.is_none() && e.privilege == "SELECT"));
-        assert!(entries.iter().any(|e| e.grantee.as_deref() == Some("postgres") && e.privilege == "MAINTAIN"));
         assert!(
             entries
                 .iter()
-                .any(|e| e.grantee.as_deref() == Some("rt_role,1") && e.privilege == "UPDATE" && e.is_grantable)
+                .any(|e| e.grantee.as_deref() == Some("postgres") && e.privilege == "MAINTAIN")
         );
+        assert!(entries.iter().any(|e| e.grantee.as_deref() == Some("rt_role,1")
+            && e.privilege == "UPDATE"
+            && e.is_grantable));
         assert!(decode_acl_array("{}").unwrap().is_empty());
     }
 
     #[test]
     fn parses_and_groups_aclexplode_rows() {
         let res = qres(vec![
-            row(&[Some(""), Some("t"), Some("postgres"), Some("SELECT"), Some("f"), Some(""), Some("f")]),
-            row(&[Some("rt_alice"), Some("f"), Some("postgres"), Some("UPDATE"), Some("t"), Some(""), Some("f")]),
-            row(&[Some("rt_alice"), Some("f"), Some("postgres"), Some("SELECT"), Some("t"), Some(""), Some("f")]),
-            row(&[Some("rt_alice"), Some("f"), Some("postgres"), Some("INSERT"), Some("f"), Some(""), Some("f")]),
+            row(&[
+                Some(""),
+                Some("t"),
+                Some("postgres"),
+                Some("SELECT"),
+                Some("f"),
+                Some(""),
+                Some("f"),
+            ]),
+            row(&[
+                Some("rt_alice"),
+                Some("f"),
+                Some("postgres"),
+                Some("UPDATE"),
+                Some("t"),
+                Some(""),
+                Some("f"),
+            ]),
+            row(&[
+                Some("rt_alice"),
+                Some("f"),
+                Some("postgres"),
+                Some("SELECT"),
+                Some("t"),
+                Some(""),
+                Some("f"),
+            ]),
+            row(&[
+                Some("rt_alice"),
+                Some("f"),
+                Some("postgres"),
+                Some("INSERT"),
+                Some("f"),
+                Some(""),
+                Some("f"),
+            ]),
         ]);
         let entries = parse_aclexplode(&res);
         let (table, is_default) = render_grants_table(&entries);
         assert!(!is_default);
-        assert_eq!(table.columns, vec!["Bénéficiaire", "Privilèges", "GRANT OPTION", "Accordé par"]);
+        assert_eq!(
+            table.columns,
+            vec!["Bénéficiaire", "Privilèges", "GRANT OPTION", "Accordé par"]
+        );
         assert_eq!(table.rows.len(), 3);
         // PUBLIC en premier
-        assert_eq!(table.rows[0], row(&[Some("PUBLIC"), Some("SELECT"), Some("non"), Some("postgres")]));
+        assert_eq!(
+            table.rows[0],
+            row(&[Some("PUBLIC"), Some("SELECT"), Some("non"), Some("postgres")])
+        );
         // rt_alice non-grantable puis grantable (privilèges triés SELECT, UPDATE)
-        assert_eq!(table.rows[1], row(&[Some("rt_alice"), Some("INSERT"), Some("non"), Some("postgres")]));
+        assert_eq!(
+            table.rows[1],
+            row(&[Some("rt_alice"), Some("INSERT"), Some("non"), Some("postgres")])
+        );
         assert_eq!(
             table.rows[2],
             row(&[Some("rt_alice"), Some("SELECT, UPDATE"), Some("oui"), Some("postgres")])
@@ -988,7 +1024,15 @@ mod tests {
     #[test]
     fn renders_column_level_grants_and_default_flag() {
         let res = qres(vec![
-            row(&[Some("postgres"), Some("f"), Some("postgres"), Some("SELECT"), Some("f"), Some(""), Some("t")]),
+            row(&[
+                Some("postgres"),
+                Some("f"),
+                Some("postgres"),
+                Some("SELECT"),
+                Some("f"),
+                Some(""),
+                Some("t"),
+            ]),
             row(&[
                 Some("rt_reader"),
                 Some("f"),
@@ -1002,7 +1046,10 @@ mod tests {
         let entries = parse_aclexplode(&res);
         let (table, is_default) = render_grants_table(&entries);
         assert!(!is_default);
-        assert_eq!(table.columns, vec!["Colonne", "Bénéficiaire", "Privilèges", "GRANT OPTION", "Accordé par"]);
+        assert_eq!(
+            table.columns,
+            vec!["Colonne", "Bénéficiaire", "Privilèges", "GRANT OPTION", "Accordé par"]
+        );
         assert_eq!(table.rows[0][0].as_deref(), Some("(objet)"));
         assert_eq!(table.rows[1][0].as_deref(), Some("email"));
 
@@ -1018,7 +1065,10 @@ mod tests {
         let (t2, is_def2) = render_grants_table(&default_only);
         assert!(is_def2);
         assert_eq!(t2.rows.len(), 1);
-        assert_eq!(format_grants_status("ma_fn", t2.rows.len(), is_def2), "Droits de ma_fn · 1 entrée(s) (droits par défaut)");
+        assert_eq!(
+            format_grants_status("ma_fn", t2.rows.len(), is_def2),
+            "Droits de ma_fn · 1 entrée(s) (droits par défaut)"
+        );
     }
 
     #[test]
@@ -1099,7 +1149,10 @@ mod tests {
         );
         assert_eq!(get("Membres").as_deref(), Some("rt_worker (ADMIN)"));
         assert_eq!(get("Paramètre").as_deref(), Some("work_mem = 64MB"));
-        assert_eq!(get("Paramètre (base demo)").as_deref(), Some("search_path = roles_test, public"));
+        assert_eq!(
+            get("Paramètre (base demo)").as_deref(),
+            Some("search_path = roles_test, public")
+        );
         assert_eq!(get("Commentaire").as_deref(), Some("Compte d'application"));
 
         let ddl = render_role_ddl(&role);
@@ -1114,7 +1167,9 @@ mod tests {
         assert!(ddl.contains("GRANT rt_admins TO \"rt_Alice\" WITH ADMIN OPTION;"));
         assert!(ddl.contains("GRANT rt_audit TO \"rt_Alice\" WITH INHERIT FALSE, SET FALSE;"));
         assert!(ddl.contains("ALTER ROLE \"rt_Alice\" SET work_mem TO '64MB';"));
-        assert!(ddl.contains("ALTER ROLE \"rt_Alice\" IN DATABASE demo SET search_path TO roles_test, public;"));
+        assert!(ddl.contains(
+            "ALTER ROLE \"rt_Alice\" IN DATABASE demo SET search_path TO roles_test, public;"
+        ));
         assert!(ddl.contains("COMMENT ON ROLE \"rt_Alice\"\n    IS 'Compte d''application';"));
     }
 
@@ -1157,22 +1212,36 @@ mod tests {
         let tpl = Templates::new();
         for ver in [90400, 90500, 150000, 160000, 170004] {
             let n = tpl
-                .render("roles", "nodes.sql", ver, minijinja::context! { show_system_roles => false })
+                .render(
+                    "roles",
+                    "nodes.sql",
+                    ver,
+                    minijinja::context! { show_system_roles => false },
+                )
                 .unwrap();
             assert!(n.contains("NOT LIKE 'pg\\_%'"));
             let n_all = tpl
-                .render("roles", "nodes.sql", ver, minijinja::context! { show_system_roles => true })
+                .render(
+                    "roles",
+                    "nodes.sql",
+                    ver,
+                    minijinja::context! { show_system_roles => true },
+                )
                 .unwrap();
             assert!(!n_all.contains("NOT LIKE"));
 
-            let p = tpl.render("roles", "properties.sql", ver, minijinja::context! { oid => 10 }).unwrap();
+            let p = tpl
+                .render("roles", "properties.sql", ver, minijinja::context! { oid => 10 })
+                .unwrap();
             if ver >= 90500 {
                 assert!(p.contains("r.rolbypassrls"));
             } else {
                 assert!(p.contains("'f' AS rolbypassrls"));
             }
 
-            let m = tpl.render("roles", "memberships.sql", ver, minijinja::context! { oid => 10 }).unwrap();
+            let m = tpl
+                .render("roles", "memberships.sql", ver, minijinja::context! { oid => 10 })
+                .unwrap();
             if ver >= 160000 {
                 assert!(m.contains("m.inherit_option"));
                 assert!(m.contains("m.set_option"));
@@ -1180,7 +1249,9 @@ mod tests {
                 assert!(m.contains("NULL::text AS inherit_option"));
             }
 
-            let v = tpl.render("roles", "variables.sql", ver, minijinja::context! { oid => 10 }).unwrap();
+            let v = tpl
+                .render("roles", "variables.sql", ver, minijinja::context! { oid => 10 })
+                .unwrap();
             assert!(v.contains("pg_db_role_setting"));
 
             for kind in ["table", "view", "mview", "sequence", "function", "schema", "database"] {
@@ -1220,12 +1291,14 @@ mod tests {
         }
 
         fn select_node(app: &mut App, pred: impl Fn(&crate::app::Node) -> bool) -> usize {
-            let idx = app.nodes.iter().position(pred).expect("nœud attendu introuvable dans l'arbre");
+            let idx =
+                app.nodes.iter().position(pred).expect("nœud attendu introuvable dans l'arbre");
             app.selected = idx;
             idx
         }
 
-        let server = Server { group: None,
+        let server = Server {
+            group: None,
             name: "test".into(),
             host: "localhost".into(),
             port: crate::testenv::port(),
@@ -1344,7 +1417,8 @@ mod tests {
             !app.nodes.iter().any(|n| n.kind.is_role() && n.label.starts_with("pg_")),
             "les rôles pg_* doivent être masqués par défaut"
         );
-        let alice_idx = select_node(&mut app, |n| n.kind == NodeKind::LoginRole && n.label == "rt_alice");
+        let alice_idx =
+            select_node(&mut app, |n| n.kind == NodeKind::LoginRole && n.label == "rt_alice");
         assert!(app.nodes.iter().any(|n| n.kind == NodeKind::GroupRole && n.label == "rt_group"));
         terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
 
@@ -1375,7 +1449,10 @@ mod tests {
             assert!(member_of.contains("rt_noinh"), "{member_of}");
         }
         assert_eq!(prop("Paramètre").as_deref(), Some("work_mem = 32MB"));
-        assert_eq!(prop("Paramètre (base demo)").as_deref(), Some("search_path = roles_test, public"));
+        assert_eq!(
+            prop("Paramètre (base demo)").as_deref(),
+            Some("search_path = roles_test, public")
+        );
         assert_eq!(prop("Commentaire").as_deref(), Some("Rôle de test applicatif"));
 
         // `p` sur rt_group : « Membres » liste rt_alice.
@@ -1400,14 +1477,20 @@ mod tests {
         assert!(ddl.contains("CONNECTION LIMIT 7"));
         // Avant PG 16, rt_noinh est un membre ordinaire : regroupé avec rt_group.
         let pg16 = crate::testenv::major().is_none_or(|v| v >= 16);
-        let simple = if pg16 { "GRANT rt_group TO rt_alice;" } else { "GRANT rt_group, rt_noinh TO rt_alice;" };
+        let simple = if pg16 {
+            "GRANT rt_group TO rt_alice;"
+        } else {
+            "GRANT rt_group, rt_noinh TO rt_alice;"
+        };
         assert!(ddl.contains(simple), "{ddl}");
         assert!(ddl.contains("GRANT rt_admin_grp TO rt_alice WITH ADMIN OPTION;"));
         if pg16 {
             assert!(ddl.contains("GRANT rt_noinh TO rt_alice WITH INHERIT FALSE, SET FALSE;"));
         }
         assert!(ddl.contains("ALTER ROLE rt_alice SET work_mem TO '32MB';"));
-        assert!(ddl.contains("ALTER ROLE rt_alice IN DATABASE demo SET search_path TO roles_test, public;"));
+        assert!(ddl.contains(
+            "ALTER ROLE rt_alice IN DATABASE demo SET search_path TO roles_test, public;"
+        ));
         assert!(ddl.contains("COMMENT ON ROLE rt_alice"));
 
         // Rejouer le DDL généré (sous un nom cloné) dans une transaction annulée : prouve sa validité SQL.
@@ -1427,16 +1510,25 @@ mod tests {
         app.on_key(key(KeyCode::Char('g')));
         wait_idle(&mut app);
         assert!(app.result().columns.contains(&"Bénéficiaire".to_string()));
-        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("PUBLIC") && r[1].as_deref().unwrap().contains("CONNECT")));
+        assert!(
+            app.result().rows.iter().any(|r| r[0].as_deref() == Some("PUBLIC")
+                && r[1].as_deref().unwrap().contains("CONNECT"))
+        );
 
         // Déplier demo -> schéma `roles_test`
         app.selected = demo_idx;
         app.on_key(key(KeyCode::Right));
         wait_idle(&mut app);
-        let schema_idx = select_node(&mut app, |n| n.kind == NodeKind::Schema && n.label == "roles_test");
+        let schema_idx =
+            select_node(&mut app, |n| n.kind == NodeKind::Schema && n.label == "roles_test");
         app.on_key(key(KeyCode::Char('g')));
         wait_idle(&mut app);
-        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("rt_group") && r[1].as_deref() == Some("USAGE")));
+        assert!(
+            app.result()
+                .rows
+                .iter()
+                .any(|r| r[0].as_deref() == Some("rt_group") && r[1].as_deref() == Some("USAGE"))
+        );
         assert!(app.result().rows.iter().any(|r| {
             r[0].as_deref() == Some("rt_alice")
                 && r[1].as_deref() == Some("CREATE")
@@ -1449,43 +1541,67 @@ mod tests {
         wait_idle(&mut app);
 
         // Table `docs` (droits table + colonne + GRANT OPTION + PUBLIC)
-        select_node(&mut app, |n| n.kind == NodeKind::Folder(Coll::Tables) && n.schema.as_deref() == Some("roles_test"));
+        select_node(&mut app, |n| {
+            n.kind == NodeKind::Folder(Coll::Tables) && n.schema.as_deref() == Some("roles_test")
+        });
         app.on_key(key(KeyCode::Right));
         wait_idle(&mut app);
         select_node(&mut app, |n| n.kind == NodeKind::Table && n.label == "docs");
         app.on_key(key(KeyCode::Char('g')));
         wait_idle(&mut app);
         assert_eq!(app.result().columns[0], "Colonne");
-        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("(objet)") && r[1].as_deref() == Some("PUBLIC") && r[2].as_deref() == Some("SELECT")));
-        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("(objet)") && r[1].as_deref() == Some("rt_alice") && r[2].as_deref() == Some("INSERT, UPDATE") && r[3].as_deref() == Some("oui")));
-        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("titre") && r[1].as_deref() == Some("rt_group") && r[2].as_deref() == Some("SELECT")));
+        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("(objet)")
+            && r[1].as_deref() == Some("PUBLIC")
+            && r[2].as_deref() == Some("SELECT")));
+        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("(objet)")
+            && r[1].as_deref() == Some("rt_alice")
+            && r[2].as_deref() == Some("INSERT, UPDATE")
+            && r[3].as_deref() == Some("oui")));
+        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("titre")
+            && r[1].as_deref() == Some("rt_group")
+            && r[2].as_deref() == Some("SELECT")));
 
         // Vue `docs_v`
-        select_node(&mut app, |n| n.kind == NodeKind::Folder(Coll::Views) && n.schema.as_deref() == Some("roles_test"));
+        select_node(&mut app, |n| {
+            n.kind == NodeKind::Folder(Coll::Views) && n.schema.as_deref() == Some("roles_test")
+        });
         app.on_key(key(KeyCode::Right));
         wait_idle(&mut app);
         select_node(&mut app, |n| n.kind == NodeKind::View && n.label == "docs_v");
         app.on_key(key(KeyCode::Char('g')));
         wait_idle(&mut app);
-        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("rt_group") && r[1].as_deref() == Some("SELECT")));
+        assert!(
+            app.result()
+                .rows
+                .iter()
+                .any(|r| r[0].as_deref() == Some("rt_group") && r[1].as_deref() == Some("SELECT"))
+        );
 
         // Séquence `docs_seq`
-        select_node(&mut app, |n| n.kind == NodeKind::Folder(Coll::Sequences) && n.schema.as_deref() == Some("roles_test"));
+        select_node(&mut app, |n| {
+            n.kind == NodeKind::Folder(Coll::Sequences) && n.schema.as_deref() == Some("roles_test")
+        });
         app.on_key(key(KeyCode::Right));
         wait_idle(&mut app);
         select_node(&mut app, |n| n.kind == NodeKind::Sequence && n.label == "docs_seq");
         app.on_key(key(KeyCode::Char('g')));
         wait_idle(&mut app);
-        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("rt_alice") && r[1].as_deref() == Some("SELECT, USAGE")));
+        assert!(app.result().rows.iter().any(
+            |r| r[0].as_deref() == Some("rt_alice") && r[1].as_deref() == Some("SELECT, USAGE")
+        ));
 
         // Fonction `docs_fn(integer)`
-        select_node(&mut app, |n| n.kind == NodeKind::Folder(Coll::Functions) && n.schema.as_deref() == Some("roles_test"));
+        select_node(&mut app, |n| {
+            n.kind == NodeKind::Folder(Coll::Functions) && n.schema.as_deref() == Some("roles_test")
+        });
         app.on_key(key(KeyCode::Right));
         wait_idle(&mut app);
         select_node(&mut app, |n| n.kind == NodeKind::Function && n.label.starts_with("docs_fn("));
         app.on_key(key(KeyCode::Char('g')));
         wait_idle(&mut app);
-        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("rt_alice") && r[1].as_deref() == Some("EXECUTE") && r[2].as_deref() == Some("oui")));
+        assert!(app.result().rows.iter().any(|r| r[0].as_deref() == Some("rt_alice")
+            && r[1].as_deref() == Some("EXECUTE")
+            && r[2].as_deref() == Some("oui")));
         assert!(!app.result().rows.iter().any(|r| r[0].as_deref() == Some("PUBLIC")));
 
         terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();

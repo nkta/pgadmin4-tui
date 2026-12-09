@@ -41,8 +41,14 @@ pub struct NewColumn {
 /// Une modification du diagramme.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ErdEdit {
-    AddTable { table: TableKey, with_id: bool },
-    AddColumn { table: TableKey, col: NewColumn },
+    AddTable {
+        table: TableKey,
+        with_id: bool,
+    },
+    AddColumn {
+        table: TableKey,
+        col: NewColumn,
+    },
     AddForeignKey {
         table: TableKey,
         name: String,
@@ -52,9 +58,17 @@ pub enum ErdEdit {
         target: TableKey,
         target_cols: Vec<String>,
     },
-    DropTable { table: TableKey },
-    DropColumn { table: TableKey, col: String },
-    DropForeignKey { table: TableKey, name: String },
+    DropTable {
+        table: TableKey,
+    },
+    DropColumn {
+        table: TableKey,
+        col: String,
+    },
+    DropForeignKey {
+        table: TableKey,
+        name: String,
+    },
 }
 
 impl ErdEdit {
@@ -62,7 +76,9 @@ impl ErdEdit {
         match self {
             Self::AddTable { table, .. } => format!("table {} ajoutée", table.1),
             Self::AddColumn { table, col } => format!("colonne {}.{} ajoutée", table.1, col.name),
-            Self::AddForeignKey { table, target, .. } => format!("relation {} → {} ajoutée", table.1, target.1),
+            Self::AddForeignKey { table, target, .. } => {
+                format!("relation {} → {} ajoutée", table.1, target.1)
+            }
             Self::DropTable { table } => format!("table {} supprimée", table.1),
             Self::DropColumn { table, col } => format!("colonne {}.{col} supprimée", table.1),
             Self::DropForeignKey { name, .. } => format!("relation {name} supprimée"),
@@ -86,14 +102,28 @@ pub fn apply_edit(d: &mut ErdDiagram, edit: &ErdEdit) -> Result<(), String> {
                 return Err("Nom de table vide.".into());
             }
             if find_table(d, table).is_some() {
-                return Err(format!("La table {}.{} existe déjà dans le diagramme.", table.0, table.1));
+                return Err(format!(
+                    "La table {}.{} existe déjà dans le diagramme.",
+                    table.0, table.1
+                ));
             }
             let columns = if *with_id {
-                vec![ErdColumn { name: "id".into(), data_type: "bigint".into(), not_null: true, is_pk: true, is_fk: false }]
+                vec![ErdColumn {
+                    name: "id".into(),
+                    data_type: "bigint".into(),
+                    not_null: true,
+                    is_pk: true,
+                    is_fk: false,
+                }]
             } else {
                 Vec::new()
             };
-            d.tables.push(ErdTable { oid: 0, schema: table.0.clone(), name: table.1.clone(), columns });
+            d.tables.push(ErdTable {
+                oid: 0,
+                schema: table.0.clone(),
+                name: table.1.clone(),
+                columns,
+            });
         }
         ErdEdit::AddColumn { table, col } => {
             let ti = find_table(d, table).ok_or("Table introuvable.")?;
@@ -147,10 +177,16 @@ pub fn apply_edit(d: &mut ErdDiagram, edit: &ErdEdit) -> Result<(), String> {
                 };
                 col.is_fk = true;
             }
-            let fcols: Vec<&ErdColumn> =
-                cols.iter().filter_map(|c| d.tables[from].columns.iter().find(|x| &x.name == c)).collect();
-            let pk: BTreeSet<&str> =
-                d.tables[from].columns.iter().filter(|c| c.is_pk).map(|c| c.name.as_str()).collect();
+            let fcols: Vec<&ErdColumn> = cols
+                .iter()
+                .filter_map(|c| d.tables[from].columns.iter().find(|x| &x.name == c))
+                .collect();
+            let pk: BTreeSet<&str> = d.tables[from]
+                .columns
+                .iter()
+                .filter(|c| c.is_pk)
+                .map(|c| c.name.as_str())
+                .collect();
             let local: BTreeSet<&str> = cols.iter().map(String::as_str).collect();
             let fk = ErdForeignKey {
                 name: name.clone(),
@@ -185,7 +221,8 @@ pub fn apply_edit(d: &mut ErdDiagram, edit: &ErdEdit) -> Result<(), String> {
                 return Err(format!("Colonne « {col} » introuvable."));
             }
             d.foreign_keys.retain(|fk| {
-                !(fk.from_table == ti && fk.from_cols.contains(col) || fk.to_table == ti && fk.to_cols.contains(col))
+                !(fk.from_table == ti && fk.from_cols.contains(col)
+                    || fk.to_table == ti && fk.to_cols.contains(col))
             });
             refresh_fk_flags(d);
         }
@@ -230,7 +267,11 @@ pub fn filter_tables(d: &ErdDiagram, keep: &HashSet<TableKey>) -> ErdDiagram {
         .foreign_keys
         .iter()
         .filter_map(|fk| {
-            Some(ErdForeignKey { from_table: *map.get(&fk.from_table)?, to_table: *map.get(&fk.to_table)?, ..fk.clone() })
+            Some(ErdForeignKey {
+                from_table: *map.get(&fk.from_table)?,
+                to_table: *map.get(&fk.to_table)?,
+                ..fk.clone()
+            })
         })
         .collect();
     ErdDiagram { tables, foreign_keys, ..d.clone() }
@@ -258,8 +299,11 @@ fn column_sql(c: &ErdColumn, extra: Option<&String>) -> String {
 
 fn create_table_sql(t: &ErdTable, extras: &HashMap<(TableKey, String), String>) -> String {
     let key = key_of(t);
-    let mut lines: Vec<String> =
-        t.columns.iter().map(|c| format!("    {}", column_sql(c, extras.get(&(key.clone(), c.name.clone()))))).collect();
+    let mut lines: Vec<String> = t
+        .columns
+        .iter()
+        .map(|c| format!("    {}", column_sql(c, extras.get(&(key.clone(), c.name.clone())))))
+        .collect();
     let pk: Vec<String> = t.columns.iter().filter(|c| c.is_pk).map(|c| c.name.clone()).collect();
     if !pk.is_empty() {
         lines.push(format!("    PRIMARY KEY ({})", idents(&pk)));
@@ -298,19 +342,29 @@ pub fn full_sql(d: &ErdDiagram, extras: &HashMap<(TableKey, String), String>) ->
 }
 
 /// Script des différences entre le diagramme chargé et le diagramme modifié.
-pub fn diff_sql(base: &ErdDiagram, cur: &ErdDiagram, extras: &HashMap<(TableKey, String), String>) -> String {
+pub fn diff_sql(
+    base: &ErdDiagram,
+    cur: &ErdDiagram,
+    extras: &HashMap<(TableKey, String), String>,
+) -> String {
     let base_keys: HashSet<TableKey> = base.tables.iter().map(key_of).collect();
     let cur_keys: HashSet<TableKey> = cur.tables.iter().map(key_of).collect();
-    let fk_id = |d: &ErdDiagram, fk: &ErdForeignKey| (key_of(&d.tables[fk.from_table]), fk.name.clone());
-    let base_fks: HashSet<(TableKey, String)> = base.foreign_keys.iter().map(|f| fk_id(base, f)).collect();
-    let cur_fks: HashSet<(TableKey, String)> = cur.foreign_keys.iter().map(|f| fk_id(cur, f)).collect();
+    let fk_id =
+        |d: &ErdDiagram, fk: &ErdForeignKey| (key_of(&d.tables[fk.from_table]), fk.name.clone());
+    let base_fks: HashSet<(TableKey, String)> =
+        base.foreign_keys.iter().map(|f| fk_id(base, f)).collect();
+    let cur_fks: HashSet<(TableKey, String)> =
+        cur.foreign_keys.iter().map(|f| fk_id(cur, f)).collect();
 
     let mut sections: Vec<(&str, Vec<String>)> = Vec::new();
     // 1. Relations supprimées (sauf celles d'une table supprimée : DROP TABLE s'en charge).
     let drop_fks: Vec<String> = base
         .foreign_keys
         .iter()
-        .filter(|f| !cur_fks.contains(&fk_id(base, f)) && cur_keys.contains(&key_of(&base.tables[f.from_table])))
+        .filter(|f| {
+            !cur_fks.contains(&fk_id(base, f))
+                && cur_keys.contains(&key_of(&base.tables[f.from_table]))
+        })
         .map(|f| {
             format!(
                 "ALTER TABLE {} DROP CONSTRAINT {};",
@@ -328,7 +382,11 @@ pub fn diff_sql(base: &ErdDiagram, cur: &ErdDiagram, extras: &HashMap<(TableKey,
         let Some(bt) = base.tables.iter().find(|b| key_of(b) == key) else { continue };
         for bc in &bt.columns {
             if !t.columns.iter().any(|c| c.name == bc.name) {
-                drop_cols.push(format!("ALTER TABLE {} DROP COLUMN {};", fq(&key), quote_ident(&bc.name)));
+                drop_cols.push(format!(
+                    "ALTER TABLE {} DROP COLUMN {};",
+                    fq(&key),
+                    quote_ident(&bc.name)
+                ));
             }
         }
         let mut new_pk = Vec::new();
@@ -345,7 +403,11 @@ pub fn diff_sql(base: &ErdDiagram, cur: &ErdDiagram, extras: &HashMap<(TableKey,
             }
         }
         if !new_pk.is_empty() {
-            add_cols.push(format!("ALTER TABLE {} ADD PRIMARY KEY ({});", fq(&key), idents(&new_pk)));
+            add_cols.push(format!(
+                "ALTER TABLE {} ADD PRIMARY KEY ({});",
+                fq(&key),
+                idents(&new_pk)
+            ));
         }
     }
     sections.push(("Suppression de colonnes", drop_cols));
@@ -367,8 +429,12 @@ pub fn diff_sql(base: &ErdDiagram, cur: &ErdDiagram, extras: &HashMap<(TableKey,
     sections.push(("Nouvelles tables", create));
     sections.push(("Nouvelles colonnes", add_cols));
     // 5. Nouvelles relations.
-    let add_fks: Vec<String> =
-        cur.foreign_keys.iter().filter(|f| !base_fks.contains(&fk_id(cur, f))).map(|f| fk_sql(cur, f)).collect();
+    let add_fks: Vec<String> = cur
+        .foreign_keys
+        .iter()
+        .filter(|f| !base_fks.contains(&fk_id(cur, f)))
+        .map(|f| fk_sql(cur, f))
+        .collect();
     sections.push(("Nouvelles relations", add_fks));
 
     let mut out = format!(
@@ -543,7 +609,10 @@ impl ErdEditor {
         apply_edit(&mut d, &edit)?;
         let label = edit.label();
         self.edits.push(edit);
-        Ok(format!("{label} · {} modification(s) · g : SQL des modifications · u : annuler", self.edits.len()))
+        Ok(format!(
+            "{label} · {} modification(s) · g : SQL des modifications · u : annuler",
+            self.edits.len()
+        ))
     }
 
     /// Touches d'édition. `selected` = table surlignée dans la vue.
@@ -551,7 +620,9 @@ impl ErdEditor {
         if self.form.is_some() {
             return self.on_form_key(key);
         }
-        if key.modifiers.contains(KeyModifiers::CONTROL) || key.modifiers.contains(KeyModifiers::ALT) {
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            || key.modifiers.contains(KeyModifiers::ALT)
+        {
             return EditOutcome::NotHandled;
         }
         let Some(cur) = self.current() else {
@@ -559,7 +630,8 @@ impl ErdEditor {
         };
         match key.code {
             KeyCode::Char('a') => {
-                let schema = selected.as_ref().map(|s| s.0.clone()).unwrap_or_else(|| default_schema(&cur));
+                let schema =
+                    selected.as_ref().map(|s| s.0.clone()).unwrap_or_else(|| default_schema(&cur));
                 self.form = Some(ErdForm {
                     kind: FormKind::Table,
                     table: None,
@@ -574,7 +646,9 @@ impl ErdEditor {
                 EditOutcome::Handled(None)
             }
             KeyCode::Char('c') => {
-                let Some(t) = selected else { return EditOutcome::Handled(Some("Aucune table surlignée.".into())) };
+                let Some(t) = selected else {
+                    return EditOutcome::Handled(Some("Aucune table surlignée.".into()));
+                };
                 self.form = Some(ErdForm {
                     kind: FormKind::Column,
                     table: Some(t),
@@ -591,8 +665,11 @@ impl ErdEditor {
                 EditOutcome::Handled(None)
             }
             KeyCode::Char('f') => {
-                let Some(t) = selected else { return EditOutcome::Handled(Some("Aucune table surlignée.".into())) };
-                let targets: Vec<String> = cur.tables.iter().map(|x| format!("{}.{}", x.schema, x.name)).collect();
+                let Some(t) = selected else {
+                    return EditOutcome::Handled(Some("Aucune table surlignée.".into()));
+                };
+                let targets: Vec<String> =
+                    cur.tables.iter().map(|x| format!("{}.{}", x.schema, x.name)).collect();
                 let Some(ti) = find_table(&cur, &t) else { return EditOutcome::Handled(None) };
                 let mut cols: Vec<String> = vec!["(nouvelle colonne <cible>_id)".into()];
                 cols.extend(cur.tables[ti].columns.iter().map(|c| c.name.clone()));
@@ -611,33 +688,53 @@ impl ErdEditor {
                 EditOutcome::Handled(None)
             }
             KeyCode::Char('x') => {
-                let Some(t) = selected else { return EditOutcome::Handled(Some("Aucune table surlignée.".into())) };
+                let Some(t) = selected else {
+                    return EditOutcome::Handled(Some("Aucune table surlignée.".into()));
+                };
                 let Some(ti) = find_table(&cur, &t) else { return EditOutcome::Handled(None) };
                 let mut items = vec![format!("la table {}", t.1)];
                 items.extend(cur.tables[ti].columns.iter().map(|c| format!("colonne {}", c.name)));
                 items.extend(
-                    cur.foreign_keys.iter().filter(|f| f.from_table == ti).map(|f| format!("relation {}", f.name)),
+                    cur.foreign_keys
+                        .iter()
+                        .filter(|f| f.from_table == ti)
+                        .map(|f| format!("relation {}", f.name)),
                 );
                 self.form = Some(ErdForm {
                     kind: FormKind::Drop,
                     table: Some(t),
-                    fields: vec![Field::choice("Supprimer", items, 0, "←/→ choisir · Entrée : supprimer")],
+                    fields: vec![Field::choice(
+                        "Supprimer",
+                        items,
+                        0,
+                        "←/→ choisir · Entrée : supprimer",
+                    )],
                     cursor: 0,
                     error: None,
                 });
                 EditOutcome::Handled(None)
             }
             KeyCode::Char('u') => match self.edits.pop() {
-                Some(e) => EditOutcome::Changed(format!("Annulé : {} · reste {}", e.label(), self.edits.len())),
+                Some(e) => EditOutcome::Changed(format!(
+                    "Annulé : {} · reste {}",
+                    e.label(),
+                    self.edits.len()
+                )),
                 None => EditOutcome::Handled(Some("Aucune modification à annuler.".into())),
             },
             KeyCode::Char('g') => {
                 let base = self.base.as_ref().expect("base");
-                EditOutcome::Sql { title: format!("ERD SQL modifs · {}", base.short_name()), content: diff_sql(base, &cur, &self.extras) }
+                EditOutcome::Sql {
+                    title: format!("ERD SQL modifs · {}", base.short_name()),
+                    content: diff_sql(base, &cur, &self.extras),
+                }
             }
             KeyCode::Char('s') => {
                 let d = self.displayed().unwrap_or(cur);
-                EditOutcome::Sql { title: format!("ERD SQL · {}", d.short_name()), content: full_sql(&d, &self.extras) }
+                EditOutcome::Sql {
+                    title: format!("ERD SQL · {}", d.short_name()),
+                    content: full_sql(&d, &self.extras),
+                }
             }
             KeyCode::Char(' ') => {
                 let Some(t) = selected else { return EditOutcome::Handled(None) };
@@ -648,14 +745,22 @@ impl ErdEditor {
                     self.marked.insert(t);
                     m
                 };
-                EditOutcome::Changed(format!("{msg} · {} marquée(s) · v : n'afficher qu'elles", self.marked.len()))
+                EditOutcome::Changed(format!(
+                    "{msg} · {} marquée(s) · v : n'afficher qu'elles",
+                    self.marked.len()
+                ))
             }
             KeyCode::Char('v') => {
                 if self.marked.is_empty() {
-                    return EditOutcome::Handled(Some("Aucune table marquée (Espace pour marquer).".into()));
+                    return EditOutcome::Handled(Some(
+                        "Aucune table marquée (Espace pour marquer).".into(),
+                    ));
                 }
                 self.only_marked = true;
-                EditOutcome::Changed(format!("Affichage limité à {} table(s) marquée(s) · V : tout afficher", self.marked.len()))
+                EditOutcome::Changed(format!(
+                    "Affichage limité à {} table(s) marquée(s) · V : tout afficher",
+                    self.marked.len()
+                ))
             }
             KeyCode::Char('V') => {
                 self.only_marked = false;
@@ -679,13 +784,21 @@ impl ErdEditor {
             code => {
                 let field = &mut form.fields[form.cursor];
                 match (&mut field.value, code) {
-                    (FieldValue::Text(s), KeyCode::Char('u')) if key.modifiers.contains(KeyModifiers::CONTROL) => s.clear(),
+                    (FieldValue::Text(s), KeyCode::Char('u'))
+                        if key.modifiers.contains(KeyModifiers::CONTROL) =>
+                    {
+                        s.clear()
+                    }
                     (FieldValue::Text(s), KeyCode::Char(c)) => s.push(c),
                     (FieldValue::Text(s), KeyCode::Backspace) => {
                         s.pop();
                     }
-                    (FieldValue::Bool(b), KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right) => *b = !*b,
-                    (FieldValue::Choice(items, i), KeyCode::Right | KeyCode::Char(' ')) if !items.is_empty() => {
+                    (FieldValue::Bool(b), KeyCode::Char(' ') | KeyCode::Left | KeyCode::Right) => {
+                        *b = !*b
+                    }
+                    (FieldValue::Choice(items, i), KeyCode::Right | KeyCode::Char(' '))
+                        if !items.is_empty() =>
+                    {
                         *i = (*i + 1) % items.len()
                     }
                     (FieldValue::Choice(items, i), KeyCode::Left) if !items.is_empty() => {
@@ -702,7 +815,10 @@ impl ErdEditor {
         let form = self.form.clone().expect("form");
         let f = &form.fields;
         let edit = match form.kind {
-            FormKind::Table => Ok(ErdEdit::AddTable { table: (f[1].as_text(), f[0].as_text()), with_id: f[2].as_bool() }),
+            FormKind::Table => Ok(ErdEdit::AddTable {
+                table: (f[1].as_text(), f[0].as_text()),
+                with_id: f[2].as_bool(),
+            }),
             FormKind::Column => {
                 let table = form.table.clone().expect("table");
                 let default = f[4].as_text();
@@ -731,10 +847,13 @@ impl ErdEditor {
             }
         };
         let extra = match &edit {
-            Ok(ErdEdit::AddTable { table, with_id: true }) => {
-                Some(((table.clone(), "id".to_string()), "GENERATED ALWAYS AS IDENTITY".to_string()))
+            Ok(ErdEdit::AddTable { table, with_id: true }) => Some((
+                (table.clone(), "id".to_string()),
+                "GENERATED ALWAYS AS IDENTITY".to_string(),
+            )),
+            Ok(ErdEdit::AddColumn { table, col }) => {
+                col.extra.clone().map(|e| ((table.clone(), col.name.clone()), e))
             }
-            Ok(ErdEdit::AddColumn { table, col }) => col.extra.clone().map(|e| ((table.clone(), col.name.clone()), e)),
             _ => None,
         };
         match edit.and_then(|e| self.push(e)) {
@@ -757,19 +876,32 @@ impl ErdEditor {
     fn fk_edit(&self, form: &ErdForm) -> Result<ErdEdit, String> {
         let cur = self.current().ok_or("Aucun diagramme.")?;
         let table = form.table.clone().ok_or("Aucune table.")?;
-        let FieldValue::Choice(_, ti) = form.fields[0].value else { return Err("Table cible ?".into()) };
+        let FieldValue::Choice(_, ti) = form.fields[0].value else {
+            return Err("Table cible ?".into());
+        };
         let target_t = cur.tables.get(ti).ok_or("Table cible introuvable.")?;
         let target = key_of(target_t);
-        let target_cols: Vec<String> = target_t.columns.iter().filter(|c| c.is_pk).map(|c| c.name.clone()).collect();
+        let target_cols: Vec<String> =
+            target_t.columns.iter().filter(|c| c.is_pk).map(|c| c.name.clone()).collect();
         if target_cols.is_empty() {
-            return Err(format!("{} n'a pas de clé primaire : impossible de la référencer.", target.1));
+            return Err(format!(
+                "{} n'a pas de clé primaire : impossible de la référencer.",
+                target.1
+            ));
         }
-        let FieldValue::Choice(ref cols, ci) = form.fields[1].value else { return Err("Colonne ?".into()) };
+        let FieldValue::Choice(ref cols, ci) = form.fields[1].value else {
+            return Err("Colonne ?".into());
+        };
         let (cols, create_col) = if ci == 0 {
             if target_cols.len() > 1 {
                 return Err("Clé primaire composite : choisir une colonne locale existante.".into());
             }
-            let ty = target_t.columns.iter().find(|c| c.is_pk).map(|c| c.data_type.clone()).unwrap_or_default();
+            let ty = target_t
+                .columns
+                .iter()
+                .find(|c| c.is_pk)
+                .map(|c| c.data_type.clone())
+                .unwrap_or_default();
             let ty = match ty.as_str() {
                 "serial" => "integer".to_string(),
                 "bigserial" => "bigint".to_string(),
@@ -793,10 +925,15 @@ impl ErdEditor {
     pub fn status_line(&self) -> Option<String> {
         let mut parts = Vec::new();
         if !self.edits.is_empty() {
-            parts.push(format!("✎ {} modification(s) non appliquée(s) (g : SQL)", self.edits.len()));
+            parts
+                .push(format!("✎ {} modification(s) non appliquée(s) (g : SQL)", self.edits.len()));
         }
         if !self.marked.is_empty() {
-            parts.push(format!("{} marquée(s){}", self.marked.len(), if self.only_marked { ", filtre actif" } else { "" }));
+            parts.push(format!(
+                "{} marquée(s){}",
+                self.marked.len(),
+                if self.only_marked { ", filtre actif" } else { "" }
+            ));
         }
         (!parts.is_empty()).then(|| parts.join(" · "))
     }
@@ -804,7 +941,9 @@ impl ErdEditor {
 
 fn default_schema(d: &ErdDiagram) -> String {
     match &d.scope {
-        crate::erd::ErdScope::Schema { schema } | crate::erd::ErdScope::Table { schema, .. } => schema.clone(),
+        crate::erd::ErdScope::Schema { schema } | crate::erd::ErdScope::Table { schema, .. } => {
+            schema.clone()
+        }
     }
 }
 
@@ -812,13 +951,21 @@ fn default_schema(d: &ErdDiagram) -> String {
 pub fn draw_form(f: &mut Frame, form: &ErdForm, area: Rect) {
     let w = 72.min(area.width);
     let h = (form.fields.len() as u16 * 2 + 5).min(area.height);
-    let popup = Rect { x: area.x + (area.width - w) / 2, y: area.y + (area.height - h) / 2, width: w, height: h };
+    let popup = Rect {
+        x: area.x + (area.width - w) / 2,
+        y: area.y + (area.height - h) / 2,
+        width: w,
+        height: h,
+    };
     f.render_widget(Clear, popup);
     let block = Block::bordered()
         .border_type(BorderType::Thick)
         .border_style(Style::default().fg(Color::Green))
         .title(form.title())
-        .title_bottom(Line::from(" ↑↓ champ · Entrée : valider · Échap : annuler ").style(Style::default().fg(Color::Gray)));
+        .title_bottom(
+            Line::from(" ↑↓ champ · Entrée : valider · Échap : annuler ")
+                .style(Style::default().fg(Color::Gray)),
+        );
     let inner = block.inner(popup);
     f.render_widget(block, popup);
     let mut lines = Vec::new();
@@ -838,7 +985,9 @@ pub fn draw_form(f: &mut Frame, form: &ErdForm, area: Rect) {
                 }
             }
             FieldValue::Bool(b) => if *b { "☑ oui" } else { "☐ non" }.to_string(),
-            FieldValue::Choice(items, idx) => format!("◂ {} ▸", items.get(*idx).map(String::as_str).unwrap_or("")),
+            FieldValue::Choice(items, idx) => {
+                format!("◂ {} ▸", items.get(*idx).map(String::as_str).unwrap_or(""))
+            }
         };
         lines.push(Line::from(vec![
             Span::styled(format!(" {} ", field.label), label_style),
@@ -852,7 +1001,10 @@ pub fn draw_form(f: &mut Frame, form: &ErdForm, area: Rect) {
         });
     }
     if let Some(e) = &form.error {
-        lines.push(Line::styled(format!(" ⚠ {e}"), Style::default().fg(Color::LightRed).add_modifier(Modifier::BOLD)));
+        lines.push(Line::styled(
+            format!(" ⚠ {e}"),
+            Style::default().fg(Color::LightRed).add_modifier(Modifier::BOLD),
+        ));
     }
     f.render_widget(Paragraph::new(lines), inner);
 }
@@ -872,8 +1024,18 @@ mod tests {
             db: "demo".into(),
             scope: ErdScope::Schema { schema: "ventes".into() },
             tables: vec![
-                ErdTable { oid: 1, schema: "ventes".into(), name: "clients".into(), columns: vec![c("id", "integer", true), c("nom", "text", false)] },
-                ErdTable { oid: 2, schema: "ventes".into(), name: "commandes".into(), columns: vec![c("id", "integer", true), c("client_id", "integer", false)] },
+                ErdTable {
+                    oid: 1,
+                    schema: "ventes".into(),
+                    name: "clients".into(),
+                    columns: vec![c("id", "integer", true), c("nom", "text", false)],
+                },
+                ErdTable {
+                    oid: 2,
+                    schema: "ventes".into(),
+                    name: "commandes".into(),
+                    columns: vec![c("id", "integer", true), c("client_id", "integer", false)],
+                },
             ],
             foreign_keys: vec![ErdForeignKey {
                 name: "commandes_client_id_fkey".into(),
@@ -899,12 +1061,24 @@ mod tests {
         ed.extras.insert((k("produits"), "id".into()), "GENERATED ALWAYS AS IDENTITY".into());
         ed.push(ErdEdit::AddColumn {
             table: k("produits"),
-            col: NewColumn { name: "libellé".into(), data_type: "text".into(), not_null: true, pk: false, extra: None },
+            col: NewColumn {
+                name: "libellé".into(),
+                data_type: "text".into(),
+                not_null: true,
+                pk: false,
+                extra: None,
+            },
         })
         .unwrap();
         ed.push(ErdEdit::AddColumn {
             table: k("clients"),
-            col: NewColumn { name: "ville".into(), data_type: "text".into(), not_null: false, pk: false, extra: None },
+            col: NewColumn {
+                name: "ville".into(),
+                data_type: "text".into(),
+                not_null: false,
+                pk: false,
+                extra: None,
+            },
         })
         .unwrap();
         ed.push(ErdEdit::AddForeignKey {
@@ -916,13 +1090,27 @@ mod tests {
             target_cols: vec!["id".into()],
         })
         .unwrap();
-        ed.push(ErdEdit::DropForeignKey { table: k("commandes"), name: "commandes_client_id_fkey".into() }).unwrap();
+        ed.push(ErdEdit::DropForeignKey {
+            table: k("commandes"),
+            name: "commandes_client_id_fkey".into(),
+        })
+        .unwrap();
         // Erreurs lisibles.
-        assert!(ed.push(ErdEdit::AddTable { table: k("clients"), with_id: false }).unwrap_err().contains("existe déjà"));
+        assert!(
+            ed.push(ErdEdit::AddTable { table: k("clients"), with_id: false })
+                .unwrap_err()
+                .contains("existe déjà")
+        );
         assert!(
             ed.push(ErdEdit::AddColumn {
                 table: k("clients"),
-                col: NewColumn { name: "x".into(), data_type: "int".into(), not_null: false, pk: true, extra: None }
+                col: NewColumn {
+                    name: "x".into(),
+                    data_type: "int".into(),
+                    not_null: false,
+                    pk: true,
+                    extra: None
+                }
             })
             .unwrap_err()
             .contains("clé primaire")
@@ -944,7 +1132,8 @@ mod tests {
         ];
         let mut pos = 0;
         for e in expected {
-            let p = sql[pos..].find(e).unwrap_or_else(|| panic!("absent ou mal ordonné : {e}\n{sql}"));
+            let p =
+                sql[pos..].find(e).unwrap_or_else(|| panic!("absent ou mal ordonné : {e}\n{sql}"));
             pos += p + e.len();
         }
         // Annuler : la relation supprimée revient.
@@ -963,7 +1152,9 @@ mod tests {
         assert!(!cur.tables[0].columns[1].is_fk);
         let sql = diff_sql(ed.base.as_ref().unwrap(), &cur, &ed.extras);
         // La relation de commandes → clients doit tomber avant la table.
-        let d = sql.find("ALTER TABLE ventes.commandes DROP CONSTRAINT commandes_client_id_fkey;").unwrap();
+        let d = sql
+            .find("ALTER TABLE ventes.commandes DROP CONSTRAINT commandes_client_id_fkey;")
+            .unwrap();
         let t = sql.find("DROP TABLE ventes.clients;").unwrap();
         assert!(d < t);
         // Filtre : une seule table marquée, la relation disparaît.
@@ -980,13 +1171,21 @@ mod tests {
         let mut ed = ErdEditor::default();
         ed.reset(base());
         // Relation depuis « clients » : la cible par défaut est la 1re autre table (commandes).
-        assert!(matches!(ed.on_key(KeyEvent::from(KeyCode::Char('f')), Some(k("clients"))), EditOutcome::Handled(_)));
+        assert!(matches!(
+            ed.on_key(KeyEvent::from(KeyCode::Char('f')), Some(k("clients"))),
+            EditOutcome::Handled(_)
+        ));
         let out = ed.on_key(KeyEvent::from(KeyCode::Enter), None);
         assert!(matches!(out, EditOutcome::Changed(_)));
         let cur = ed.current().unwrap();
         let fk = cur.foreign_keys.last().unwrap();
         assert_eq!(fk.name, "clients_commandes_id_fkey");
         assert_eq!(fk.from_cols, ["commandes_id"]);
-        assert!(cur.tables[0].columns.iter().any(|c| c.name == "commandes_id" && c.data_type == "integer"));
+        assert!(
+            cur.tables[0]
+                .columns
+                .iter()
+                .any(|c| c.name == "commandes_id" && c.data_type == "integer")
+        );
     }
 }

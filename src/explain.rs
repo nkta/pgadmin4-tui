@@ -18,9 +18,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{
-    Block, BorderType, Clear, Paragraph, Row, Table, TableState, Wrap,
-};
+use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Row, Table, TableState, Wrap};
 use serde_json::{Map, Value};
 
 use crate::db::Db;
@@ -335,16 +333,13 @@ impl PlanNode {
                 }
             }
         }
-        if let Some(removed) = self.raw_properties.get("Rows Removed by Filter").and_then(Value::as_u64)
+        if let Some(removed) =
+            self.raw_properties.get("Rows Removed by Filter").and_then(Value::as_u64)
             && removed > 0
         {
             parts.push(format!("Filtrées : {removed}"));
         }
-        if parts.is_empty() {
-            None
-        } else {
-            Some(parts.join(" · "))
-        }
+        if parts.is_empty() { None } else { Some(parts.join(" · ")) }
     }
 
     /// Gravité liée au temps exclusif (ou au coût exclusif si estimation seule).
@@ -532,9 +527,7 @@ pub async fn fetch_explain(db: &Db, raw_sql: &str, analyze: bool) -> Result<Expl
     let explain_sql = build_explain_sql(&cleaned, analyze);
 
     let res = if needs_rollback {
-        db.run("BEGIN")
-            .await
-            .context("impossible de démarrer la transaction (BEGIN)")?;
+        db.run("BEGIN").await.context("impossible de démarrer la transaction (BEGIN)")?;
         let outcome = db.run(&explain_sql).await;
         let rollback = db.run("ROLLBACK").await;
         let res = outcome?;
@@ -695,11 +688,17 @@ fn tokenize_sql(sql: &str) -> Vec<Token> {
         if b.is_ascii_alphabetic() || b == b'_' {
             let start = i;
             i += 1;
-            while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'$') {
+            while i < len
+                && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'$')
+            {
                 i += 1;
             }
             // Préfixe de chaîne `E'...'` / `B'...'` / `X'...'` / `U&'...'`
-            if i < len && bytes[i] == b'\'' && i - start == 1 && matches!(bytes[start], b'e' | b'E' | b'b' | b'B' | b'x' | b'X' | b'n' | b'N') {
+            if i < len
+                && bytes[i] == b'\''
+                && i - start == 1
+                && matches!(bytes[start], b'e' | b'E' | b'b' | b'B' | b'x' | b'X' | b'n' | b'N')
+            {
                 continue;
             }
             let upper = sql[start..i].to_ascii_uppercase();
@@ -732,17 +731,17 @@ fn parse_dollar_tag(bytes: &[u8], start: usize) -> Option<usize> {
     while j < bytes.len() && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
         j += 1;
     }
-    if j < bytes.len() && bytes[j] == b'$' {
-        Some(j)
-    } else {
-        None
-    }
+    if j < bytes.len() && bytes[j] == b'$' { Some(j) } else { None }
 }
 
 // ---------- Parsing JSON & calcul des temps exclusifs ----------
 
 /// Parse la sortie JSON de `EXPLAIN (FORMAT JSON)` ou `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`.
-pub fn parse_explain_json(json_str: &str, analyzed: bool, rolled_back: bool) -> Result<ExplainPlan> {
+pub fn parse_explain_json(
+    json_str: &str,
+    analyzed: bool,
+    rolled_back: bool,
+) -> Result<ExplainPlan> {
     let value: Value =
         serde_json::from_str(json_str).context("impossible de lire le JSON du plan d'exécution")?;
 
@@ -761,19 +760,14 @@ pub fn parse_explain_json(json_str: &str, analyzed: bool, rolled_back: bool) -> 
 
     let planning_time_ms = root_obj.get("Planning Time").and_then(Value::as_f64);
     let execution_time_ms = root_obj.get("Execution Time").and_then(Value::as_f64);
-    let planning_buffers = root_obj
-        .get("Planning")
-        .and_then(Value::as_object)
-        .and_then(Buffers::from_map);
+    let planning_buffers =
+        root_obj.get("Planning").and_then(Value::as_object).and_then(Buffers::from_map);
 
     let triggers_time_ms = root_obj.get("Triggers").and_then(Value::as_array).and_then(|arr| {
         if arr.is_empty() {
             return None;
         }
-        let sum: f64 = arr
-            .iter()
-            .filter_map(|t| t.get("Time").and_then(Value::as_f64))
-            .sum();
+        let sum: f64 = arr.iter().filter_map(|t| t.get("Time").and_then(Value::as_f64)).sum();
         Some(sum)
     });
 
@@ -807,11 +801,8 @@ pub fn parse_explain_json(json_str: &str, analyzed: bool, rolled_back: bool) -> 
             .unwrap_or(0.0);
         for node in &mut nodes {
             if let Some(excl) = node.exclusive_time_ms {
-                node.exclusive_time_pct = Some(if reference > 0.0 {
-                    (excl / reference * 100.0).min(100.0)
-                } else {
-                    0.0
-                });
+                node.exclusive_time_pct =
+                    Some(if reference > 0.0 { (excl / reference * 100.0).min(100.0) } else { 0.0 });
             }
         }
     }
@@ -842,9 +833,8 @@ fn parse_node_recursive(
     has_actuals: bool,
     out: &mut Vec<PlanNode>,
 ) -> Result<ChildMetrics> {
-    let map = val
-        .as_object()
-        .ok_or_else(|| anyhow!("nœud de plan JSON invalide (objet attendu)"))?;
+    let map =
+        val.as_object().ok_or_else(|| anyhow!("nœud de plan JSON invalide (objet attendu)"))?;
 
     let str_field = |k: &str| map.get(k).and_then(Value::as_str).map(str::to_string);
     let f64_field = |k: &str| map.get(k).and_then(Value::as_f64);
@@ -872,11 +862,8 @@ fn parse_node_recursive(
     let buffers = Buffers::from_map(map);
 
     // Un InitPlan s'exécute une seule fois (pas multiplié par les workers parallèles).
-    let my_divisor = if parent_rel.as_deref() == Some("InitPlan") {
-        1.0
-    } else {
-        inherited_parallel_divisor
-    };
+    let my_divisor =
+        if parent_rel.as_deref() == Some("InitPlan") { 1.0 } else { inherited_parallel_divisor };
 
     // Temps inclusif de ce nœud, corrigé du facteur de parallélisme si sous Gather/Gather Merge.
     let inclusive_time_ms = if has_actuals {
@@ -1107,8 +1094,12 @@ impl ExplainPanel {
         if self.view == ExplainView::Stats {
             match key.code {
                 KeyCode::Esc | KeyCode::Char('q') => self.close(),
-                KeyCode::Up | KeyCode::Char('k') => self.stats_scroll = self.stats_scroll.saturating_sub(1),
-                KeyCode::Down | KeyCode::Char('j') => self.stats_scroll = self.stats_scroll.saturating_add(1),
+                KeyCode::Up | KeyCode::Char('k') => {
+                    self.stats_scroll = self.stats_scroll.saturating_sub(1)
+                }
+                KeyCode::Down | KeyCode::Char('j') => {
+                    self.stats_scroll = self.stats_scroll.saturating_add(1)
+                }
                 KeyCode::PageUp => self.stats_scroll = self.stats_scroll.saturating_sub(15),
                 KeyCode::PageDown => self.stats_scroll = self.stats_scroll.saturating_add(15),
                 KeyCode::Home => self.stats_scroll = 0,
@@ -1221,12 +1212,7 @@ pub fn draw(f: &mut Frame, panel: &mut ExplainPanel, area: Rect) {
     }
 }
 
-fn draw_tree_table(
-    f: &mut Frame,
-    plan: &ExplainPlan,
-    state: &mut TableState,
-    area: Rect,
-) {
+fn draw_tree_table(f: &mut Frame, plan: &ExplainPlan, state: &mut TableState, area: Rect) {
     if plan.analyzed {
         draw_analyzed_table(f, plan, state, area);
     } else {
@@ -1234,12 +1220,7 @@ fn draw_tree_table(
     }
 }
 
-fn draw_analyzed_table(
-    f: &mut Frame,
-    plan: &ExplainPlan,
-    state: &mut TableState,
-    area: Rect,
-) {
+fn draw_analyzed_table(f: &mut Frame, plan: &ExplainPlan, state: &mut TableState, area: Rect) {
     let compact = area.width < 96;
 
     // Prépare les chaînes pour calculer des largeurs ajustées aux données.
@@ -1257,11 +1238,8 @@ fn draw_analyzed_table(
         .iter()
         .map(|n| n.inclusive_time_ms.map_or_else(|| "—".into(), format_ms))
         .collect();
-    let cost_strs: Vec<String> = plan
-        .nodes
-        .iter()
-        .map(|n| format_cost_range(n.startup_cost, n.total_cost))
-        .collect();
+    let cost_strs: Vec<String> =
+        plan.nodes.iter().map(|n| format_cost_range(n.startup_cost, n.total_cost)).collect();
     let rows_strs: Vec<String> = plan
         .nodes
         .iter()
@@ -1270,11 +1248,8 @@ fn draw_analyzed_table(
             None => format_rows(n.plan_rows),
         })
         .collect();
-    let err_strs: Vec<String> = plan
-        .nodes
-        .iter()
-        .map(|n| format_estimate_error(n.row_error))
-        .collect();
+    let err_strs: Vec<String> =
+        plan.nodes.iter().map(|n| format_estimate_error(n.row_error)).collect();
     let loop_strs: Vec<String> = plan
         .nodes
         .iter()
@@ -1326,7 +1301,8 @@ fn draw_analyzed_table(
             ]);
 
             let excl_span = Span::styled(excl_strs[i].clone(), severity_style(time_sev));
-            let bar_span = Span::styled(share_bar(node_share(node, plan), BAR_WIDTH), bar_style(time_sev));
+            let bar_span =
+                Span::styled(share_bar(node_share(node, plan), BAR_WIDTH), bar_style(time_sev));
             let err_span = Span::styled(err_strs[i].clone(), severity_style(est_sev));
             let rows_span = if est_sev != Severity::Normal {
                 Span::styled(rows_strs[i].clone(), severity_style(est_sev))
@@ -1351,7 +1327,10 @@ fn draw_analyzed_table(
                     Line::from(rows_span),
                     Line::from(err_span),
                     Line::from(loop_strs[i].clone()),
-                    Line::from(Span::styled(cost_strs[i].clone(), Style::default().fg(Color::Gray))),
+                    Line::from(Span::styled(
+                        cost_strs[i].clone(),
+                        Style::default().fg(Color::Gray),
+                    )),
                 ])
             }
         })
@@ -1402,27 +1381,12 @@ fn draw_analyzed_table(
     f.render_stateful_widget(table, area, state);
 }
 
-fn draw_estimated_table(
-    f: &mut Frame,
-    plan: &ExplainPlan,
-    state: &mut TableState,
-    area: Rect,
-) {
-    let cost_strs: Vec<String> = plan
-        .nodes
-        .iter()
-        .map(|n| format_cost_range(n.startup_cost, n.total_cost))
-        .collect();
-    let rows_strs: Vec<String> = plan
-        .nodes
-        .iter()
-        .map(|n| format_rows(n.plan_rows))
-        .collect();
-    let width_strs: Vec<String> = plan
-        .nodes
-        .iter()
-        .map(|n| format!("{} o", n.plan_width))
-        .collect();
+fn draw_estimated_table(f: &mut Frame, plan: &ExplainPlan, state: &mut TableState, area: Rect) {
+    let cost_strs: Vec<String> =
+        plan.nodes.iter().map(|n| format_cost_range(n.startup_cost, n.total_cost)).collect();
+    let rows_strs: Vec<String> = plan.nodes.iter().map(|n| format_rows(n.plan_rows)).collect();
+    let width_strs: Vec<String> =
+        plan.nodes.iter().map(|n| format!("{} o", n.plan_width)).collect();
 
     let col_w = |header: &str, vals: &[String], max_cap: usize| -> u16 {
         let m = vals
@@ -1446,9 +1410,7 @@ fn draw_estimated_table(
         .map(|(i, node)| {
             let sev = node.time_severity(plan.root_total_cost, false);
             let label_style = match sev {
-                Severity::High | Severity::Critical => {
-                    Style::default().fg(Color::LightRed)
-                }
+                Severity::High | Severity::Critical => Style::default().fg(Color::LightRed),
                 Severity::Warn => Style::default().fg(Color::Yellow),
                 Severity::Normal => Style::default(),
             };
@@ -1458,7 +1420,10 @@ fn draw_estimated_table(
             ]);
             Row::new(vec![
                 node_line,
-                Line::from(Span::styled(share_bar(node_share(node, plan), BAR_WIDTH), bar_style(sev))),
+                Line::from(Span::styled(
+                    share_bar(node_share(node, plan), BAR_WIDTH),
+                    bar_style(sev),
+                )),
                 Line::from(Span::styled(cost_strs[i].clone(), severity_style(sev))),
                 Line::from(rows_strs[i].clone()),
                 Line::from(Span::styled(width_strs[i].clone(), Style::default().fg(Color::Gray))),
@@ -1515,10 +1480,8 @@ fn draw_footer(f: &mut Frame, plan: &ExplainPlan, selected: Option<&PlanNode>, a
             format!("{:.2}", plan.root_total_cost),
             Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
         ));
-        totals_spans.push(Span::styled(
-            "  ·  F8 / Maj+F7 : ANALYZE",
-            Style::default().fg(Color::DarkGray),
-        ));
+        totals_spans
+            .push(Span::styled("  ·  F8 / Maj+F7 : ANALYZE", Style::default().fg(Color::DarkGray)));
     }
     totals_spans.push(Span::styled(
         format!("  ·  {} nœud(s)", plan.nodes.len()),
@@ -1621,9 +1584,7 @@ fn draw_node_detail(
         *scroll = max_scroll;
     }
 
-    let paragraph = Paragraph::new(lines)
-        .wrap(Wrap { trim: false })
-        .scroll((*scroll, 0));
+    let paragraph = Paragraph::new(lines).wrap(Wrap { trim: false }).scroll((*scroll, 0));
     f.render_widget(paragraph, inner);
 }
 
@@ -1817,7 +1778,13 @@ pub fn compute_stats(plan: &ExplainPlan) -> (Vec<StatRow>, Vec<StatRow>) {
         let row = match rows.iter_mut().position(|r| r.name == name) {
             Some(i) => &mut rows[i],
             None => {
-                rows.push(StatRow { name, count: 0, total: 0.0, share: 0.0, detail: String::new() });
+                rows.push(StatRow {
+                    name,
+                    count: 0,
+                    total: 0.0,
+                    share: 0.0,
+                    detail: String::new(),
+                });
                 rows.last_mut().expect("ligne ajoutée")
             }
         };
@@ -1852,7 +1819,12 @@ pub fn compute_stats(plan: &ExplainPlan) -> (Vec<StatRow>, Vec<StatRow>) {
     (by_type, by_table)
 }
 
-fn stat_lines(title: &str, rows: &[StatRow], analyzed: bool, with_detail: bool) -> Vec<Line<'static>> {
+fn stat_lines(
+    title: &str,
+    rows: &[StatRow],
+    analyzed: bool,
+    with_detail: bool,
+) -> Vec<Line<'static>> {
     let mut lines = vec![Line::from(Span::styled(
         title.to_string(),
         Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
@@ -1864,7 +1836,15 @@ fn stat_lines(title: &str, rows: &[StatRow], analyzed: bool, with_detail: bool) 
     let w_name = rows.iter().map(|r| r.name.chars().count()).max().unwrap_or(0).clamp(8, 40);
     let unit = if analyzed { "Temps excl." } else { "Coût excl." };
     lines.push(Line::from(Span::styled(
-        format!("  {:<w_name$}  {:<BAR_WIDTH$}  {:>6}  {:>12}  {:>5}{}", "Nom", "Part", "%", unit, "Nb", if with_detail { "  Nœuds" } else { "" }),
+        format!(
+            "  {:<w_name$}  {:<BAR_WIDTH$}  {:>6}  {:>12}  {:>5}{}",
+            "Nom",
+            "Part",
+            "%",
+            unit,
+            "Nb",
+            if with_detail { "  Nœuds" } else { "" }
+        ),
         Style::default().fg(Color::Gray),
     )));
     for r in rows {
@@ -2280,7 +2260,9 @@ mod tests {
         assert!(is_modifying_query("/* bloc */ DELETE FROM t WHERE id = 1"));
         assert!(is_modifying_query("MERGE INTO t USING s ON t.id = s.id WHEN MATCHED THEN DELETE"));
         assert!(is_modifying_query("WITH d AS (DELETE FROM a RETURNING *) SELECT * FROM d"));
-        assert!(is_modifying_query("WITH u AS (UPDATE a SET x = 1 RETURNING *) SELECT count(*) FROM u"));
+        assert!(is_modifying_query(
+            "WITH u AS (UPDATE a SET x = 1 RETURNING *) SELECT count(*) FROM u"
+        ));
         assert!(is_modifying_query("SELECT * INTO tmp_t FROM a"));
         assert!(is_modifying_query("CREATE TABLE tmp_t AS SELECT * FROM a"));
         assert!(is_modifying_query("REFRESH MATERIALIZED VIEW mv"));
@@ -2348,11 +2330,7 @@ mod tests {
         term.draw(|f| draw(f, &mut panel, f.area())).unwrap();
         let buf = term.backend().buffer();
         let text: String = (0..buf.area.height)
-            .map(|y| {
-                (0..buf.area.width)
-                    .map(|x| buf[(x, y)].symbol())
-                    .collect::<String>()
-            })
+            .map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect::<String>())
             .collect::<Vec<_>>()
             .join("\n");
         assert!(text.contains("Hash Join"));

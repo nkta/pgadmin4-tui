@@ -184,7 +184,10 @@ impl FunctionForm {
         }
     }
 
-    pub(super) fn active_suggestion_list<'a>(&self, catalogs: &'a AlterCatalogs) -> Option<(&'static str, &'a [String], String)> {
+    pub(super) fn active_suggestion_list<'a>(
+        &self,
+        catalogs: &'a AlterCatalogs,
+    ) -> Option<(&'static str, &'a [String], String)> {
         match (self.tab, self.gen_focus, self.code_focus) {
             (FuncTab::General, FuncGeneralField::Schema, _) if !catalogs.schemas.is_empty() => {
                 Some(("Schémas", &catalogs.schemas, self.schema.value()))
@@ -244,7 +247,9 @@ impl FunctionForm {
         }
 
         // Cycle de suggestions via Ctrl+T ou Alt+←/→
-        let cycle_dir = if (ctrl && matches!(key.code, KeyCode::Char('t' | 'T'))) || (alt && key.code == KeyCode::Right) {
+        let cycle_dir = if (ctrl && matches!(key.code, KeyCode::Char('t' | 'T')))
+            || (alt && key.code == KeyCode::Right)
+        {
             Some(true)
         } else if alt && key.code == KeyCode::Left {
             Some(false)
@@ -283,7 +288,10 @@ impl FunctionForm {
                     if let Some(fwd) = cycle_dir {
                         self.volatility = self.volatility.cycle(fwd);
                         true
-                    } else if matches!(key.code, KeyCode::Char(' ') | KeyCode::Right | KeyCode::Enter) {
+                    } else if matches!(
+                        key.code,
+                        KeyCode::Char(' ') | KeyCode::Right | KeyCode::Enter
+                    ) {
                         self.volatility = self.volatility.cycle(true);
                         true
                     } else if key.code == KeyCode::Left {
@@ -313,7 +321,10 @@ impl FunctionForm {
                     if let Some(fwd) = cycle_dir {
                         self.parallel = self.parallel.cycle(fwd);
                         true
-                    } else if matches!(key.code, KeyCode::Char(' ') | KeyCode::Right | KeyCode::Enter) {
+                    } else if matches!(
+                        key.code,
+                        KeyCode::Char(' ') | KeyCode::Right | KeyCode::Enter
+                    ) {
                         self.parallel = self.parallel.cycle(true);
                         true
                     } else if key.code == KeyCode::Left {
@@ -420,7 +431,10 @@ impl ViewForm {
         self.focus = fields[next];
     }
 
-    pub(super) fn active_suggestion_list<'a>(&self, catalogs: &'a AlterCatalogs) -> Option<(&'static str, &'a [String], String)> {
+    pub(super) fn active_suggestion_list<'a>(
+        &self,
+        catalogs: &'a AlterCatalogs,
+    ) -> Option<(&'static str, &'a [String], String)> {
         if self.tab != ViewTab::General {
             return None;
         }
@@ -473,7 +487,9 @@ impl ViewForm {
             _ => {}
         }
 
-        let cycle_dir = if (ctrl && matches!(key.code, KeyCode::Char('t' | 'T'))) || (alt && key.code == KeyCode::Right) {
+        let cycle_dir = if (ctrl && matches!(key.code, KeyCode::Char('t' | 'T')))
+            || (alt && key.code == KeyCode::Right)
+        {
             Some(true)
         } else if alt && key.code == KeyCode::Left {
             Some(false)
@@ -576,7 +592,8 @@ impl MatViewForm {
     }
 
     pub(super) fn definition_changed(&self) -> bool {
-        normalize_view_def(&textarea_text(&self.definition)) != normalize_view_def(&self.orig.definition)
+        normalize_view_def(&textarea_text(&self.definition))
+            != normalize_view_def(&self.orig.definition)
     }
 
     pub(super) fn to_edit(&self) -> MatViewEdit {
@@ -607,7 +624,10 @@ impl MatViewForm {
         self.focus = fields[next];
     }
 
-    pub(super) fn active_suggestion_list<'a>(&self, catalogs: &'a AlterCatalogs) -> Option<(&'static str, &'a [String], String)> {
+    pub(super) fn active_suggestion_list<'a>(
+        &self,
+        catalogs: &'a AlterCatalogs,
+    ) -> Option<(&'static str, &'a [String], String)> {
         if self.tab != ViewTab::General {
             return None;
         }
@@ -664,7 +684,9 @@ impl MatViewForm {
             _ => {}
         }
 
-        let cycle_dir = if (ctrl && matches!(key.code, KeyCode::Char('t' | 'T'))) || (alt && key.code == KeyCode::Right) {
+        let cycle_dir = if (ctrl && matches!(key.code, KeyCode::Char('t' | 'T')))
+            || (alt && key.code == KeyCode::Right)
+        {
             Some(true)
         } else if alt && key.code == KeyCode::Left {
             Some(false)
@@ -763,11 +785,8 @@ pub(super) struct SequenceForm {
 
 impl SequenceForm {
     pub(super) fn from_props(orig: SequenceProps) -> Self {
-        let owned_str = orig
-            .owned_by
-            .as_ref()
-            .map(|o| o.format_for_input(&orig.schema))
-            .unwrap_or_default();
+        let owned_str =
+            orig.owned_by.as_ref().map(|o| o.format_for_input(&orig.schema)).unwrap_or_default();
         let name = TextInput::new(&orig.name);
         let schema = TextInput::new(&orig.schema);
         let owner = TextInput::new(&orig.owner);
@@ -823,7 +842,10 @@ impl SequenceForm {
         self.focus = SeqField::ALL[next];
     }
 
-    pub(super) fn active_suggestion_list<'a>(&self, catalogs: &'a AlterCatalogs) -> Option<(&'static str, &'a [String], String)> {
+    pub(super) fn active_suggestion_list<'a>(
+        &self,
+        catalogs: &'a AlterCatalogs,
+    ) -> Option<(&'static str, &'a [String], String)> {
         match self.focus {
             SeqField::Schema if !catalogs.schemas.is_empty() => {
                 Some(("Schémas", &catalogs.schemas, self.schema.value()))
@@ -851,7 +873,9 @@ impl SequenceForm {
             _ => {}
         }
 
-        let cycle_dir = if (ctrl && matches!(key.code, KeyCode::Char('t' | 'T'))) || (alt && key.code == KeyCode::Right) {
+        let cycle_dir = if (ctrl && matches!(key.code, KeyCode::Char('t' | 'T')))
+            || (alt && key.code == KeyCode::Right)
+        {
             Some(true)
         } else if alt && key.code == KeyCode::Left {
             Some(false)
@@ -920,14 +944,7 @@ impl IndexForm {
         let tablespace = TextInput::new(&orig.tablespace);
         let fillfactor = TextInput::new(&orig.fillfactor);
         let comment = TextInput::new(&orig.comment);
-        Self {
-            orig,
-            focus: IndexField::Name,
-            name,
-            tablespace,
-            fillfactor,
-            comment,
-        }
+        Self { orig, focus: IndexField::Name, name, tablespace, fillfactor, comment }
     }
 
     pub(super) fn to_edit(&self) -> IndexEdit {
@@ -940,12 +957,8 @@ impl IndexForm {
     }
 
     pub(super) fn move_focus(&mut self, forward: bool) {
-        let fields = [
-            IndexField::Name,
-            IndexField::Tablespace,
-            IndexField::Fillfactor,
-            IndexField::Comment,
-        ];
+        let fields =
+            [IndexField::Name, IndexField::Tablespace, IndexField::Fillfactor, IndexField::Comment];
         let idx = fields.iter().position(|f| *f == self.focus).unwrap_or(0);
         let next = if forward {
             (idx + 1) % fields.len()
@@ -955,7 +968,10 @@ impl IndexForm {
         self.focus = fields[next];
     }
 
-    pub(super) fn active_suggestion_list<'a>(&self, catalogs: &'a AlterCatalogs) -> Option<(&'static str, &'a [String], String)> {
+    pub(super) fn active_suggestion_list<'a>(
+        &self,
+        catalogs: &'a AlterCatalogs,
+    ) -> Option<(&'static str, &'a [String], String)> {
         if self.focus == IndexField::Tablespace && !catalogs.tablespaces.is_empty() {
             Some(("Tablespaces", &catalogs.tablespaces, self.tablespace.value()))
         } else {
@@ -979,7 +995,9 @@ impl IndexForm {
             _ => {}
         }
 
-        let cycle_dir = if (ctrl && matches!(key.code, KeyCode::Char('t' | 'T'))) || (alt && key.code == KeyCode::Right) {
+        let cycle_dir = if (ctrl && matches!(key.code, KeyCode::Char('t' | 'T')))
+            || (alt && key.code == KeyCode::Right)
+        {
             Some(true)
         } else if alt && key.code == KeyCode::Left {
             Some(false)

@@ -39,7 +39,9 @@ pub fn build_psql_command(server: &Server, db: &str, display_name: &str) -> Exte
         program: resolve_tool_path(PgTool::Psql, server.pg_bin_dir.as_deref()),
         args: Vec::new(),
         env,
-        banner: format!("── psql · {display_name}/{db}{ro} · \\q ou Ctrl+D pour revenir à pgadmin4-tui ──"),
+        banner: format!(
+            "── psql · {display_name}/{db}{ro} · \\q ou Ctrl+D pour revenir à pgadmin4-tui ──"
+        ),
         missing: missing_tool_message(PgTool::Psql, server.pg_bin_dir.as_deref()),
     }
 }
@@ -73,7 +75,8 @@ mod tests {
     use crate::tls::SslMode;
 
     fn server() -> Server {
-        Server { group: None,
+        Server {
+            group: None,
             name: "prod".into(),
             host: "db.example.org".into(),
             port: 5433,

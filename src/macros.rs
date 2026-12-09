@@ -24,9 +24,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{
-    Block, BorderType, Clear, List, ListItem, ListState, Paragraph, Wrap,
-};
+use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui_textarea::{CursorMove, TextArea};
 use serde::{Deserialize, Serialize};
 
@@ -79,7 +77,10 @@ impl std::fmt::Display for MacroExpandError {
 }
 
 /// Résout le SQL d'une macro en remplaçant `$SELECTION$` par la sélection de l'éditeur.
-pub fn expand_macro(sql: &str, selection: Option<&str>) -> std::result::Result<String, MacroExpandError> {
+pub fn expand_macro(
+    sql: &str,
+    selection: Option<&str>,
+) -> std::result::Result<String, MacroExpandError> {
     if sql.trim().is_empty() {
         return Err(MacroExpandError::EmptySql);
     }
@@ -171,9 +172,7 @@ pub fn save_slots_to(path: &Path, slots: &[Option<MacroEntry>; MACRO_SLOTS]) -> 
             .with_context(|| format!("Impossible de créer {}", parent.display()))?;
     }
 
-    let file = MacrosFile {
-        macros: slots.iter().flatten().cloned().collect(),
-    };
+    let file = MacrosFile { macros: slots.iter().flatten().cloned().collect() };
     let body = toml::to_string_pretty(&file).context("Sérialisation TOML des macros")?;
     let header = "# Macros SQL de pgadmin4-tui (emplacements 1 à 9).\n\
                   # Utilisez $SELECTION$ pour insérer la sélection courante de l'éditeur.\n\n";
@@ -187,11 +186,7 @@ pub enum MacroAction {
     /// Touche traitée en interne, aucune action côté `App`.
     None,
     /// Exécuter le SQL de la macro dans l'onglet courant.
-    Execute {
-        slot: u8,
-        name: String,
-        sql: String,
-    },
+    Execute { slot: u8, name: String, sql: String },
     /// Afficher un message dans la barre d'état.
     Status(String),
 }
@@ -222,13 +217,7 @@ impl EditState {
         let mut sql_editor = TextArea::new(lines);
         sql_editor.move_cursor(CursorMove::Bottom);
         sql_editor.move_cursor(CursorMove::End);
-        Self {
-            slot,
-            focus: EditField::Name,
-            name,
-            name_cursor,
-            sql_editor,
-        }
+        Self { slot, focus: EditField::Name, name, name_cursor, sql_editor }
     }
 
     fn sql_text(&self) -> String {
@@ -372,11 +361,7 @@ impl MacroManager {
         if entry.sql.trim().is_empty() {
             return MacroAction::Status(format!("La macro {slot} est vide"));
         }
-        MacroAction::Execute {
-            slot,
-            name: entry.name.clone(),
-            sql: entry.sql.clone(),
-        }
+        MacroAction::Execute { slot, name: entry.name.clone(), sql: entry.sql.clone() }
     }
 
     /// Traite une touche lorsque la modale de gestion (`Alt+0`) est ouverte.
@@ -446,10 +431,8 @@ impl MacroManager {
                 let slot = (self.selected + 1) as u8;
                 if self.slots[self.selected].take().is_some() {
                     self.dirty = true;
-                    self.notice = Some((
-                        format!("Macro {slot} supprimée (Ctrl+S pour enregistrer)"),
-                        false,
-                    ));
+                    self.notice =
+                        Some((format!("Macro {slot} supprimée (Ctrl+S pour enregistrer)"), false));
                 } else {
                     self.notice = Some((format!("L'emplacement {slot} est déjà vide"), false));
                 }
@@ -591,10 +574,7 @@ fn edit_single_line(buf: &mut String, cursor: &mut usize, key: KeyEvent) {
 }
 
 fn char_byte_index(s: &str, char_pos: usize) -> usize {
-    s.char_indices()
-        .nth(char_pos)
-        .map(|(b, _)| b)
-        .unwrap_or(s.len())
+    s.char_indices().nth(char_pos).map(|(b, _)| b).unwrap_or(s.len())
 }
 
 // ---------------------------------------------------------------------------
@@ -610,11 +590,7 @@ pub fn draw(f: &mut Frame, mgr: &mut MacroManager, area: Rect) {
     let popup = centered_rect(82, 78, area);
     f.render_widget(Clear, popup);
 
-    let title = if mgr.dirty {
-        " Macros SQL (*) — Alt+0 "
-    } else {
-        " Macros SQL — Alt+0 "
-    };
+    let title = if mgr.dirty { " Macros SQL (*) — Alt+0 " } else { " Macros SQL — Alt+0 " };
 
     let outer = Block::bordered()
         .border_type(BorderType::Thick)
@@ -633,11 +609,7 @@ pub fn draw(f: &mut Frame, mgr: &mut MacroManager, area: Rect) {
 fn draw_list_mode(f: &mut Frame, mgr: &MacroManager, area: Rect) {
     let rows = Layout::default()
         .direction(Direction::Vertical)
-        .constraints([
-            Constraint::Min(8),
-            Constraint::Length(1),
-            Constraint::Length(2),
-        ])
+        .constraints([Constraint::Min(8), Constraint::Length(1), Constraint::Length(2)])
         .split(area);
 
     let cols = Layout::default()
@@ -655,17 +627,12 @@ fn draw_list_mode(f: &mut Frame, mgr: &MacroManager, area: Rect) {
                     let mut spans = vec![
                         Span::styled(
                             format!(" {slot} "),
-                            Style::default()
-                                .fg(Color::Yellow)
-                                .add_modifier(Modifier::BOLD),
+                            Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
                         ),
                         Span::raw(&entry.name),
                     ];
                     if has_sel {
-                        spans.push(Span::styled(
-                            " [$]",
-                            Style::default().fg(Color::Magenta),
-                        ));
+                        spans.push(Span::styled(" [$]", Style::default().fg(Color::Magenta)));
                     }
                     ListItem::new(Line::from(spans))
                 }
@@ -680,10 +647,7 @@ fn draw_list_mode(f: &mut Frame, mgr: &MacroManager, area: Rect) {
     let list = List::new(items)
         .block(Block::bordered().title(" Emplacements 1..9 (Alt+M puis N) "))
         .highlight_style(
-            Style::default()
-                .bg(Color::Blue)
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
+            Style::default().bg(Color::Blue).fg(Color::White).add_modifier(Modifier::BOLD),
         )
         .highlight_symbol("▸");
     let mut state = ListState::default();
@@ -778,7 +742,8 @@ fn draw_edit_mode(f: &mut Frame, mgr: &mut MacroManager, area: Rect) {
         let sql_block = Block::bordered()
             .border_style(sql_border)
             .title(" SQL (utilisez $SELECTION$ pour la sélection) ");
-        if let Some((cx, cy)) = draw_editor(f, &mut ed.sql_editor, sql_block, rows[1], sql_focused) {
+        if let Some((cx, cy)) = draw_editor(f, &mut ed.sql_editor, sql_block, rows[1], sql_focused)
+        {
             f.set_cursor_position((cx, cy));
         }
     }
@@ -825,9 +790,7 @@ fn highlight_sql_preview(sql: &str) -> Vec<Line<'static>> {
                 .map(|t| {
                     let text = raw[t.start..t.end].to_string();
                     let style = if text == SELECTION_PLACEHOLDER {
-                        Style::default()
-                            .fg(Color::Magenta)
-                            .add_modifier(Modifier::BOLD)
+                        Style::default().fg(Color::Magenta).add_modifier(Modifier::BOLD)
                     } else {
                         token_style(t.kind)
                     };
@@ -868,23 +831,14 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn unique_temp_path(label: &str) -> PathBuf {
-        let nanos = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
+        let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
         std::env::temp_dir().join(format!("pgadmin4_tui_macros_{label}_{nanos}.toml"))
     }
 
     #[test]
     fn expand_macro_without_placeholder_ignores_selection() {
-        assert_eq!(
-            expand_macro("SELECT version();", None).unwrap(),
-            "SELECT version();"
-        );
-        assert_eq!(
-            expand_macro("SELECT 1;", Some("ventes.clients")).unwrap(),
-            "SELECT 1;"
-        );
+        assert_eq!(expand_macro("SELECT version();", None).unwrap(), "SELECT version();");
+        assert_eq!(expand_macro("SELECT 1;", Some("ventes.clients")).unwrap(), "SELECT 1;");
     }
 
     #[test]
@@ -905,10 +859,7 @@ mod tests {
     #[test]
     fn expand_macro_does_not_recurse_when_selection_contains_placeholder() {
         let sql = "SELECT '$SELECTION$';";
-        assert_eq!(
-            expand_macro(sql, Some("$SELECTION$")).unwrap(),
-            "SELECT '$SELECTION$';"
-        );
+        assert_eq!(expand_macro(sql, Some("$SELECTION$")).unwrap(), "SELECT '$SELECTION$';");
     }
 
     #[test]
@@ -924,18 +875,9 @@ mod tests {
     #[test]
     fn expand_macro_errors_when_selection_missing_or_empty() {
         let sql = "SELECT * FROM $SELECTION$ LIMIT 10;";
-        assert_eq!(
-            expand_macro(sql, None),
-            Err(MacroExpandError::MissingSelection)
-        );
-        assert_eq!(
-            expand_macro(sql, Some("")),
-            Err(MacroExpandError::MissingSelection)
-        );
-        assert_eq!(
-            expand_macro("   \n\t ", Some("t")),
-            Err(MacroExpandError::EmptySql)
-        );
+        assert_eq!(expand_macro(sql, None), Err(MacroExpandError::MissingSelection));
+        assert_eq!(expand_macro(sql, Some("")), Err(MacroExpandError::MissingSelection));
+        assert_eq!(expand_macro("   \n\t ", Some("t")), Err(MacroExpandError::EmptySql));
     }
 
     #[test]
@@ -990,10 +932,7 @@ mod tests {
         assert!(matches!(direct, Some(MacroAction::Execute { slot: 2, .. })));
 
         // Alt+1 seul ne doit PAS être capturé (réservé aux onglets).
-        assert_eq!(
-            mgr.match_shortcut(KeyEvent::new(KeyCode::Char('1'), KeyModifiers::ALT)),
-            None
-        );
+        assert_eq!(mgr.match_shortcut(KeyEvent::new(KeyCode::Char('1'), KeyModifiers::ALT)), None);
     }
 
     #[test]

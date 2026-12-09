@@ -143,7 +143,12 @@ impl Engine {
     }
 
     /// Débogage direct : lance `call_sql` sur `target` et s'arrête à la première instruction.
-    pub async fn start_direct(target: Db, proxy: Db, func_oid: u32, call_sql: String) -> Result<(Self, StepOutcome)> {
+    pub async fn start_direct(
+        target: Db,
+        proxy: Db,
+        func_oid: u32,
+        call_sql: String,
+    ) -> Result<(Self, StepOutcome)> {
         let ext = extension_schema(&proxy).await?;
         let target = Arc::new(target);
         target
@@ -156,7 +161,9 @@ impl Engine {
 
         // Attente du NOTICE PLDBGBREAK (ou de la fin de l'appel, si la fonction n'est jamais atteinte).
         let port = loop {
-            if let Some(p) = target.take_notices().iter().find_map(|n| parse_break_notice(&n.message)) {
+            if let Some(p) =
+                target.take_notices().iter().find_map(|n| parse_break_notice(&n.message))
+            {
                 break p;
             }
             if task.is_finished() {
@@ -193,7 +200,11 @@ impl Engine {
 
     /// Débogage indirect : attend qu'une autre session appelle la fonction `func_oid`.
     /// `pid` limite à un processus serveur précis.
-    pub async fn start_indirect(proxy: Db, func_oid: u32, pid: Option<i32>) -> Result<(Self, StepOutcome)> {
+    pub async fn start_indirect(
+        proxy: Db,
+        func_oid: u32,
+        pid: Option<i32>,
+    ) -> Result<(Self, StepOutcome)> {
         let ext = extension_schema(&proxy).await?;
         let q = quote_ident(&ext);
         let session: i32 = proxy
@@ -203,10 +214,15 @@ impl Engine {
             .ok_or_else(|| anyhow!("pldbg_create_listener n'a pas renvoyé de session"))?;
         let pid_sql = pid.map_or("NULL".to_string(), |p| p.to_string());
         proxy
-            .run(&format!("SELECT {q}.pldbg_set_global_breakpoint({session}, {func_oid}::oid, -1, {pid_sql})"))
+            .run(&format!(
+                "SELECT {q}.pldbg_set_global_breakpoint({session}, {func_oid}::oid, -1, {pid_sql})"
+            ))
             .await
             .context("pldbg_set_global_breakpoint")?;
-        proxy.run(&format!("SELECT {q}.pldbg_wait_for_target({session})")).await.context("pldbg_wait_for_target")?;
+        proxy
+            .run(&format!("SELECT {q}.pldbg_wait_for_target({session})"))
+            .await
+            .context("pldbg_wait_for_target")?;
         let mut eng = Engine {
             proxy,
             ext,
@@ -220,11 +236,11 @@ impl Engine {
         Ok((eng, out))
     }
 
-
     /// Exécute une fonction renvoyant un cadre (`breakpoint`) et construit l'état affiché.
     /// Si la cible se termine pendant l'attente, renvoie `Finished`.
     async fn frame_query(&mut self, func: &str) -> Result<StepOutcome> {
-        let sql = format!("SELECT func, targetname, linenumber FROM {}({})", self.f(func), self.session);
+        let sql =
+            format!("SELECT func, targetname, linenumber FROM {}({})", self.f(func), self.session);
         let res = match self.target_task.as_mut() {
             Some(task) => {
                 tokio::select! {
@@ -284,7 +300,12 @@ impl Engine {
             None => {
                 let src = self
                     .proxy
-                    .scalar(&format!("SELECT {}({}, {}::oid)", self.f("pldbg_get_source"), self.session, frame.func))
+                    .scalar(&format!(
+                        "SELECT {}({}, {}::oid)",
+                        self.f("pldbg_get_source"),
+                        self.session,
+                        frame.func
+                    ))
                     .await?
                     .unwrap_or_default();
                 let lines: Arc<Vec<String>> = Arc::new(src.lines().map(str::to_string).collect());
@@ -338,7 +359,12 @@ impl Engine {
     }
 
     /// Pose ou retire un point d'arrêt ; renvoie l'état à jour du cadre courant.
-    pub async fn toggle_breakpoint(&mut self, func: u32, line: i32, current: Frame) -> Result<Snapshot> {
+    pub async fn toggle_breakpoint(
+        &mut self,
+        func: u32,
+        line: i32,
+        current: Frame,
+    ) -> Result<Snapshot> {
         let on = !self.breakpoints.contains(&(func, line));
         let name = if on { "pldbg_set_breakpoint" } else { "pldbg_drop_breakpoint" };
         let ok = self
@@ -424,8 +450,11 @@ mod tests {
     }
 
     fn srv() -> crate::config::Server {
-        let mut s: crate::config::Server =
-            toml::from_str(&format!("name = \"t\"\nhost = \"localhost\"\nport = {}\nuser = \"postgres\"\ndbname = \"demo\"", crate::testenv::port())).unwrap();
+        let mut s: crate::config::Server = toml::from_str(&format!(
+            "name = \"t\"\nhost = \"localhost\"\nport = {}\nuser = \"postgres\"\ndbname = \"demo\"",
+            crate::testenv::port()
+        ))
+        .unwrap();
         s.sslmode = crate::tls::SslMode::Disable;
         s
     }
@@ -465,18 +494,25 @@ mod tests {
             .unwrap();
         let target = Db::connect_with_password(&s, "demo", Some("postgres")).await.unwrap();
         let proxy = Db::connect_with_password(&s, "demo", Some("postgres")).await.unwrap();
-        let (mut eng, out) = Engine::start_direct(target, proxy, oid, format!("SELECT {schema}.somme(3)"))
-            .await
-            .expect("démarrage");
+        let (mut eng, out) =
+            Engine::start_direct(target, proxy, oid, format!("SELECT {schema}.somme(3)"))
+                .await
+                .expect("démarrage");
         let StepOutcome::Paused(snap) = out else { panic!("pause attendue : {out:?}") };
         assert_eq!(snap.frame.func, oid);
         assert!(snap.source.iter().any(|l| l.contains("total := total")), "{:?}", snap.source);
-        assert!(snap.vars.iter().any(|v| v.name == "n" && v.value.as_deref() == Some("3")), "{:?}", snap.vars);
+        assert!(
+            snap.vars.iter().any(|v| v.name == "n" && v.value.as_deref() == Some("3")),
+            "{:?}",
+            snap.vars
+        );
         let first_line = snap.frame.line;
 
         // Point d'arrêt sur la ligne de RETURN, puis continuer.
-        let ret_line = snap.source.iter().position(|l| l.contains("RETURN total")).unwrap() as i32 + 1;
-        let snap = eng.toggle_breakpoint(oid, ret_line, snap.frame.clone()).await.expect("point d'arrêt");
+        let ret_line =
+            snap.source.iter().position(|l| l.contains("RETURN total")).unwrap() as i32 + 1;
+        let snap =
+            eng.toggle_breakpoint(oid, ret_line, snap.frame.clone()).await.expect("point d'arrêt");
         assert!(snap.breakpoints.contains(&(oid, ret_line)));
 
         // Pas à pas : entrer dans double().
@@ -498,11 +534,19 @@ mod tests {
 
         // Continuer : arrêt sur RETURN total, total = 2+4+6 = 12.
         // Au retour de double(), le plugin s'arrête d'abord dans l'appelant.
-        let StepOutcome::Paused(s) = eng.step(StepKind::Continue).await.unwrap() else { panic!("pause attendue") };
+        let StepOutcome::Paused(s) = eng.step(StepKind::Continue).await.unwrap() else {
+            panic!("pause attendue")
+        };
         assert_eq!((s.frame.func, s.frame.line), (oid, ret_line - 2), "{:?}", s.frame);
-        let StepOutcome::Paused(s) = eng.step(StepKind::Continue).await.unwrap() else { panic!("pause attendue") };
+        let StepOutcome::Paused(s) = eng.step(StepKind::Continue).await.unwrap() else {
+            panic!("pause attendue")
+        };
         assert_eq!(s.frame.line, ret_line);
-        assert!(s.vars.iter().any(|v| v.name == "total" && v.value.as_deref() == Some("12")), "{:?}", s.vars);
+        assert!(
+            s.vars.iter().any(|v| v.name == "total" && v.value.as_deref() == Some("12")),
+            "{:?}",
+            s.vars
+        );
 
         // Modifier total puis terminer : la fonction renvoie la nouvelle valeur.
         let s = eng.deposit("total", "100", s.frame.clone()).await.expect("dépôt");
@@ -546,16 +590,21 @@ mod tests {
             tokio::time::sleep(Duration::from_millis(1500)).await;
             caller.run(&sql).await
         });
-        let started = tokio::time::timeout(Duration::from_secs(10), Engine::start_indirect(proxy, oid, None)).await;
+        let started =
+            tokio::time::timeout(Duration::from_secs(10), Engine::start_indirect(proxy, oid, None))
+                .await;
         let (mut eng, out) = started.expect("délai dépassé").expect("démarrage");
         let StepOutcome::Paused(snap) = out else { panic!("pause attendue : {out:?}") };
         assert_eq!(snap.frame.func, oid);
-        assert!(snap.vars.iter().any(|v| v.name == "x" && v.value.as_deref() == Some("5")), "{:?}", snap.vars);
+        assert!(
+            snap.vars.iter().any(|v| v.name == "x" && v.value.as_deref() == Some("5")),
+            "{:?}",
+            snap.vars
+        );
         let out = eng.step(StepKind::Continue).await.unwrap();
         assert!(matches!(out, StepOutcome::Finished(_)), "{out:?}");
         let r = call.await.unwrap().unwrap();
         assert_eq!(r.rows[0][0].as_deref(), Some("15"));
         admin.run(&format!("DROP SCHEMA {schema} CASCADE")).await.unwrap();
     }
-
 }

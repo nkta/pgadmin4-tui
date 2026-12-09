@@ -43,10 +43,14 @@ impl AlterObjectPanel {
 
     pub fn open(&mut self, loaded: AlterObjectLoaded) {
         let kind = match loaded.object {
-            LoadedObject::Function(p) => ActiveKind::Function(Box::new(FunctionForm::from_props(*p))),
+            LoadedObject::Function(p) => {
+                ActiveKind::Function(Box::new(FunctionForm::from_props(*p)))
+            }
             LoadedObject::View(p) => ActiveKind::View(Box::new(ViewForm::from_props(p))),
             LoadedObject::MatView(p) => ActiveKind::MatView(Box::new(MatViewForm::from_props(p))),
-            LoadedObject::Sequence(p) => ActiveKind::Sequence(Box::new(SequenceForm::from_props(p))),
+            LoadedObject::Sequence(p) => {
+                ActiveKind::Sequence(Box::new(SequenceForm::from_props(p)))
+            }
             LoadedObject::Index(p) => ActiveKind::Index(Box::new(IndexForm::from_props(p))),
         };
         self.active = Some(ActiveAlterForm {
@@ -80,7 +84,12 @@ impl AlterObjectPanel {
         };
         match &form.kind {
             ActiveKind::Function(f) => {
-                match render_function_update(&self.templates, form.version_num, &f.orig, &f.to_edit()) {
+                match render_function_update(
+                    &self.templates,
+                    form.version_num,
+                    &f.orig,
+                    &f.to_edit(),
+                ) {
                     Ok(Some(sql)) => (sql, true, true, false),
                     Ok(None) => (NO_CHANGES_SQL.to_string(), true, false, false),
                     Err(msg) => (format!("-- {msg}"), false, false, false),
@@ -94,21 +103,28 @@ impl AlterObjectPanel {
                 }
             }
             ActiveKind::MatView(f) => {
-                match render_mview_update(&self.templates, form.version_num, &f.orig, &f.to_edit()) {
+                match render_mview_update(&self.templates, form.version_num, &f.orig, &f.to_edit())
+                {
                     Ok(Some((sql, drop_create))) => (sql, true, true, drop_create),
                     Ok(None) => (NO_CHANGES_SQL.to_string(), true, false, false),
                     Err(msg) => (format!("-- {msg}"), false, false, false),
                 }
             }
             ActiveKind::Sequence(f) => {
-                match render_sequence_update(&self.templates, form.version_num, &f.orig, &f.to_edit()) {
+                match render_sequence_update(
+                    &self.templates,
+                    form.version_num,
+                    &f.orig,
+                    &f.to_edit(),
+                ) {
                     Ok(Some(sql)) => (sql, true, true, false),
                     Ok(None) => (NO_CHANGES_SQL.to_string(), true, false, false),
                     Err(msg) => (format!("-- {msg}"), false, false, false),
                 }
             }
             ActiveKind::Index(f) => {
-                match render_index_update(&self.templates, form.version_num, &f.orig, &f.to_edit()) {
+                match render_index_update(&self.templates, form.version_num, &f.orig, &f.to_edit())
+                {
                     Ok(Some(sql)) => (sql, true, true, false),
                     Ok(None) => (NO_CHANGES_SQL.to_string(), true, false, false),
                     Err(msg) => (format!("-- {msg}"), false, false, false),
@@ -282,7 +298,10 @@ impl AlterObjectPanel {
                     None
                 };
                 (
-                    format!("Modification de la vue matérialisée {}.{}", f.orig.schema, f.orig.name),
+                    format!(
+                        "Modification de la vue matérialisée {}.{}",
+                        f.orig.schema, f.orig.name
+                    ),
                     format!("Vue matérialisée « {new_schema}.{new_name} » mise à jour."),
                     select,
                     sec,
@@ -392,7 +411,10 @@ impl AlterObjectPanel {
                 84,
                 area.height.saturating_sub(2).clamp(16, 26),
                 Color::Cyan,
-                format!(" Propriétés · Index {}.{} (table {}) ", ix.orig.schema, ix.orig.name, ix.orig.table_name),
+                format!(
+                    " Propriétés · Index {}.{} (table {}) ",
+                    ix.orig.schema, ix.orig.name, ix.orig.table_name
+                ),
                 "Tab/↑↓ : champ · Alt+←→/Ctrl+T : tablespace · Alt+↑↓ : SQL · Ctrl+S : exécuter · Échap : fermer",
             ),
         };
@@ -445,11 +467,8 @@ impl AlterObjectPanel {
                     n_area,
                 );
             } else if let Some((msg, is_err)) = &form.notice {
-                let (icon, color) = if *is_err {
-                    ("✗", Color::LightRed)
-                } else {
-                    ("ℹ", Color::Yellow)
-                };
+                let (icon, color) =
+                    if *is_err { ("✗", Color::LightRed) } else { ("ℹ", Color::Yellow) };
                 f.render_widget(
                     Paragraph::new(format!(" {icon} {msg}"))
                         .style(Style::default().fg(color).add_modifier(Modifier::BOLD)),
@@ -489,14 +508,14 @@ pub(super) fn matching_suggestions<'a>(current: &str, list: &'a [String]) -> Vec
         .map(String::as_str)
         .filter(|item| item.to_ascii_lowercase().contains(&needle))
         .collect();
-    if filtered.is_empty() {
-        list.iter().map(String::as_str).collect()
-    } else {
-        filtered
-    }
+    if filtered.is_empty() { list.iter().map(String::as_str).collect() } else { filtered }
 }
 
-pub(super) fn cycle_input_suggestion(input: &mut TextInput, list: &[String], forward: bool) -> bool {
+pub(super) fn cycle_input_suggestion(
+    input: &mut TextInput,
+    list: &[String],
+    forward: bool,
+) -> bool {
     if list.is_empty() {
         return false;
     }
@@ -524,8 +543,7 @@ pub(super) fn cycle_input_suggestion(input: &mut TextInput, list: &[String], for
 }
 
 pub(super) fn centered_rect(area: Rect, width_pct: u16, height: u16) -> Rect {
-    let w = (area.width.saturating_mul(width_pct) / 100)
-        .clamp(area.width.min(40), area.width);
+    let w = (area.width.saturating_mul(width_pct) / 100).clamp(area.width.min(40), area.width);
     let h = height.min(area.height);
     let x = area.x + area.width.saturating_sub(w) / 2;
     let y = area.y + area.height.saturating_sub(h) / 2;
@@ -539,19 +557,13 @@ pub(super) fn draw_tabs_bar(f: &mut Frame, area: Rect, tabs: &[(&str, bool)]) {
             spans.push(Span::raw("  "));
         }
         let style = if *active {
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::Cyan)
-                .add_modifier(Modifier::BOLD)
+            Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
         } else {
             Style::default().fg(Color::Gray).bg(Color::DarkGray)
         };
         spans.push(Span::styled(format!(" {label} "), style));
     }
-    spans.push(Span::styled(
-        "   (Alt+1 / Alt+2 ou F6)",
-        Style::default().fg(Color::DarkGray),
-    ));
+    spans.push(Span::styled("   (Alt+1 / Alt+2 ou F6)", Style::default().fg(Color::DarkGray)));
     f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
@@ -564,7 +576,8 @@ pub(super) fn draw_labeled_input(
     focused: bool,
     placeholder: &str,
 ) {
-    let [lbl, val] = Layout::horizontal([Constraint::Length(label_w), Constraint::Min(1)]).areas(area);
+    let [lbl, val] =
+        Layout::horizontal([Constraint::Length(label_w), Constraint::Min(1)]).areas(area);
     let marker = if focused { "▸ " } else { "  " };
     let lbl_style = if focused {
         Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
@@ -587,7 +600,8 @@ pub(super) fn draw_checkbox_row(
     focused: bool,
     note: &str,
 ) {
-    let [lbl, val] = Layout::horizontal([Constraint::Length(label_w), Constraint::Min(1)]).areas(area);
+    let [lbl, val] =
+        Layout::horizontal([Constraint::Length(label_w), Constraint::Min(1)]).areas(area);
     let marker = if focused { "▸ " } else { "  " };
     let lbl_style = if focused {
         Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
@@ -598,10 +612,7 @@ pub(super) fn draw_checkbox_row(
 
     let box_str = if checked { "[x]" } else { "[ ]" };
     let box_style = if focused {
-        Style::default()
-            .fg(Color::Black)
-            .bg(Color::Cyan)
-            .add_modifier(Modifier::BOLD)
+        Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
     } else if checked {
         Style::default().fg(Color::Green).add_modifier(Modifier::BOLD)
     } else {
@@ -625,7 +636,8 @@ pub(super) fn draw_enum_row(
     focused: bool,
     hint: &str,
 ) {
-    let [lbl, val] = Layout::horizontal([Constraint::Length(label_w), Constraint::Min(1)]).areas(area);
+    let [lbl, val] =
+        Layout::horizontal([Constraint::Length(label_w), Constraint::Min(1)]).areas(area);
     let marker = if focused { "▸ " } else { "  " };
     let lbl_style = if focused {
         Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
@@ -635,10 +647,7 @@ pub(super) fn draw_enum_row(
     f.render_widget(Paragraph::new(format!("{marker}{label}")).style(lbl_style), lbl);
 
     let val_style = if focused {
-        Style::default()
-            .fg(Color::Black)
-            .bg(Color::Cyan)
-            .add_modifier(Modifier::BOLD)
+        Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
     } else {
         Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)
     };
@@ -651,23 +660,24 @@ pub(super) fn draw_enum_row(
     );
 }
 
-pub(super) fn draw_suggestions_bar(f: &mut Frame, area: Rect, prefix: &str, list: &[String], current: &str) {
+pub(super) fn draw_suggestions_bar(
+    f: &mut Frame,
+    area: Rect,
+    prefix: &str,
+    list: &[String],
+    current: &str,
+) {
     let matches = matching_suggestions(current, list);
     let trimmed = current.trim();
-    let mut spans = vec![Span::styled(
-        format!("  {prefix} (Alt+←→) : "),
-        Style::default().fg(Color::DarkGray),
-    )];
+    let mut spans =
+        vec![Span::styled(format!("  {prefix} (Alt+←→) : "), Style::default().fg(Color::DarkGray))];
     for (i, item) in matches.iter().take(8).enumerate() {
         if i > 0 {
             spans.push(Span::styled(" · ", Style::default().fg(Color::DarkGray)));
         }
         let is_exact = item.eq_ignore_ascii_case(trimmed);
         let style = if is_exact {
-            Style::default()
-                .fg(Color::Black)
-                .bg(Color::Yellow)
-                .add_modifier(Modifier::BOLD)
+            Style::default().fg(Color::Black).bg(Color::Yellow).add_modifier(Modifier::BOLD)
         } else if i == 0 && !trimmed.is_empty() {
             Style::default().fg(Color::Yellow).add_modifier(Modifier::UNDERLINED)
         } else {
@@ -681,30 +691,29 @@ pub(super) fn draw_suggestions_bar(f: &mut Frame, area: Rect, prefix: &str, list
     f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
-pub(super) fn draw_textarea_box(f: &mut Frame, area: Rect, ta: &mut TextArea<'static>, title: &str, focused: bool) {
+pub(super) fn draw_textarea_box(
+    f: &mut Frame,
+    area: Rect,
+    ta: &mut TextArea<'static>,
+    title: &str,
+    focused: bool,
+) {
     let border_style = if focused {
         Style::default().fg(Color::Cyan)
     } else {
         Style::default().fg(Color::DarkGray)
     };
-    let cursor_style = if focused {
-        Style::default().add_modifier(Modifier::REVERSED)
-    } else {
-        Style::default()
-    };
+    let cursor_style =
+        if focused { Style::default().add_modifier(Modifier::REVERSED) } else { Style::default() };
     ta.set_cursor_style(cursor_style);
-    ta.set_block(
-        Block::bordered()
-            .border_style(border_style)
-            .title(Span::styled(
-                format!(" {title} "),
-                if focused {
-                    Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
-                } else {
-                    Style::default().fg(Color::Gray)
-                },
-            )),
-    );
+    ta.set_block(Block::bordered().border_style(border_style).title(Span::styled(
+        format!(" {title} "),
+        if focused {
+            Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(Color::Gray)
+        },
+    )));
     f.render_widget(&*ta, area);
 }
 
@@ -738,9 +747,7 @@ pub(super) fn draw_sql_preview(
     } else {
         Style::default().fg(Color::White)
     };
-    let block = Block::bordered()
-        .border_style(Style::default().fg(border_color))
-        .title(title);
+    let block = Block::bordered().border_style(Style::default().fg(border_color)).title(title);
     let para = Paragraph::new(sql)
         .style(text_style)
         .block(block)
@@ -749,7 +756,12 @@ pub(super) fn draw_sql_preview(
     f.render_widget(para, area);
 }
 
-pub(super) fn draw_function_form(f: &mut Frame, form: &mut FunctionForm, catalogs: &AlterCatalogs, area: Rect) {
+pub(super) fn draw_function_form(
+    f: &mut Frame,
+    form: &mut FunctionForm,
+    catalogs: &AlterCatalogs,
+    area: Rect,
+) {
     let sugg = form.active_suggestion_list(catalogs);
     let [tabs_area, content_area] =
         Layout::vertical([Constraint::Length(1), Constraint::Min(4)]).areas(area);
@@ -757,10 +769,7 @@ pub(super) fn draw_function_form(f: &mut Frame, form: &mut FunctionForm, catalog
     draw_tabs_bar(
         f,
         tabs_area,
-        &[
-            ("[1] Général", form.tab == FuncTab::General),
-            ("[2] Code", form.tab == FuncTab::Code),
-        ],
+        &[("[1] Général", form.tab == FuncTab::General), ("[2] Code", form.tab == FuncTab::Code)],
     );
 
     match form.tab {
@@ -965,7 +974,12 @@ pub(super) fn draw_function_form(f: &mut Frame, form: &mut FunctionForm, catalog
     }
 }
 
-pub(super) fn draw_view_form(f: &mut Frame, form: &mut ViewForm, catalogs: &AlterCatalogs, area: Rect) {
+pub(super) fn draw_view_form(
+    f: &mut Frame,
+    form: &mut ViewForm,
+    catalogs: &AlterCatalogs,
+    area: Rect,
+) {
     let sugg = form.active_suggestion_list(catalogs);
     let [tabs_area, content_area] =
         Layout::vertical([Constraint::Length(1), Constraint::Min(4)]).areas(area);
@@ -1065,7 +1079,12 @@ pub(super) fn draw_view_form(f: &mut Frame, form: &mut ViewForm, catalogs: &Alte
     }
 }
 
-pub(super) fn draw_mview_form(f: &mut Frame, form: &mut MatViewForm, catalogs: &AlterCatalogs, area: Rect) {
+pub(super) fn draw_mview_form(
+    f: &mut Frame,
+    form: &mut MatViewForm,
+    catalogs: &AlterCatalogs,
+    area: Rect,
+) {
     let sugg = form.active_suggestion_list(catalogs);
     let def_changed = form.definition_changed();
     let [tabs_area, content_area] =
@@ -1189,7 +1208,12 @@ pub(super) fn draw_mview_form(f: &mut Frame, form: &mut MatViewForm, catalogs: &
     }
 }
 
-pub(super) fn draw_sequence_form(f: &mut Frame, form: &mut SequenceForm, catalogs: &AlterCatalogs, area: Rect) {
+pub(super) fn draw_sequence_form(
+    f: &mut Frame,
+    form: &mut SequenceForm,
+    catalogs: &AlterCatalogs,
+    area: Rect,
+) {
     let sugg = form.active_suggestion_list(catalogs);
     let (fields_area, sugg_area) = if sugg.is_some() {
         let [a, b] = Layout::vertical([Constraint::Min(3), Constraint::Length(1)]).areas(area);
@@ -1215,22 +1239,107 @@ pub(super) fn draw_sequence_form(f: &mut Frame, form: &mut SequenceForm, catalog
     let total = SeqField::ALL.len();
     let end = (form.scroll + visible).min(total);
     for (offset, idx) in (form.scroll..end).enumerate() {
-        let row_rect = Rect::new(fields_area.x, fields_area.y + offset as u16, fields_area.width, 1);
+        let row_rect =
+            Rect::new(fields_area.x, fields_area.y + offset as u16, fields_area.width, 1);
         let field = SeqField::ALL[idx];
         let focused = form.focus == field;
         match field {
-            SeqField::Name => draw_labeled_input(f, row_rect, "Nom          : ", 18, &form.name, focused, "nom"),
-            SeqField::Schema => draw_labeled_input(f, row_rect, "Schéma       : ", 18, &form.schema, focused, "public"),
-            SeqField::Owner => draw_labeled_input(f, row_rect, "Propriétaire : ", 18, &form.owner, focused, "postgres"),
-            SeqField::Increment => draw_labeled_input(f, row_rect, "INCREMENT    : ", 18, &form.increment, focused, "1"),
-            SeqField::MinValue => draw_labeled_input(f, row_rect, "MINVALUE     : ", 18, &form.min_value, focused, "vide = NO MINVALUE"),
-            SeqField::MaxValue => draw_labeled_input(f, row_rect, "MAXVALUE     : ", 18, &form.max_value, focused, "vide = NO MAXVALUE"),
-            SeqField::StartValue => draw_labeled_input(f, row_rect, "START        : ", 18, &form.start_value, focused, "1"),
-            SeqField::Restart => draw_labeled_input(f, row_rect, "RESTART      : ", 18, &form.restart, focused, &restart_ph),
-            SeqField::Cache => draw_labeled_input(f, row_rect, "CACHE        : ", 18, &form.cache, focused, "1"),
-            SeqField::Cycle => draw_checkbox_row(f, row_rect, "CYCLE        : ", 18, form.cycle, focused, "reboucler au-delà des bornes"),
-            SeqField::OwnedBy => draw_labeled_input(f, row_rect, "OWNED BY     : ", 18, &form.owned_by, focused, "table.colonne ou vide / NONE"),
-            SeqField::Comment => draw_labeled_input(f, row_rect, "Commentaire  : ", 18, &form.comment, focused, "optionnel"),
+            SeqField::Name => {
+                draw_labeled_input(f, row_rect, "Nom          : ", 18, &form.name, focused, "nom")
+            }
+            SeqField::Schema => draw_labeled_input(
+                f,
+                row_rect,
+                "Schéma       : ",
+                18,
+                &form.schema,
+                focused,
+                "public",
+            ),
+            SeqField::Owner => draw_labeled_input(
+                f,
+                row_rect,
+                "Propriétaire : ",
+                18,
+                &form.owner,
+                focused,
+                "postgres",
+            ),
+            SeqField::Increment => draw_labeled_input(
+                f,
+                row_rect,
+                "INCREMENT    : ",
+                18,
+                &form.increment,
+                focused,
+                "1",
+            ),
+            SeqField::MinValue => draw_labeled_input(
+                f,
+                row_rect,
+                "MINVALUE     : ",
+                18,
+                &form.min_value,
+                focused,
+                "vide = NO MINVALUE",
+            ),
+            SeqField::MaxValue => draw_labeled_input(
+                f,
+                row_rect,
+                "MAXVALUE     : ",
+                18,
+                &form.max_value,
+                focused,
+                "vide = NO MAXVALUE",
+            ),
+            SeqField::StartValue => draw_labeled_input(
+                f,
+                row_rect,
+                "START        : ",
+                18,
+                &form.start_value,
+                focused,
+                "1",
+            ),
+            SeqField::Restart => draw_labeled_input(
+                f,
+                row_rect,
+                "RESTART      : ",
+                18,
+                &form.restart,
+                focused,
+                &restart_ph,
+            ),
+            SeqField::Cache => {
+                draw_labeled_input(f, row_rect, "CACHE        : ", 18, &form.cache, focused, "1")
+            }
+            SeqField::Cycle => draw_checkbox_row(
+                f,
+                row_rect,
+                "CYCLE        : ",
+                18,
+                form.cycle,
+                focused,
+                "reboucler au-delà des bornes",
+            ),
+            SeqField::OwnedBy => draw_labeled_input(
+                f,
+                row_rect,
+                "OWNED BY     : ",
+                18,
+                &form.owned_by,
+                focused,
+                "table.colonne ou vide / NONE",
+            ),
+            SeqField::Comment => draw_labeled_input(
+                f,
+                row_rect,
+                "Commentaire  : ",
+                18,
+                &form.comment,
+                focused,
+                "optionnel",
+            ),
         }
     }
 
@@ -1239,7 +1348,12 @@ pub(super) fn draw_sequence_form(f: &mut Frame, form: &mut SequenceForm, catalog
     }
 }
 
-pub(super) fn draw_index_form(f: &mut Frame, form: &mut IndexForm, catalogs: &AlterCatalogs, area: Rect) {
+pub(super) fn draw_index_form(
+    f: &mut Frame,
+    form: &mut IndexForm,
+    catalogs: &AlterCatalogs,
+    area: Rect,
+) {
     let sugg = form.active_suggestion_list(catalogs);
     let mut constraints = vec![
         Constraint::Length(1), // Méthode + table

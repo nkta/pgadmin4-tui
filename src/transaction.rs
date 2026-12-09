@@ -118,11 +118,7 @@ impl TxState {
 
     /// Calcule le nouvel état après exécution réussie de `sql` (éventuellement précédé d'un `BEGIN` implicite).
     pub fn after_ok(&self, implicit_begin: bool, sql: &str) -> Self {
-        let mut status = if implicit_begin {
-            TxStatus::Open
-        } else {
-            self.status
-        };
+        let mut status = if implicit_begin { TxStatus::Open } else { self.status };
         for cmd in classify_statements(sql) {
             status = step_cmd_ok(status, cmd);
         }
@@ -374,7 +370,9 @@ pub fn classify_statements(sql: &str) -> Vec<TxCmd> {
             has_tokens = true;
             let start = i;
             i += 1;
-            while i < len && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'$') {
+            while i < len
+                && (bytes[i].is_ascii_alphanumeric() || bytes[i] == b'_' || bytes[i] == b'$')
+            {
                 i += 1;
             }
             if words.len() < 3 {
@@ -407,11 +405,7 @@ fn parse_dollar_tag(bytes: &[u8], start: usize) -> Option<(usize, &[u8])> {
     while j < len && (bytes[j].is_ascii_alphanumeric() || bytes[j] == b'_') {
         j += 1;
     }
-    if j < len && bytes[j] == b'$' {
-        Some((j + 1, &bytes[start..=j]))
-    } else {
-        None
-    }
+    if j < len && bytes[j] == b'$' { Some((j + 1, &bytes[start..=j])) } else { None }
 }
 
 fn classify_words(words: &[String]) -> TxCmd {
@@ -451,9 +445,8 @@ pub fn parse_pg_stat_activity_state(state: &str) -> Option<TxStatus> {
 /// (droits insuffisants, état transitoire `active`, etc.), laissant la machine d'états
 /// côté client faire foi.
 pub async fn probe_server_tx_status(util_conn: &Db, tab_backend_pid: i32) -> Option<TxStatus> {
-    let sql = format!(
-        "SELECT state FROM pg_catalog.pg_stat_activity WHERE pid = {tab_backend_pid}"
-    );
+    let sql =
+        format!("SELECT state FROM pg_catalog.pg_stat_activity WHERE pid = {tab_backend_pid}");
     let state = util_conn.scalar(&sql).await.ok().flatten()?;
     parse_pg_stat_activity_state(&state)
 }
@@ -480,9 +473,7 @@ pub async fn execute_query(
     let start = std::time::Instant::now();
     let implicit_begin = state.needs_implicit_begin(sql);
 
-    if implicit_begin
-        && let Err(e) = conn.run("BEGIN").await
-    {
+    if implicit_begin && let Err(e) = conn.run("BEGIN").await {
         let info = PgErrorInfo::from_anyhow(&e);
         let mut next_state = state.after_err(false, "BEGIN", &info);
         if !info.connection_closed
@@ -718,20 +709,9 @@ pub struct OpenTxTab {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum ConfirmPurpose {
-    CloseTab {
-        tab_id: TabId,
-        title: String,
-        status: TxStatus,
-        has_unsaved: bool,
-    },
-    SwitchAutoCommit {
-        tab_id: TabId,
-        title: String,
-        status: TxStatus,
-    },
-    QuitApp {
-        tabs: Vec<OpenTxTab>,
-    },
+    CloseTab { tab_id: TabId, title: String, status: TxStatus, has_unsaved: bool },
+    SwitchAutoCommit { tab_id: TabId, title: String, status: TxStatus },
+    QuitApp { tabs: Vec<OpenTxTab> },
 }
 
 /// Décision prise par l'utilisateur dans la modale de confirmation transactionnelle.
@@ -742,16 +722,9 @@ pub enum TxConfirmAction {
     /// Annulé par l'utilisateur (`Échap` / `a` / `n`).
     Cancelled(String),
     /// Exécuter `COMMIT` ou `ROLLBACK` sur un onglet, puis effectuer `post`.
-    FinishTab {
-        tab_id: TabId,
-        op: TxFinishOp,
-        post: TxPostAction,
-    },
+    FinishTab { tab_id: TabId, op: TxFinishOp, post: TxPostAction },
     /// Exécuter `COMMIT` ou `ROLLBACK` sur tous les onglets listés, puis quitter.
-    FinishQuit {
-        tabs: Vec<OpenTxTab>,
-        op: TxFinishOp,
-    },
+    FinishQuit { tabs: Vec<OpenTxTab>, op: TxFinishOp },
 }
 
 /// Gestionnaire des connexions dédiées par onglet et de la modale de confirmation transactionnelle.
@@ -772,10 +745,7 @@ impl TxManager {
 
     /// Renvoie la connexion dédiée de l'onglet si elle correspond toujours à `key`.
     pub fn get_conn(&self, tab_id: TabId, key: &ConnKey) -> Option<Arc<Db>> {
-        self.conns
-            .get(&tab_id)
-            .filter(|(k, _)| k == key)
-            .map(|(_, db)| db.clone())
+        self.conns.get(&tab_id).filter(|(k, _)| k == key).map(|(_, db)| db.clone())
     }
 
     /// Renvoie la connexion dédiée de l'onglet (quelle que soit sa cible).
@@ -801,21 +771,13 @@ impl TxManager {
     /// PIDs backend de toutes les connexions d'onglets ouvertes sur le serveur `srv`
     /// (utilisé par le tableau de bord pour empêcher de tuer ses propres sessions).
     pub fn pids_for_server(&self, srv: usize) -> Vec<i32> {
-        self.conns
-            .values()
-            .filter(|((s, _), _)| *s == srv)
-            .map(|(_, d)| d.backend_pid)
-            .collect()
+        self.conns.values().filter(|((s, _), _)| *s == srv).map(|(_, d)| d.backend_pid).collect()
     }
 
     /// Invalide les connexions dédiées d'un serveur modifié et renvoie les `TabId` affectés.
     pub fn invalidate_server(&mut self, srv: usize) -> Vec<TabId> {
-        let affected: Vec<TabId> = self
-            .conns
-            .iter()
-            .filter(|(_, ((s, _), _))| *s == srv)
-            .map(|(&id, _)| id)
-            .collect();
+        let affected: Vec<TabId> =
+            self.conns.iter().filter(|(_, ((s, _), _))| *s == srv).map(|(&id, _)| id).collect();
         for id in &affected {
             self.conns.remove(id);
         }
@@ -859,7 +821,9 @@ impl TxManager {
         has_unsaved: bool,
     ) -> String {
         let msg = if status == TxStatus::Aborted {
-            format!("Transaction en erreur dans « {title} » : r (ROLLBACK et fermer) · Échap (annuler)")
+            format!(
+                "Transaction en erreur dans « {title} » : r (ROLLBACK et fermer) · Échap (annuler)"
+            )
         } else {
             format!(
                 "Transaction ouverte dans « {title} » : c (COMMIT et fermer) · r (ROLLBACK et fermer) · Échap (annuler)"
@@ -976,11 +940,7 @@ impl TxManager {
         };
         let (title, border_color, body_lines, hint) = match purpose {
             ConfirmPurpose::CloseTab { title, status, has_unsaved, .. } => {
-                let extra = if *has_unsaved {
-                    " (+ modifications non enregistrées)"
-                } else {
-                    ""
-                };
+                let extra = if *has_unsaved { " (+ modifications non enregistrées)" } else { "" };
                 if *status == TxStatus::Aborted {
                     (
                         " Transaction en erreur — Fermer l'onglet ",
@@ -1054,9 +1014,8 @@ impl TxManager {
                 } else {
                     (" Transaction(s) ouverte(s) — Quitter ", Color::Yellow)
                 };
-                let mut lines = vec![Line::from(format!(
-                    "Transaction(s) non terminée(s) : {list}"
-                ))];
+                let mut lines =
+                    vec![Line::from(format!("Transaction(s) non terminée(s) : {list}"))];
                 let hint = if !any_open {
                     lines.push(Line::from(Span::styled(
                         "Les transactions en erreur ne peuvent qu'être annulées (ROLLBACK).",
@@ -1090,10 +1049,7 @@ impl TxManager {
         f.render_widget(block, popup);
 
         let mut lines = body_lines;
-        lines.push(Line::from(Span::styled(
-            hint,
-            Style::default().fg(Color::DarkGray),
-        )));
+        lines.push(Line::from(Span::styled(hint, Style::default().fg(Color::DarkGray))));
         f.render_widget(Paragraph::new(lines).wrap(Wrap { trim: false }), inner);
     }
 }
@@ -1138,10 +1094,7 @@ pub fn editor_title_line(base: String, tx: &TxState) -> Line<'static> {
             spans.push(Span::raw(" · "));
             spans.push(Span::styled(
                 "tx ouverte",
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(Color::Black).bg(Color::Yellow).add_modifier(Modifier::BOLD),
             ));
             spans.push(Span::raw(" "));
         }
@@ -1149,10 +1102,7 @@ pub fn editor_title_line(base: String, tx: &TxState) -> Line<'static> {
             spans.push(Span::raw(" · "));
             spans.push(Span::styled(
                 " tx en erreur (F10 : ROLLBACK) ",
-                Style::default()
-                    .fg(Color::White)
-                    .bg(Color::Red)
-                    .add_modifier(Modifier::BOLD),
+                Style::default().fg(Color::White).bg(Color::Red).add_modifier(Modifier::BOLD),
             ));
             spans.push(Span::raw(" "));
         }
@@ -1204,15 +1154,16 @@ mod tests {
     #[test]
     fn sql_classifier_handles_comments_quotes_and_dollar_quoting() {
         assert_eq!(
-            classify_statements("-- ROLLBACK;\n/* BEGIN; /* nested COMMIT; */ */\nSELECT 'BEGIN; COMMIT;';"),
+            classify_statements(
+                "-- ROLLBACK;\n/* BEGIN; /* nested COMMIT; */ */\nSELECT 'BEGIN; COMMIT;';"
+            ),
             vec![TxCmd::Other]
         );
+        assert_eq!(classify_statements("DO $$ BEGIN PERFORM 1; END; $$;"), vec![TxCmd::Other]);
         assert_eq!(
-            classify_statements("DO $$ BEGIN PERFORM 1; END; $$;"),
-            vec![TxCmd::Other]
-        );
-        assert_eq!(
-            classify_statements("CREATE FUNCTION f() RETURNS void AS $fn$ BEGIN COMMIT; END; $fn$ LANGUAGE plpgsql;"),
+            classify_statements(
+                "CREATE FUNCTION f() RETURNS void AS $fn$ BEGIN COMMIT; END; $fn$ LANGUAGE plpgsql;"
+            ),
             vec![TxCmd::Other]
         );
         assert_eq!(
@@ -1449,7 +1400,8 @@ mod tests {
         use crate::config::{Config, Server};
 
         let cfg = Config {
-            servers: vec![Server { group: None,
+            servers: vec![Server {
+                group: None,
                 name: "local".into(),
                 host: "localhost".into(),
                 port: crate::testenv::port(),
@@ -1526,11 +1478,12 @@ mod tests {
     #[test]
     #[ignore = "nécessite PostgreSQL sur localhost:55432 (base demo)"]
     fn integration_postgres_manual_tx_isolation_error_rollback_commit_and_explain() {
-        use std::time::{Duration, Instant};
         use crate::app::{App, Focus, NodeKind};
         use crate::config::{Config, Server};
+        use std::time::{Duration, Instant};
 
-        let srv = Server { group: None,
+        let srv = Server {
+            group: None,
             name: "local".into(),
             host: "localhost".into(),
             port: crate::testenv::port(),
@@ -1562,10 +1515,7 @@ mod tests {
                 .run("CREATE TABLE tx_test.items (id int PRIMARY KEY, nom text NOT NULL);")
                 .await
                 .unwrap();
-            setup
-                .run("INSERT INTO tx_test.items VALUES (1, 'initial');")
-                .await
-                .unwrap();
+            setup.run("INSERT INTO tx_test.items VALUES (1, 'initial');").await.unwrap();
         });
 
         let cfg = Config { servers: vec![srv.clone()] };
@@ -1609,18 +1559,14 @@ mod tests {
         assert_eq!(app.tabs.active().tx.mode, TxMode::Manual);
         assert_eq!(app.tabs.active().tx.status, TxStatus::Idle);
 
-        app.tabs
-            .active_mut()
-            .set_editor_text("INSERT INTO tx_test.items VALUES (2, 'en_cours');");
+        app.tabs.active_mut().set_editor_text("INSERT INTO tx_test.items VALUES (2, 'en_cours');");
         app.focus = Focus::Editor;
         app.on_key(key(KeyCode::F(5)));
         wait_idle(&mut app);
         assert_eq!(app.tabs.active().tx.status, TxStatus::Open);
 
         // Vérifie que EXPLAIN ANALYZE (F8, qui fait BEGIN/ROLLBACK) ne casse PAS la tx de l'onglet 1 !
-        app.tabs
-            .active_mut()
-            .set_editor_text("SELECT * FROM tx_test.items;");
+        app.tabs.active_mut().set_editor_text("SELECT * FROM tx_test.items;");
         app.on_key(key(KeyCode::F(8)));
         wait_idle(&mut app);
         assert!(app.explain.open, "EXPLAIN ANALYZE doit s'ouvrir : {}", app.status);
@@ -1632,9 +1578,7 @@ mod tests {
         );
 
         // Dans l'onglet 1, la ligne (2) est bien visible (tx toujours intacte !).
-        app.tabs
-            .active_mut()
-            .set_editor_text("SELECT count(*) FROM tx_test.items;");
+        app.tabs.active_mut().set_editor_text("SELECT count(*) FROM tx_test.items;");
         app.on_key(key(KeyCode::F(5)));
         wait_idle(&mut app);
         assert_eq!(app.tabs.active().result.rows[0][0].as_deref(), Some("2"));
@@ -1643,9 +1587,7 @@ mod tests {
         // Dans l'onglet 2 (connexion isolée !), la ligne non validée ne doit PAS être visible.
         app.on_key(key_mod(KeyCode::Right, KeyModifiers::ALT));
         assert_eq!(app.tabs.active_id(), tab2);
-        app.tabs
-            .active_mut()
-            .set_editor_text("SELECT count(*) FROM tx_test.items;");
+        app.tabs.active_mut().set_editor_text("SELECT count(*) FROM tx_test.items;");
         app.on_key(key(KeyCode::F(5)));
         wait_idle(&mut app);
         assert_eq!(
@@ -1682,9 +1624,7 @@ mod tests {
         assert_eq!(app.tabs.active().tx.mode, TxMode::Manual);
 
         // Nouvelle transaction manuelle : INSERT + F9 (COMMIT) -> visible depuis l'onglet 2 !
-        app.tabs
-            .active_mut()
-            .set_editor_text("INSERT INTO tx_test.items VALUES (3, 'valide');");
+        app.tabs.active_mut().set_editor_text("INSERT INTO tx_test.items VALUES (3, 'valide');");
         app.on_key(key(KeyCode::F(5)));
         wait_idle(&mut app);
         assert_eq!(app.tabs.active().tx.status, TxStatus::Open);
@@ -1695,19 +1635,11 @@ mod tests {
 
         // Onglet 2 voit maintenant 2 lignes (id=1 et id=3, pas id=2 qui a été annulée).
         app.on_key(key_mod(KeyCode::Right, KeyModifiers::ALT));
-        app.tabs
-            .active_mut()
-            .set_editor_text("SELECT id FROM tx_test.items ORDER BY id;");
+        app.tabs.active_mut().set_editor_text("SELECT id FROM tx_test.items ORDER BY id;");
         app.on_key(key(KeyCode::F(5)));
         wait_idle(&mut app);
-        let ids: Vec<&str> = app
-            .tabs
-            .active()
-            .result
-            .rows
-            .iter()
-            .filter_map(|r| r[0].as_deref())
-            .collect();
+        let ids: Vec<&str> =
+            app.tabs.active().result.rows.iter().filter_map(|r| r[0].as_deref()).collect();
         assert_eq!(ids, vec!["1", "3"]);
 
         // Test transaction en lecture seule (pg_stat_activity doit détecter `idle in transaction`).

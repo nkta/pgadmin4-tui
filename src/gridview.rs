@@ -151,11 +151,7 @@ impl GridView {
 
     /// Nombre de lignes actuellement visibles dans la grille.
     pub fn visible_len(&self, res: &QueryResult) -> usize {
-        if self.is_active() {
-            self.visible_indices.len()
-        } else {
-            res.rows.len()
-        }
+        if self.is_active() { self.visible_indices.len() } else { res.rows.len() }
     }
 
     /// Convertit un indice de ligne visible en indice d'origine dans `res.rows`.
@@ -266,12 +262,7 @@ impl GridView {
 
     /// Bascule le tri sur `col` (croissant → décroissant → ordre d'origine), recalcule la vue
     /// et renvoie le message pour la barre d'état.
-    pub fn toggle_sort(
-        &mut self,
-        col: usize,
-        res: &QueryResult,
-        state: &mut TableState,
-    ) -> String {
+    pub fn toggle_sort(&mut self, col: usize, res: &QueryResult, state: &mut TableState) -> String {
         if res.columns.is_empty() || col >= res.columns.len() {
             return "Aucun résultat à trier.".into();
         }
@@ -311,10 +302,8 @@ impl GridView {
             return "Aucun résultat à filtrer.".into();
         }
         let current = self.filter_raw.clone();
-        self.prompt = Some(FilterPrompt {
-            input: new_single_line_textarea(&current),
-            previous_raw: current,
-        });
+        self.prompt =
+            Some(FilterPrompt { input: new_single_line_textarea(&current), previous_raw: current });
         "Filtre : texte · col:texte · col=valeur · col:null · Entrée : appliquer · Échap : annuler"
             .into()
     }
@@ -334,12 +323,7 @@ impl GridView {
 
     /// Applique directement un texte de filtre (utile aussi pour les tests unitaires).
     #[allow(dead_code)]
-    pub fn set_filter(
-        &mut self,
-        raw: &str,
-        res: &QueryResult,
-        state: &mut TableState,
-    ) -> String {
+    pub fn set_filter(&mut self, raw: &str, res: &QueryResult, state: &mut TableState) -> String {
         let keep_orig = self.original_row(res, state.selected());
         self.apply_filter_raw(raw, res);
         self.sync_selection_after_filter(res, keep_orig, state);
@@ -423,9 +407,7 @@ impl GridView {
         let Some(prompt) = self.prompt.as_mut() else {
             return;
         };
-        prompt
-            .input
-            .set_placeholder_text("texte · col:texte · col=valeur · col:null");
+        prompt.input.set_placeholder_text("texte · col:texte · col=valeur · col:null");
         prompt.input.set_cursor_line_style(Style::default());
         prompt.input.set_cursor_style(Style::default().reversed());
 
@@ -622,11 +604,8 @@ impl GridView {
         if self.has_filter() {
             format!("{vis}/{total} lignes visibles exportées ({qual}) vers {path}")
         } else {
-            let unit = if total <= 1 {
-                "ligne visible exportée"
-            } else {
-                "lignes visibles exportées"
-            };
+            let unit =
+                if total <= 1 { "ligne visible exportée" } else { "lignes visibles exportées" };
             format!("{total} {unit} ({qual}) vers {path}")
         }
     }
@@ -684,10 +663,7 @@ impl GridView {
 /// Itérateur sur les lignes visibles d'un [`QueryResult`], sans copie.
 pub enum VisibleRowsIter<'a> {
     Direct(std::slice::Iter<'a, Vec<Option<String>>>),
-    Mapped {
-        rows: &'a [Vec<Option<String>>],
-        indices: std::slice::Iter<'a, usize>,
-    },
+    Mapped { rows: &'a [Vec<Option<String>>], indices: std::slice::Iter<'a, usize> },
 }
 
 impl<'a> Iterator for VisibleRowsIter<'a> {
@@ -792,7 +768,9 @@ fn compare_cells(
                     let nb = normalize_zero(sb.trim().parse::<f64>().unwrap_or(0.0));
                     na.total_cmp(&nb)
                 }
-                ColumnSortKind::Text => sa.to_lowercase().cmp(&sb.to_lowercase()).then_with(|| sa.cmp(sb)),
+                ColumnSortKind::Text => {
+                    sa.to_lowercase().cmp(&sb.to_lowercase()).then_with(|| sa.cmp(sb))
+                }
             };
             match dir {
                 SortDirection::Asc => ord,
@@ -827,7 +805,8 @@ pub fn parse_filter(raw: &str, columns: &[String]) -> Option<FilterExpr> {
     }
 
     if let Some((col_part, op, val_part)) = split_first_op(trimmed) {
-        let matches_existing = !col_part.is_empty() && !resolve_columns(columns, col_part).is_empty();
+        let matches_existing =
+            !col_part.is_empty() && !resolve_columns(columns, col_part).is_empty();
         let looks_like_url = op == ':' && val_part.starts_with("//");
         let looks_like_col = !col_part.is_empty()
             && !looks_like_url
@@ -890,12 +869,7 @@ fn resolve_columns(columns: &[String], col_name: &str) -> Vec<usize> {
         return exact;
     }
     let target = col_name.to_lowercase();
-    columns
-        .iter()
-        .enumerate()
-        .filter(|(_, c)| c.to_lowercase() == target)
-        .map(|(i, _)| i)
-        .collect()
+    columns.iter().enumerate().filter(|(_, c)| c.to_lowercase() == target).map(|(i, _)| i).collect()
 }
 
 fn row_matches_filter(row: &[Option<String>], expr: &FilterExpr, col_indices: &[usize]) -> bool {
@@ -911,9 +885,9 @@ fn row_matches_filter(row: &[Option<String>], expr: &FilterExpr, col_indices: &[
         FilterExpr::ColEquals { value, .. } => col_indices
             .iter()
             .any(|&c| row.get(c).and_then(|v| v.as_deref()) == Some(value.as_str())),
-        FilterExpr::ColIsNull { .. } => col_indices
-            .iter()
-            .any(|&c| row.get(c).is_none_or(|v| v.is_none())),
+        FilterExpr::ColIsNull { .. } => {
+            col_indices.iter().any(|&c| row.get(c).is_none_or(|v| v.is_none()))
+        }
     }
 }
 
@@ -1063,10 +1037,8 @@ mod tests {
         );
 
         // Grands entiers au-delà de la précision f64 (2^53).
-        let big = sample(
-            &["big"],
-            vec![vec![Some("9007199254740993")], vec![Some("9007199254740992")]],
-        );
+        let big =
+            sample(&["big"], vec![vec![Some("9007199254740993")], vec![Some("9007199254740992")]]);
         assert_eq!(detect_column_sort_kind(&big, 0), ColumnSortKind::Integer);
         gv.reset();
         gv.toggle_sort(0, &big, &mut st);
@@ -1107,10 +1079,7 @@ mod tests {
 
     #[test]
     fn sort_switching_column_starts_ascending() {
-        let res = sample(
-            &["a", "b"],
-            vec![vec![Some("2"), Some("z")], vec![Some("1"), Some("a")]],
-        );
+        let res = sample(&["a", "b"], vec![vec![Some("2"), Some("z")], vec![Some("1"), Some("a")]]);
         let mut gv = GridView::default();
         let mut st = TableState::default();
         gv.toggle_sort(0, &res, &mut st);
@@ -1127,9 +1096,21 @@ mod tests {
         let res = sample(
             &["id", "nom", "ville", "email", "created_at"],
             vec![
-                vec![Some("1"), Some("Alice"), Some("Paris"), Some("alice@ex.fr"), Some("2026-01-01 12:30")],
+                vec![
+                    Some("1"),
+                    Some("Alice"),
+                    Some("Paris"),
+                    Some("alice@ex.fr"),
+                    Some("2026-01-01 12:30"),
+                ],
                 vec![Some("2"), Some("Bob"), Some("Paris 15e"), None, Some("2026-01-02 09:00")],
-                vec![Some("3"), Some("Élodie"), Some("Lyon"), Some("elodie@ex.fr"), Some("2026-01-03 12:30")],
+                vec![
+                    Some("3"),
+                    Some("Élodie"),
+                    Some("Lyon"),
+                    Some("elodie@ex.fr"),
+                    Some("2026-01-03 12:30"),
+                ],
                 vec![Some("4"), Some("Alain"), Some("Marseille"), None, Some("2026-01-04 18:45")],
             ],
         );
@@ -1217,10 +1198,7 @@ mod tests {
         gv.toggle_sort(2, &res, &mut st); // prix croissant
 
         // Visibles : id 3 (5), id 5 (20), id 1 (30), id 4 (NULL)
-        assert_eq!(
-            col_values(&gv, &res, 0),
-            vec![Some("3"), Some("5"), Some("1"), Some("4")]
-        );
+        assert_eq!(col_values(&gv, &res, 0), vec![Some("3"), Some("5"), Some("1"), Some("4")]);
         assert_eq!(gv.original_row(&res, Some(0)), Some(2));
         assert_eq!(gv.original_row(&res, Some(1)), Some(4));
         assert_eq!(gv.original_row(&res, Some(2)), Some(0));
@@ -1232,19 +1210,13 @@ mod tests {
         assert_eq!(exported.rows[0][0].as_deref(), Some("3"));
         assert_eq!(exported.rows[3][0].as_deref(), Some("4"));
         let export_msg = gv.annotate_export_status("4 lignes exportées vers ~/a.csv".into(), &res);
-        assert_eq!(
-            export_msg,
-            "4/5 lignes visibles exportées (filtrées et triées) vers ~/a.csv"
-        );
+        assert_eq!(export_msg, "4/5 lignes visibles exportées (filtrées et triées) vers ~/a.csv");
 
         // Mise à jour d'une cellule : changer le prix de id=3 (orig 2) de 5 à 50 -> passe après 30.
         st.select(Some(0));
         res.rows[2][2] = Some("50".into());
         gv.rebuild_keeping_row(&res, Some(2), &mut st);
-        assert_eq!(
-            col_values(&gv, &res, 0),
-            vec![Some("5"), Some("1"), Some("3"), Some("4")]
-        );
+        assert_eq!(col_values(&gv, &res, 0), vec![Some("5"), Some("1"), Some("3"), Some("4")]);
         // La sélection suit la ligne modifiée (maintenant à l'indice visible 2).
         assert_eq!(st.selected(), Some(2));
         assert_eq!(gv.original_row(&res, st.selected()), Some(2));
@@ -1353,11 +1325,7 @@ mod tests {
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let buf = term.backend().buffer();
         let rendered: String = (0..buf.area.height)
-            .map(|y| {
-                (0..buf.area.width)
-                    .map(|x| buf[(x, y)].symbol())
-                    .collect::<String>()
-            })
+            .map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect::<String>())
             .collect::<Vec<_>>()
             .join("\n");
         assert!(rendered.contains("3/4 lignes"), "rendu sans '3/4 lignes':\n{rendered}");
@@ -1371,10 +1339,8 @@ mod tests {
         assert_eq!(app.tabs.active().selected_original_row(), Some(3)); // Pêche
 
         // Export (`x`) vers un fichier temporaire : seules les 3 lignes visibles dans l'ordre trié.
-        let tmp = std::env::temp_dir().join(format!(
-            "pgadmin4-tui-gridview-test-{}.csv",
-            std::process::id()
-        ));
+        let tmp = std::env::temp_dir()
+            .join(format!("pgadmin4-tui-gridview-test-{}.csv", std::process::id()));
         let _ = std::fs::remove_file(&tmp);
         app.on_key(key(KeyCode::Char('x')));
         assert!(
@@ -1436,9 +1402,7 @@ mod tests {
 
         // Édition de la colonne "nom" (col 1) sur la ligne visible 0 -> vise la ligne d'origine 1 (id=20).
         tab.edit.selected_col = 1;
-        tab.edit
-            .start_edit(tab.selected_original_row(), &tab.result, false)
-            .unwrap();
+        tab.edit.start_edit(tab.selected_original_row(), &tab.result, false).unwrap();
         tab.edit.handle_modal_key(key(KeyCode::Char('!')));
         match tab.edit.handle_modal_key(key(KeyCode::Enter)) {
             ModalAction::SubmitUpdate(req) => {
@@ -1451,10 +1415,8 @@ mod tests {
         // Suppression sur la ligne visible 1 -> vise la ligne d'origine 0 (id=10).
         tab.result_state.select(Some(1));
         assert_eq!(tab.selected_original_row(), Some(0));
-        let prompt = tab
-            .edit
-            .start_delete(tab.selected_original_row(), &tab.result, false)
-            .unwrap();
+        let prompt =
+            tab.edit.start_delete(tab.selected_original_row(), &tab.result, false).unwrap();
         assert!(prompt.contains("id = 10"), "prompt={prompt}");
         match tab.edit.handle_modal_key(key(KeyCode::Char('o'))) {
             ModalAction::SubmitDelete(req) => {
@@ -1468,13 +1430,14 @@ mod tests {
     #[test]
     #[ignore = "nécessite PostgreSQL sur localhost:55432 (base demo)"]
     fn integration_postgres_sort_filter_edit_delete_insert_export() {
-        use std::time::Duration;
         use crate::app::{App, Focus};
         use crate::config::{Config, Server};
         use crate::db::Db;
         use crate::tls::SslMode;
+        use std::time::Duration;
 
-        let server = Server { group: None,
+        let server = Server {
+            group: None,
             name: "test".into(),
             host: "localhost".into(),
             port: crate::testenv::port(),
@@ -1626,10 +1589,8 @@ mod tests {
         assert_eq!(app.result_state().selected(), Some(0)); // prix=5 en premier !
 
         // 6) Export CSV des lignes visibles (Gomme 5, Classeur 100, Cahier 500).
-        let tmp = std::env::temp_dir().join(format!(
-            "pgadmin4-tui-pg-gridview-{}.csv",
-            std::process::id()
-        ));
+        let tmp = std::env::temp_dir()
+            .join(format!("pgadmin4-tui-pg-gridview-{}.csv", std::process::id()));
         let _ = std::fs::remove_file(&tmp);
         app.on_key(key(KeyCode::Char('x')));
         app.on_key(ctrl('u'));

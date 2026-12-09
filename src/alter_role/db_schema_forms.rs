@@ -154,10 +154,8 @@ impl DatabaseForm {
                         self.setting_editor = Some(editor);
                         return AlterRoleAction::Consumed;
                     }
-                    let setting = DbSetting {
-                        name: pname,
-                        value: editor.value.value().to_string(),
-                    };
+                    let setting =
+                        DbSetting { name: pname, value: editor.value.value().to_string() };
                     if let Some(idx) = editor.editing_idx
                         && idx < self.settings.len()
                     {
@@ -249,7 +247,8 @@ impl DatabaseForm {
             if let Some(fwd) = forward {
                 match current_field {
                     Some(DbPropField::Owner) => {
-                        if let Some(next) = cycle_choice(&self.owner.value(), &self.all_roles, fwd) {
+                        if let Some(next) = cycle_choice(&self.owner.value(), &self.all_roles, fwd)
+                        {
                             self.owner.set(&next);
                         }
                         return;
@@ -322,14 +321,15 @@ impl DatabaseForm {
                 }
             }
             KeyCode::Delete | KeyCode::Char('d') | KeyCode::Char('D') | KeyCode::Char('-')
-                if self.setting_cursor < self.settings.len() => {
-                    self.settings.remove(self.setting_cursor);
-                    if !self.settings.is_empty() {
-                        self.setting_cursor = self.setting_cursor.min(self.settings.len() - 1);
-                    } else {
-                        self.setting_cursor = 0;
-                    }
+                if self.setting_cursor < self.settings.len() =>
+            {
+                self.settings.remove(self.setting_cursor);
+                if !self.settings.is_empty() {
+                    self.setting_cursor = self.setting_cursor.min(self.settings.len() - 1);
+                } else {
+                    self.setting_cursor = 0;
                 }
+            }
             _ => {}
         }
     }
@@ -363,10 +363,7 @@ impl DatabaseForm {
         let refresh = RefreshPlan {
             parent_key: self.parent_key.clone(),
             expand_schema_first: None,
-            select_after: SelectAfter::Child {
-                kind: NodeKind::Database,
-                label: cur.name.clone(),
-            },
+            select_after: SelectAfter::Child { kind: NodeKind::Database, label: cur.name.clone() },
             success_status: format!("Base « {} » mise à jour.", cur.name),
         };
         AlterRoleAction::Execute(Box::new(AlterRoleExecRequest {
@@ -398,10 +395,7 @@ impl DatabaseForm {
 
         let tabs = [
             (DbTab::Properties, "1 Propriétés".to_string()),
-            (
-                DbTab::Settings,
-                format!("2 Paramètres ({})", self.settings.len()),
-            ),
+            (DbTab::Settings, format!("2 Paramètres ({})", self.settings.len())),
         ];
         draw_tab_bar(f, chunks[0], &tabs, self.tab);
 
@@ -450,7 +444,15 @@ impl DatabaseForm {
             let focused = self.prop_focus == i;
             match field {
                 DbPropField::Name => {
-                    draw_labeled_input(f, row, "Nom de la base          : ", label_w, &self.name, focused, "nom");
+                    draw_labeled_input(
+                        f,
+                        row,
+                        "Nom de la base          : ",
+                        label_w,
+                        &self.name,
+                        focused,
+                        "nom",
+                    );
                 }
                 DbPropField::Owner => {
                     draw_labeled_input(
@@ -540,7 +542,8 @@ impl DatabaseForm {
             ])
             .split(area);
             f.render_widget(
-                Paragraph::new(title).style(Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)),
+                Paragraph::new(title)
+                    .style(Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)),
                 parts[0],
             );
             draw_labeled_input(
@@ -566,16 +569,20 @@ impl DatabaseForm {
 
         let parts = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).split(area);
         f.render_widget(
-            Paragraph::new("  Paramètres ALTER DATABASE … SET (a : ajouter · e : modifier · d : supprimer)")
-                .style(Style::default().fg(Color::DarkGray)),
+            Paragraph::new(
+                "  Paramètres ALTER DATABASE … SET (a : ajouter · e : modifier · d : supprimer)",
+            )
+            .style(Style::default().fg(Color::DarkGray)),
             parts[0],
         );
 
         let list_area = parts[1];
         if self.settings.is_empty() {
             f.render_widget(
-                Paragraph::new("  Aucun paramètre configuré (appuie sur 'a' ou '+' pour en ajouter).")
-                    .style(Style::default().fg(Color::DarkGray).italic()),
+                Paragraph::new(
+                    "  Aucun paramètre configuré (appuie sur 'a' ou '+' pour en ajouter).",
+                )
+                .style(Style::default().fg(Color::DarkGray).italic()),
                 list_area,
             );
             return;
@@ -769,10 +776,7 @@ impl SchemaForm {
         let refresh = RefreshPlan {
             parent_key: self.parent_key.clone(),
             expand_schema_first: None,
-            select_after: SelectAfter::Child {
-                kind: NodeKind::Schema,
-                label: cur.name.clone(),
-            },
+            select_after: SelectAfter::Child { kind: NodeKind::Schema, label: cur.name.clone() },
             success_status: format!("Schéma « {} » mis à jour.", cur.name),
         };
         AlterRoleAction::Execute(Box::new(AlterRoleExecRequest {
@@ -810,7 +814,15 @@ impl SchemaForm {
         ])
         .split(chunks[0]);
 
-        draw_labeled_input(f, rows[0], "Nom du schéma           : ", label_w, &self.name, self.focus == 0, "nom");
+        draw_labeled_input(
+            f,
+            rows[0],
+            "Nom du schéma           : ",
+            label_w,
+            &self.name,
+            self.focus == 0,
+            "nom",
+        );
         draw_labeled_input(
             f,
             rows[1],
@@ -891,8 +903,9 @@ impl DropRoleForm {
             KeyCode::Esc => return AlterRoleAction::Closed("Suppression du rôle annulée.".into()),
             KeyCode::Char(' ') => {
                 self.if_exists = !self.if_exists;
-                self.preview_sql = render_drop_role_sql(tpl, &self.role_name, self.if_exists, self.version_num)
-                    .unwrap_or_else(|e| format!("-- {e:#}"));
+                self.preview_sql =
+                    render_drop_role_sql(tpl, &self.role_name, self.if_exists, self.version_num)
+                        .unwrap_or_else(|e| format!("-- {e:#}"));
                 return AlterRoleAction::Consumed;
             }
             KeyCode::Enter => return self.try_submit(tpl),
@@ -907,7 +920,8 @@ impl DropRoleForm {
     }
 
     pub(super) fn try_submit(&mut self, tpl: &Templates) -> AlterRoleAction {
-        let sql = match render_drop_role_sql(tpl, &self.role_name, self.if_exists, self.version_num) {
+        let sql = match render_drop_role_sql(tpl, &self.role_name, self.if_exists, self.version_num)
+        {
             Ok(s) => s,
             Err(e) => {
                 self.error = Some(format!("{e:#}"));

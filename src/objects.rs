@@ -82,11 +82,7 @@ pub fn split_secondary_label(node: &Node) -> Option<(&str, &str)> {
     }
     let table = node.table.as_deref()?;
     let rest = node.label.strip_prefix(table)?;
-    if rest.starts_with(PARTITION_LABEL_SEP) {
-        Some((table, rest))
-    } else {
-        None
-    }
+    if rest.starts_with(PARTITION_LABEL_SEP) { Some((table, rest)) } else { None }
 }
 
 /// Charge les tables de premier niveau d'un schéma (partitions masquées en PG 10+).
@@ -200,8 +196,7 @@ pub async fn fetch_table_or_partition_ddl(db: &Db, tpl: &Templates, oid: u32) ->
             let idx_sql =
                 tpl.render("ddl", "indexes.sql", db.version_num, minijinja::context! { oid })?;
             let idx_res = db.run(&idx_sql).await?;
-            let indexes =
-                idx_res.rows.iter().filter_map(|r| cell(r, 1)).collect::<Vec<String>>();
+            let indexes = idx_res.rows.iter().filter_map(|r| cell(r, 1)).collect::<Vec<String>>();
 
             let part = PartitionDdl {
                 schema,
@@ -224,12 +219,7 @@ pub async fn fetch_table_or_partition_ddl(db: &Db, tpl: &Templates, oid: u32) ->
 }
 
 /// Génère le DDL complet d'un des nouveaux types d'objets de l'arbre.
-pub async fn fetch_object_ddl(
-    db: &Db,
-    tpl: &Templates,
-    kind: DdlKind,
-    oid: u32,
-) -> Result<String> {
+pub async fn fetch_object_ddl(db: &Db, tpl: &Templates, kind: DdlKind, oid: u32) -> Result<String> {
     match kind {
         DdlKind::Extension => fetch_extension_ddl(db, tpl, oid).await,
         DdlKind::Type => fetch_type_ddl(db, tpl, oid).await,
@@ -649,10 +639,8 @@ pub struct FdwDdl {
 /// Génère le DDL SQL d'un Foreign Data Wrapper (FDW).
 pub fn render_fdw_ddl(fdw: &FdwDdl) -> String {
     let qname = quote_ident(&fdw.name);
-    let mut out = format!(
-        "-- Foreign Data Wrapper : {}\n\nCREATE FOREIGN DATA WRAPPER {qname}",
-        fdw.name
-    );
+    let mut out =
+        format!("-- Foreign Data Wrapper : {}\n\nCREATE FOREIGN DATA WRAPPER {qname}", fdw.name);
     if let Some(h) = fdw.handler.as_deref().filter(|s| !s.is_empty()) {
         out.push_str(&format!("\n    HANDLER {h}"));
     }
@@ -726,10 +714,7 @@ pub fn render_partition_ddl(part: &PartitionDdl) -> String {
         out.push_str(&format!("\n{idx};\n"));
     }
     if let Some(comment) = part.comment.as_deref().filter(|s| !s.is_empty()) {
-        out.push_str(&format!(
-            "\nCOMMENT ON TABLE {qname}\n    IS {};\n",
-            quote_literal(comment)
-        ));
+        out.push_str(&format!("\nCOMMENT ON TABLE {qname}\n    IS {};\n", quote_literal(comment)));
     }
     out
 }
@@ -739,7 +724,8 @@ pub fn render_partition_ddl(part: &PartitionDdl) -> String {
 // ============================================================================
 
 async fn fetch_extension_ddl(db: &Db, tpl: &Templates, oid: u32) -> Result<String> {
-    let sql = tpl.render("objects", "extension.sql", db.version_num, minijinja::context! { oid })?;
+    let sql =
+        tpl.render("objects", "extension.sql", db.version_num, minijinja::context! { oid })?;
     let res = db.run(&sql).await?;
     let row = res.rows.first().ok_or_else(|| anyhow!("extension introuvable"))?;
     let ext = ExtensionDdl {
@@ -1149,7 +1135,9 @@ mod tests {
         };
         let sql = render_tablespace_ddl(&ts);
         assert!(sql.contains("CREATE TABLESPACE fast_ssd\n    OWNER postgres\n    LOCATION '/var/lib/postgresql/ssd';"));
-        assert!(sql.contains("ALTER TABLESPACE fast_ssd\n    SET (seq_page_cost=1.0, random_page_cost=1.1);"));
+        assert!(sql.contains(
+            "ALTER TABLESPACE fast_ssd\n    SET (seq_page_cost=1.0, random_page_cost=1.1);"
+        ));
         assert!(sql.contains("COMMENT ON TABLESPACE fast_ssd\n    IS 'Stockage rapide';"));
 
         let sys = TablespaceDdl {
@@ -1254,14 +1242,21 @@ mod tests {
             comment: None,
         };
         let sql = render_partition_ddl(&part);
-        assert!(sql.contains("CREATE TABLE IF NOT EXISTS tree_test.mesures_2024 PARTITION OF tree_test.mesures"));
+        assert!(sql.contains(
+            "CREATE TABLE IF NOT EXISTS tree_test.mesures_2024 PARTITION OF tree_test.mesures"
+        ));
         assert!(sql.contains("    FOR VALUES FROM ('2024-01-01') TO ('2025-01-01');"));
-        assert!(sql.contains("ALTER TABLE IF EXISTS tree_test.mesures_2024\n    OWNER TO postgres;"));
+        assert!(
+            sql.contains("ALTER TABLE IF EXISTS tree_test.mesures_2024\n    OWNER TO postgres;")
+        );
     }
 
     #[test]
     fn partition_label_formatting_and_secondary_split() {
-        let lbl = format_partition_label("mesures_2024", "FOR VALUES FROM ('2024-01-01') TO ('2025-01-01')");
+        let lbl = format_partition_label(
+            "mesures_2024",
+            "FOR VALUES FROM ('2024-01-01') TO ('2025-01-01')",
+        );
         assert_eq!(lbl, "mesures_2024 · FOR VALUES FROM ('2024-01-01') TO ('2025-01-01')");
 
         let part_node = Node {
@@ -1280,11 +1275,8 @@ mod tests {
             Some(("mesures_2024", " · FOR VALUES FROM ('2024-01-01') TO ('2025-01-01')"))
         );
 
-        let regular_table = Node {
-            label: "mesures".into(),
-            table: Some("mesures".into()),
-            ..part_node
-        };
+        let regular_table =
+            Node { label: "mesures".into(), table: Some("mesures".into()), ..part_node };
         assert_eq!(split_secondary_label(&regular_table), None);
     }
 
@@ -1314,10 +1306,7 @@ mod tests {
         let opts = parse_pg_options(&raw);
         assert_eq!(
             opts,
-            vec![
-                ("filename".into(), "/tmp/a=b.csv".into()),
-                ("format".into(), "csv".into()),
-            ]
+            vec![("filename".into(), "/tmp/a=b.csv".into()), ("format".into(), "csv".into()),]
         );
         assert_eq!(format_fdw_options(&opts), "filename '/tmp/a=b.csv', format 'csv'");
     }
@@ -1389,7 +1378,8 @@ mod tests {
 
         let rt = tokio::runtime::Runtime::new().unwrap();
         let tpl = Templates::new();
-        let srv = Server { group: None,
+        let srv = Server {
+            group: None,
             name: "demo".into(),
             host: "localhost".into(),
             port: crate::testenv::port(),
@@ -1415,12 +1405,20 @@ mod tests {
             let db = Db::connect(&srv, "demo").await.unwrap();
 
             // 1. Tablespaces
-            let ts_sql = tpl.render("nodes", "tablespaces.sql", db.version_num, minijinja::context! {}).unwrap();
+            let ts_sql = tpl
+                .render("nodes", "tablespaces.sql", db.version_num, minijinja::context! {})
+                .unwrap();
             let ts_list = db.list(&ts_sql).await.unwrap();
-            let pg_default = ts_list.iter().find(|(n, _)| n == "pg_default").expect("pg_default absent");
+            let pg_default =
+                ts_list.iter().find(|(n, _)| n == "pg_default").expect("pg_default absent");
             let ts_oid = pg_default.1.unwrap();
             let ts_prop_sql = tpl
-                .render("properties", "tablespace.sql", db.version_num, minijinja::context! { oid => ts_oid })
+                .render(
+                    "properties",
+                    "tablespace.sql",
+                    db.version_num,
+                    minijinja::context! { oid => ts_oid },
+                )
                 .unwrap();
             assert_eq!(db.run(&ts_prop_sql).await.unwrap().rows.len(), 1);
             let ts_ddl = fetch_object_ddl(&db, &tpl, DdlKind::Tablespace, ts_oid).await.unwrap();
@@ -1428,12 +1426,20 @@ mod tests {
             assert!(ts_ddl.contains("LOCATION"));
 
             // 2. Extensions
-            let ext_sql = tpl.render("nodes", "extensions.sql", db.version_num, minijinja::context! {}).unwrap();
+            let ext_sql = tpl
+                .render("nodes", "extensions.sql", db.version_num, minijinja::context! {})
+                .unwrap();
             let ext_list = db.list(&ext_sql).await.unwrap();
-            let pg_trgm = ext_list.iter().find(|(n, _)| n == "pg_trgm").expect("extension pg_trgm absente");
+            let pg_trgm =
+                ext_list.iter().find(|(n, _)| n == "pg_trgm").expect("extension pg_trgm absente");
             let ext_oid = pg_trgm.1.unwrap();
             let ext_prop_sql = tpl
-                .render("properties", "extension.sql", db.version_num, minijinja::context! { oid => ext_oid })
+                .render(
+                    "properties",
+                    "extension.sql",
+                    db.version_num,
+                    minijinja::context! { oid => ext_oid },
+                )
                 .unwrap();
             assert_eq!(db.run(&ext_prop_sql).await.unwrap().rows.len(), 1);
             let ext_ddl = fetch_object_ddl(&db, &tpl, DdlKind::Extension, ext_oid).await.unwrap();
@@ -1442,7 +1448,9 @@ mod tests {
             assert!(ext_ddl.contains("VERSION"));
 
             // 3. Triggers d'événement
-            let et_sql = tpl.render("nodes", "event_triggers.sql", db.version_num, minijinja::context! {}).unwrap();
+            let et_sql = tpl
+                .render("nodes", "event_triggers.sql", db.version_num, minijinja::context! {})
+                .unwrap();
             let et_list = db.list(&et_sql).await.unwrap();
             let evt = et_list
                 .iter()
@@ -1450,22 +1458,36 @@ mod tests {
                 .expect("event trigger trg_tree_test_ddl absent");
             let evt_oid = evt.1.unwrap();
             let et_prop_sql = tpl
-                .render("properties", "event_trigger.sql", db.version_num, minijinja::context! { oid => evt_oid })
+                .render(
+                    "properties",
+                    "event_trigger.sql",
+                    db.version_num,
+                    minijinja::context! { oid => evt_oid },
+                )
                 .unwrap();
             assert_eq!(db.run(&et_prop_sql).await.unwrap().rows.len(), 1);
             let et_ddl = fetch_object_ddl(&db, &tpl, DdlKind::EventTrigger, evt_oid).await.unwrap();
             assert!(et_ddl.contains("CREATE EVENT TRIGGER trg_tree_test_ddl"));
             assert!(et_ddl.contains("ON ddl_command_end"));
-            assert!(et_ddl.contains("WHEN TAG IN ('ALTER TABLE', 'CREATE TABLE')")
-                || et_ddl.contains("WHEN TAG IN ('CREATE TABLE', 'ALTER TABLE')"));
+            assert!(
+                et_ddl.contains("WHEN TAG IN ('ALTER TABLE', 'CREATE TABLE')")
+                    || et_ddl.contains("WHEN TAG IN ('CREATE TABLE', 'ALTER TABLE')")
+            );
 
             // 4. Wrappers FDW
-            let fdw_sql = tpl.render("nodes", "fdws.sql", db.version_num, minijinja::context! {}).unwrap();
+            let fdw_sql =
+                tpl.render("nodes", "fdws.sql", db.version_num, minijinja::context! {}).unwrap();
             let fdw_list = db.list(&fdw_sql).await.unwrap();
-            let file_fdw = fdw_list.iter().find(|(n, _)| n == "file_fdw").expect("FDW file_fdw absent");
+            let file_fdw =
+                fdw_list.iter().find(|(n, _)| n == "file_fdw").expect("FDW file_fdw absent");
             let fdw_oid = file_fdw.1.unwrap();
             let fdw_prop_sql = tpl
-                .render("properties", "fdw.sql", db.version_num, minijinja::context! { oid => fdw_oid })
+                .render(
+                    "properties",
+                    "fdw.sql",
+                    db.version_num,
+                    minijinja::context! { oid => fdw_oid },
+                )
                 .unwrap();
             assert_eq!(db.run(&fdw_prop_sql).await.unwrap().rows.len(), 1);
             let fdw_ddl =
@@ -1474,7 +1496,12 @@ mod tests {
 
             // 5. Types (composite, enum, range)
             let ty_sql = tpl
-                .render("nodes", "types.sql", db.version_num, minijinja::context! { schema => "tree_test" })
+                .render(
+                    "nodes",
+                    "types.sql",
+                    db.version_num,
+                    minijinja::context! { schema => "tree_test" },
+                )
                 .unwrap();
             let ty_list = db.list(&ty_sql).await.unwrap();
             for (name, expected_fragment) in [
@@ -1497,7 +1524,12 @@ mod tests {
 
             // 6. Domaines
             let dom_sql = tpl
-                .render("nodes", "domains.sql", db.version_num, minijinja::context! { schema => "tree_test" })
+                .render(
+                    "nodes",
+                    "domains.sql",
+                    db.version_num,
+                    minijinja::context! { schema => "tree_test" },
+                )
                 .unwrap();
             let dom_list = db.list(&dom_sql).await.unwrap();
             let dom = dom_list
@@ -1506,7 +1538,12 @@ mod tests {
                 .expect("domaine montant_positif absent");
             let dom_oid = dom.1.unwrap();
             let dom_prop_sql = tpl
-                .render("properties", "domain.sql", db.version_num, minijinja::context! { oid => dom_oid })
+                .render(
+                    "properties",
+                    "domain.sql",
+                    db.version_num,
+                    minijinja::context! { oid => dom_oid },
+                )
                 .unwrap();
             assert_eq!(db.run(&dom_prop_sql).await.unwrap().rows.len(), 1);
             let dom_ddl = fetch_object_ddl(&db, &tpl, DdlKind::Domain, dom_oid).await.unwrap();
@@ -1516,13 +1553,26 @@ mod tests {
 
             // 7. Tables étrangères
             let ft_sql = tpl
-                .render("nodes", "foreign_tables.sql", db.version_num, minijinja::context! { schema => "tree_test" })
+                .render(
+                    "nodes",
+                    "foreign_tables.sql",
+                    db.version_num,
+                    minijinja::context! { schema => "tree_test" },
+                )
                 .unwrap();
             let ft_list = db.list(&ft_sql).await.unwrap();
-            let ft = ft_list.iter().find(|(n, _)| n == "ft_hosts").expect("table étrangère ft_hosts absente");
+            let ft = ft_list
+                .iter()
+                .find(|(n, _)| n == "ft_hosts")
+                .expect("table étrangère ft_hosts absente");
             let ft_oid = ft.1.unwrap();
             let ft_prop_sql = tpl
-                .render("properties", "foreign_table.sql", db.version_num, minijinja::context! { oid => ft_oid })
+                .render(
+                    "properties",
+                    "foreign_table.sql",
+                    db.version_num,
+                    minijinja::context! { oid => ft_oid },
+                )
                 .unwrap();
             assert_eq!(db.run(&ft_prop_sql).await.unwrap().rows.len(), 1);
             let ft_ddl = fetch_object_ddl(&db, &tpl, DdlKind::ForeignTable, ft_oid).await.unwrap();
@@ -1532,7 +1582,8 @@ mod tests {
 
             // 8. Tables de premier niveau (partitions masquées) et dossier Partitions
             let tables = fetch_tables(&db, &tpl, "tree_test").await.unwrap();
-            let mesures = tables.iter().find(|t| t.name == "mesures").expect("table mesures absente");
+            let mesures =
+                tables.iter().find(|t| t.name == "mesures").expect("table mesures absente");
             assert!(mesures.is_partitioned, "mesures doit être reconnue comme partitionnée");
             assert!(
                 !tables.iter().any(|t| t.name == "mesures_2024" || t.name == "mesures_2025"),
@@ -1553,7 +1604,9 @@ mod tests {
                 .unwrap();
             assert_eq!(db.run(&part_prop_sql).await.unwrap().rows.len(), 1);
             let part_ddl = fetch_table_or_partition_ddl(&db, &tpl, parts[0].oid).await.unwrap();
-            assert!(part_ddl.contains("CREATE TABLE IF NOT EXISTS tree_test.mesures_2024 PARTITION OF tree_test.mesures"));
+            assert!(part_ddl.contains(
+                "CREATE TABLE IF NOT EXISTS tree_test.mesures_2024 PARTITION OF tree_test.mesures"
+            ));
             assert!(part_ddl.contains("FOR VALUES FROM"));
 
             // 9. Recherche (/) : trouve tous les nouveaux types
@@ -1570,7 +1623,11 @@ mod tests {
                 )
                 .unwrap();
             let (s_items, _) = parse_results(&db.run(&search_sql).await.unwrap());
-            assert!(s_items.iter().any(|r| r.kind == ObjectKind::EventTrigger && r.name == "trg_tree_test_ddl"));
+            assert!(
+                s_items
+                    .iter()
+                    .any(|r| r.kind == ObjectKind::EventTrigger && r.name == "trg_tree_test_ddl")
+            );
 
             let search_mes = tpl
                 .render(
@@ -1586,7 +1643,9 @@ mod tests {
                 .unwrap();
             let (m_items, _) = parse_results(&db.run(&search_mes).await.unwrap());
             assert!(m_items.iter().any(|r| r.kind == ObjectKind::Table && r.name == "mesures"));
-            assert!(m_items.iter().any(|r| r.kind == ObjectKind::Partition && r.name == "mesures_2024"));
+            assert!(
+                m_items.iter().any(|r| r.kind == ObjectKind::Partition && r.name == "mesures_2024")
+            );
 
             // 10. Dépendances (D) : la table mesures dépend des types/domaine, tous atteignables
             let target = DependsTarget::Table {
@@ -1602,18 +1661,54 @@ mod tests {
                         && matches!(dep_view.row_target(i), Some(RowTarget::Navigable { .. }))
                 })
             };
-            assert!(has_navigable("montant_positif"), "le domaine montant_positif doit être atteignable");
-            assert!(has_navigable("statut_commande"), "le type enum statut_commande doit être atteignable");
+            assert!(
+                has_navigable("montant_positif"),
+                "le domaine montant_positif doit être atteignable"
+            );
+            assert!(
+                has_navigable("statut_commande"),
+                "le type enum statut_commande doit être atteignable"
+            );
             assert!(has_navigable("adresse"), "le type composite adresse doit être atteignable");
 
             // Dépendances sur les nouveaux types d'objets eux-mêmes
             for t in [
-                DependsTarget::Domain { server: 0, db: "demo".into(), oid: dom_oid, label: "montant_positif".into() },
-                DependsTarget::ForeignTable { server: 0, db: "demo".into(), oid: ft_oid, label: "ft_hosts".into() },
-                DependsTarget::Extension { server: 0, db: "demo".into(), oid: ext_oid, label: "pg_trgm".into() },
-                DependsTarget::EventTrigger { server: 0, db: "demo".into(), oid: evt_oid, label: "trg_tree_test_ddl".into() },
-                DependsTarget::ForeignDataWrapper { server: 0, db: "demo".into(), oid: fdw_oid, label: "file_fdw".into() },
-                DependsTarget::Tablespace { server: 0, db: "demo".into(), oid: ts_oid, label: "pg_default".into() },
+                DependsTarget::Domain {
+                    server: 0,
+                    db: "demo".into(),
+                    oid: dom_oid,
+                    label: "montant_positif".into(),
+                },
+                DependsTarget::ForeignTable {
+                    server: 0,
+                    db: "demo".into(),
+                    oid: ft_oid,
+                    label: "ft_hosts".into(),
+                },
+                DependsTarget::Extension {
+                    server: 0,
+                    db: "demo".into(),
+                    oid: ext_oid,
+                    label: "pg_trgm".into(),
+                },
+                DependsTarget::EventTrigger {
+                    server: 0,
+                    db: "demo".into(),
+                    oid: evt_oid,
+                    label: "trg_tree_test_ddl".into(),
+                },
+                DependsTarget::ForeignDataWrapper {
+                    server: 0,
+                    db: "demo".into(),
+                    oid: fdw_oid,
+                    label: "file_fdw".into(),
+                },
+                DependsTarget::Tablespace {
+                    server: 0,
+                    db: "demo".into(),
+                    oid: ts_oid,
+                    label: "pg_default".into(),
+                },
             ] {
                 crate::depends::fetch(&db, &tpl, &t).await.unwrap();
             }
@@ -1621,17 +1716,18 @@ mod tests {
             // 11. Aperçu SELECT sur la table étrangère ft_hosts et sur la partition mesures_2024
             let ft_preview = db.run("SELECT * FROM tree_test.ft_hosts LIMIT 5").await.unwrap();
             assert!(!ft_preview.columns.is_empty(), "ft_hosts doit retourner des colonnes");
-            let part_preview = db.run("SELECT * FROM tree_test.mesures_2024 LIMIT 5").await.unwrap();
+            let part_preview =
+                db.run("SELECT * FROM tree_test.mesures_2024 LIMIT 5").await.unwrap();
             assert!(!part_preview.columns.is_empty(), "mesures_2024 doit retourner des colonnes");
         });
 
         // 12. Parcours TUI complet avec TestBackend (hors rt.block_on car App crée son propre runtime)
-        use std::time::{Duration, Instant};
+        use crate::app::{App, Coll, NodeKind};
+        use crate::config::Config;
         use ratatui::Terminal;
         use ratatui::backend::TestBackend;
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-        use crate::app::{App, Coll, NodeKind};
-        use crate::config::Config;
+        use std::time::{Duration, Instant};
 
         let cfg = Config { servers: vec![srv] };
         let mut app = App::new(cfg).unwrap();
@@ -1661,11 +1757,8 @@ mod tests {
         );
 
         // Déplie Tablespaces et vérifie pg_default
-        let ts_idx = app
-            .nodes
-            .iter()
-            .position(|n| n.kind == NodeKind::Folder(Coll::Tablespaces))
-            .unwrap();
+        let ts_idx =
+            app.nodes.iter().position(|n| n.kind == NodeKind::Folder(Coll::Tablespaces)).unwrap();
         app.selected = ts_idx;
         app.on_key(key(KeyCode::Enter));
         wait_idle(&mut app, &mut term);
@@ -1711,8 +1804,7 @@ mod tests {
             .nodes
             .iter()
             .position(|n| {
-                n.kind == NodeKind::Folder(Coll::Tables)
-                    && n.schema.as_deref() == Some("tree_test")
+                n.kind == NodeKind::Folder(Coll::Tables) && n.schema.as_deref() == Some("tree_test")
             })
             .unwrap();
         app.selected = tbls_idx;
@@ -1751,9 +1843,7 @@ mod tests {
         let p2024_idx = app
             .nodes
             .iter()
-            .position(|n| {
-                n.kind == NodeKind::Table && n.table.as_deref() == Some("mesures_2024")
-            })
+            .position(|n| n.kind == NodeKind::Table && n.table.as_deref() == Some("mesures_2024"))
             .expect("partition mesures_2024 absente");
         assert!(
             split_secondary_label(&app.nodes[p2024_idx]).is_some(),

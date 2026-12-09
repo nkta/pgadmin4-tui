@@ -29,8 +29,10 @@ impl App {
         if !folders.is_empty() {
             let is_part = self.tree_meta.is_partitioned(&node);
             self.insert_nodes(parent, |p| {
-                let mut children: Vec<Node> =
-                    folders.iter().map(|c| p.child(NodeKind::Folder(*c), c.title().into(), None)).collect();
+                let mut children: Vec<Node> = folders
+                    .iter()
+                    .map(|c| p.child(NodeKind::Folder(*c), c.title().into(), None))
+                    .collect();
                 if is_part {
                     children.push(p.child(
                         NodeKind::Folder(Coll::Partitions),
@@ -75,7 +77,9 @@ impl App {
         }
 
         let (db, file, kind) = match node.kind {
-            NodeKind::Server => (self.servers[node.server].dbname.clone(), "databases.sql", NodeKind::Database),
+            NodeKind::Server => {
+                (self.servers[node.server].dbname.clone(), "databases.sql", NodeKind::Database)
+            }
             NodeKind::Database => (node.label.clone(), "schemas.sql", NodeKind::Schema),
             NodeKind::Folder(Coll::Tablespaces) => {
                 (self.servers[node.server].dbname.clone(), "tablespaces.sql", NodeKind::Tablespace)
@@ -100,7 +104,12 @@ impl App {
         });
     }
 
-    pub(super) fn insert_children(&mut self, parent: NodeKey, kind: NodeKind, items: Vec<(String, Option<u32>)>) {
+    pub(super) fn insert_children(
+        &mut self,
+        parent: NodeKey,
+        kind: NodeKind,
+        items: Vec<(String, Option<u32>)>,
+    ) {
         let parent_kind = parent.0;
         let pg10_plus = parent
             .2
@@ -109,9 +118,14 @@ impl App {
             .map(|c| c.version_num >= 100_000)
             .unwrap_or(true);
         self.insert_nodes(parent, |p| {
-            let mut nodes: Vec<Node> = items.into_iter().map(|(l, o)| p.child(kind, l, o)).collect();
+            let mut nodes: Vec<Node> =
+                items.into_iter().map(|(l, o)| p.child(kind, l, o)).collect();
             if parent_kind == NodeKind::Server {
-                nodes.push(p.child(NodeKind::Folder(Coll::Roles), Coll::Roles.title().into(), None));
+                nodes.push(p.child(
+                    NodeKind::Folder(Coll::Roles),
+                    Coll::Roles.title().into(),
+                    None,
+                ));
                 nodes.push(p.child(
                     NodeKind::Folder(Coll::Tablespaces),
                     Coll::Tablespaces.title().into(),
@@ -163,7 +177,9 @@ impl App {
                 .map_or(self.nodes.len(), |p| start + p);
             self.nodes.drain(start..end);
             self.nodes[self.selected].expanded = false;
-        } else if let Some(p) = self.nodes[..self.selected].iter().rposition(|n| n.depth < node.depth) {
+        } else if let Some(p) =
+            self.nodes[..self.selected].iter().rposition(|n| n.depth < node.depth)
+        {
             self.selected = p;
         }
     }
@@ -247,9 +263,11 @@ impl App {
             return;
         };
         let srv = node.server;
-        let has_open_tx = self.tabs.tabs().iter().any(|t| {
-            t.tx.has_open_tx() && t.target.as_ref().is_some_and(|(s, _)| *s == srv)
-        });
+        let has_open_tx = self
+            .tabs
+            .tabs()
+            .iter()
+            .any(|t| t.tx.has_open_tx() && t.target.as_ref().is_some_and(|(s, _)| *s == srv));
         if has_open_tx {
             self.status =
                 "Transaction ouverte sur ce serveur : valide (COMMIT) ou annule (ROLLBACK) d'abord."
@@ -262,10 +280,8 @@ impl App {
         self.tabs.reset_tx_for_tabs(&affected);
         self.complete.invalidate_server(srv);
         self.tunnels.close_server(&self.rt, srv);
-        if let Some(pos) = self
-            .nodes
-            .iter()
-            .position(|n| n.kind == NodeKind::Server && n.server == srv)
+        if let Some(pos) =
+            self.nodes.iter().position(|n| n.kind == NodeKind::Server && n.server == srv)
         {
             self.collapse_at(pos);
             self.selected = pos;
@@ -327,10 +343,15 @@ impl App {
         };
         let query_text = q.query.clone();
         let generation = q.generation;
-        self.spawn(q.server, &q.db, format!("Recherche « {} »", q.query), move |conn, tpl| async move {
-            let (results, truncated) = search::fetch_objects(&conn, &tpl, &query_text).await?;
-            Ok(Outcome::SearchResults { generation, query: query_text, results, truncated })
-        });
+        self.spawn(
+            q.server,
+            &q.db,
+            format!("Recherche « {} »", q.query),
+            move |conn, tpl| async move {
+                let (results, truncated) = search::fetch_objects(&conn, &tpl, &query_text).await?;
+                Ok(Outcome::SearchResults { generation, query: query_text, results, truncated })
+            },
+        );
     }
 
     pub(super) fn step_search_match(&mut self, delta: isize) {
@@ -387,7 +408,9 @@ impl App {
     /// Déplie les groupes de serveurs repliés (pour révéler un objet). Vrai si l'un l'a été.
     pub(super) fn expand_collapsed_groups(&mut self) -> bool {
         let mut any = false;
-        while let Some(idx) = self.nodes.iter().position(|n| n.kind == NodeKind::ServerGroup && !n.expanded) {
+        while let Some(idx) =
+            self.nodes.iter().position(|n| n.kind == NodeKind::ServerGroup && !n.expanded)
+        {
             self.expand_at(idx);
             any = true;
         }
@@ -419,7 +442,10 @@ impl App {
                 i += 1;
                 continue;
             }
-            let end = old[i + 1..].iter().position(|m| m.depth <= n.depth).map_or(old.len(), |p| i + 1 + p);
+            let end = old[i + 1..]
+                .iter()
+                .position(|m| m.depth <= n.depth)
+                .map_or(old.len(), |p| i + 1 + p);
             if let Some(new_idx) = remap(n.server) {
                 let base = n.depth;
                 let nodes = old[i..end]
@@ -436,7 +462,15 @@ impl App {
                 && let Some(sub) = subtrees.remove(&root.server)
             {
                 let depth = root.depth;
-                nodes.extend(sub.into_iter().map(|m| Node { depth: m.depth + depth, label: if m.kind == NodeKind::Server { root.label.clone() } else { m.label.clone() }, ..m }));
+                nodes.extend(sub.into_iter().map(|m| Node {
+                    depth: m.depth + depth,
+                    label: if m.kind == NodeKind::Server {
+                        root.label.clone()
+                    } else {
+                        m.label.clone()
+                    },
+                    ..m
+                }));
             } else {
                 nodes.push(root);
             }

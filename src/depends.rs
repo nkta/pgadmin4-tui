@@ -542,14 +542,9 @@ pub enum RowTarget {
     /// Ligne vide informative (« (aucune dépendance) » / « (aucun dépendant) »).
     EmptyPlaceholder,
     /// Objet atteignable dans l'arbre du navigateur.
-    Navigable {
-        steps: Vec<PathStep>,
-        status: String,
-    },
+    Navigable { steps: Vec<PathStep>, status: String },
     /// Objet non représenté dans l'arbre (type, langage, schéma système, objet interne…).
-    Unreachable {
-        reason: String,
-    },
+    Unreachable { reason: String },
 }
 
 /// Métadonnées de navigation associées à la grille de dépendances d'un onglet.
@@ -650,11 +645,7 @@ pub fn build_row_target(entry: &DependencyEntry, server: usize, db: &str) -> Row
                     ),
                 };
             }
-            let role_kind = if entry.can_login {
-                NodeKind::LoginRole
-            } else {
-                NodeKind::GroupRole
-            };
+            let role_kind = if entry.can_login { NodeKind::LoginRole } else { NodeKind::GroupRole };
             let steps = vec![
                 server_step(server),
                 PathStep {
@@ -1233,13 +1224,7 @@ fn table_step(server: usize, db: &str, schema: &str, table: &str) -> PathStep {
     }
 }
 
-fn folder_step(
-    server: usize,
-    db: &str,
-    schema: &str,
-    table: Option<&str>,
-    coll: Coll,
-) -> PathStep {
+fn folder_step(server: usize, db: &str, schema: &str, table: Option<&str>, coll: Coll) -> PathStep {
     PathStep {
         kind: NodeKind::Folder(coll),
         server,
@@ -1275,17 +1260,10 @@ pub fn parse_entries(res: &QueryResult, is_shared: bool) -> Vec<DependencyEntry>
         let parent_kind = cell(row, 5).map(str::to_string);
         let oid = cell(row, 6).and_then(|s| s.parse::<u32>().ok());
         let sub_id = cell(row, 7).and_then(|s| s.parse::<u32>().ok()).filter(|&n| n > 0);
-        let dep_kind = if is_shared {
-            decode_shdeptype(deptype_raw)
-        } else {
-            decode_deptype(deptype_raw)
-        };
-        let qualified_name = format_qualified_name(
-            type_code,
-            schema.as_deref(),
-            name,
-            parent_name.as_deref(),
-        );
+        let dep_kind =
+            if is_shared { decode_shdeptype(deptype_raw) } else { decode_deptype(deptype_raw) };
+        let qualified_name =
+            format_qualified_name(type_code, schema.as_deref(), name, parent_name.as_deref());
 
         entries.push(DependencyEntry {
             type_code: type_code.to_string(),
@@ -1415,11 +1393,7 @@ pub fn build_result(
     ]);
     targets.push(RowTarget::SectionHeader);
     if depts.is_empty() {
-        rows.push(vec![
-            Some(String::new()),
-            Some("(aucun dépendant)".into()),
-            Some(String::new()),
-        ]);
+        rows.push(vec![Some(String::new()), Some("(aucun dépendant)".into()), Some(String::new())]);
         targets.push(RowTarget::EmptyPlaceholder);
     } else {
         for entry in &depts {
@@ -1433,11 +1407,7 @@ pub fn build_result(
     }
 
     let result = QueryResult {
-        columns: vec![
-            "Type".into(),
-            "Nom".into(),
-            "Type de dépendance".into(),
-        ],
+        columns: vec!["Type".into(), "Nom".into(), "Type de dépendance".into()],
         rows,
         message: format!("{dep_count} dépendance(s), {dept_count} dépendant(s)"),
         truncated: false,
@@ -1558,8 +1528,10 @@ pub async fn fetch(
         | DependsTarget::Subscription { oid, .. }
         | DependsTarget::ForeignServer { oid, .. }
         | DependsTarget::UserMapping { oid, .. } => {
-            let include_rewrite = matches!(target, DependsTarget::View { .. } | DependsTarget::MatView { .. });
-            let include_attrdef = matches!(target, DependsTarget::Table { .. } | DependsTarget::ForeignTable { .. });
+            let include_rewrite =
+                matches!(target, DependsTarget::View { .. } | DependsTarget::MatView { .. });
+            let include_attrdef =
+                matches!(target, DependsTarget::Table { .. } | DependsTarget::ForeignTable { .. });
             let ctx = minijinja::context! {
                 object_id => oid,
                 sub_id => Option::<u32>::None,
@@ -1714,10 +1686,17 @@ mod tests {
             DependsTarget::from_node(&role_node, "postgres", Some("demo")),
             Ok(DependsTarget::Role { db, oid: 42, .. }) if db == "demo"
         ));
-        assert!(DependsTarget::from_node(&dummy_node(NodeKind::Server, "local"), "postgres", None).is_err());
         assert!(
-            DependsTarget::from_node(&dummy_node(NodeKind::Folder(Coll::Tables), "Tables"), "postgres", None)
+            DependsTarget::from_node(&dummy_node(NodeKind::Server, "local"), "postgres", None)
                 .is_err()
+        );
+        assert!(
+            DependsTarget::from_node(
+                &dummy_node(NodeKind::Folder(Coll::Tables), "Tables"),
+                "postgres",
+                None
+            )
+            .is_err()
         );
     }
 
@@ -1759,13 +1738,18 @@ mod tests {
         assert_eq!(res.columns, vec!["Type", "Nom", "Type de dépendance"]);
         assert_eq!(res.rows.len(), 4);
         assert_eq!(res.rows[0][0].as_deref(), Some("── Dépend de (1) ──"));
-        assert_eq!(res.rows[1], vec![Some("Schéma".into()), Some("deps_test".into()), Some("Normal".into())]);
+        assert_eq!(
+            res.rows[1],
+            vec![Some("Schéma".into()), Some("deps_test".into()), Some("Normal".into())]
+        );
         assert_eq!(res.rows[2][0].as_deref(), Some("── Dépendants (0) ──"));
         assert_eq!(res.rows[3][1].as_deref(), Some("(aucun dépendant)"));
         assert!(status.contains("1 dépendance(s), 0 dépendant(s)"));
 
         assert_eq!(view.row_target(0), Some(&RowTarget::SectionHeader));
-        assert!(matches!(view.row_target(1), Some(RowTarget::Navigable { steps, .. }) if steps.len() == 3));
+        assert!(
+            matches!(view.row_target(1), Some(RowTarget::Navigable { steps, .. }) if steps.len() == 3)
+        );
         assert_eq!(view.row_target(2), Some(&RowTarget::SectionHeader));
         assert_eq!(view.row_target(3), Some(&RowTarget::EmptyPlaceholder));
 
@@ -1881,10 +1865,7 @@ mod tests {
             is_hidden: false,
             can_login: false,
         };
-        assert!(matches!(
-            build_row_target(&lang_entry, 0, "demo"),
-            RowTarget::Unreachable { .. }
-        ));
+        assert!(matches!(build_row_target(&lang_entry, 0, "demo"), RowTarget::Unreachable { .. }));
     }
 
     #[test]
@@ -1918,7 +1899,11 @@ mod tests {
                 panic!("{code} ({name}) devrait être atteignable");
             };
             assert_eq!(steps.len(), expected_len, "longueur inattendue pour {code}");
-            assert_eq!(steps.last().unwrap().kind, expected_kind, "nœud final inattendu pour {code}");
+            assert_eq!(
+                steps.last().unwrap().kind,
+                expected_kind,
+                "nœud final inattendu pour {code}"
+            );
         }
     }
 
@@ -1937,7 +1922,12 @@ mod tests {
             let s2 = tpl.render("depends", "dependents.sql", ver, ctx.clone()).unwrap();
             let s3 = tpl.render("depends", "role_dependencies.sql", ver, ctx).unwrap();
             let s4 = tpl
-                .render("depends", "role_dependents.sql", ver, minijinja::context! { role_oid => 10u32 })
+                .render(
+                    "depends",
+                    "role_dependents.sql",
+                    ver,
+                    minijinja::context! { role_oid => 10u32 },
+                )
                 .unwrap();
             assert!(s1.contains("pg_catalog.pg_depend"));
             assert!(s1.contains("pg_catalog.pg_rewrite"));
@@ -1982,7 +1972,8 @@ mod tests {
         use ratatui::backend::TestBackend;
         use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 
-        let srv = Server { group: None,
+        let srv = Server {
+            group: None,
             name: "local".into(),
             host: "127.0.0.1".into(),
             port: crate::testenv::port(),
@@ -2092,7 +2083,8 @@ mod tests {
             can_login: false,
         };
 
-        let (res, view, _) = build_result("commandes", 0, "demo", vec![lang_entry], vec![view_entry]);
+        let (res, view, _) =
+            build_result("commandes", 0, "demo", vec![lang_entry], vec![view_entry]);
         let active_id = app.tabs.active_id();
         app.tabs.route_depends(active_id, res, view);
         app.focus = Focus::Results;
@@ -2101,13 +2093,8 @@ mod tests {
         let backend = TestBackend::new(120, 30);
         let mut terminal = Terminal::new(backend).unwrap();
         terminal.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
-        let rendered: String = terminal
-            .backend()
-            .buffer()
-            .content()
-            .iter()
-            .map(|c| c.symbol())
-            .collect();
+        let rendered: String =
+            terminal.backend().buffer().content().iter().map(|c| c.symbol()).collect();
         assert!(rendered.contains("Dépend de (1)"));
         assert!(rendered.contains("Dépendants (1)"));
         assert!(rendered.contains("ventes.v_commandes"));
@@ -2137,7 +2124,8 @@ mod tests {
     // --- Test d'intégration sur PostgreSQL 17 (base demo, schéma deps_test) ---
 
     fn demo_server() -> crate::config::Server {
-        crate::config::Server { group: None,
+        crate::config::Server {
+            group: None,
             name: "demo-test".into(),
             host: "127.0.0.1".into(),
             port: crate::testenv::port(),
@@ -2165,7 +2153,10 @@ mod tests {
         res.rows[0][0].as_deref().unwrap().parse::<u32>().unwrap()
     }
 
-    fn section_rows<'a>(res: &'a QueryResult, section_prefix: &str) -> Vec<(&'a str, &'a str, &'a str)> {
+    fn section_rows<'a>(
+        res: &'a QueryResult,
+        section_prefix: &str,
+    ) -> Vec<(&'a str, &'a str, &'a str)> {
         let mut in_section = false;
         let mut out = Vec::new();
         for row in &res.rows {

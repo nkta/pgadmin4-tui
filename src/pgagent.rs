@@ -41,7 +41,13 @@ impl Default for Cron {
 }
 
 /// Champ cron → tableau booléen. `offset` = première valeur (0 ou 1).
-fn parse_field(text: &str, size: usize, offset: usize, what: &str, last_day: bool) -> Result<Vec<bool>, String> {
+fn parse_field(
+    text: &str,
+    size: usize,
+    offset: usize,
+    what: &str,
+    last_day: bool,
+) -> Result<Vec<bool>, String> {
     let mut out = vec![false; size];
     let max = offset + if last_day { size - 2 } else { size - 1 };
     let num = |s: &str| -> Result<usize, String> {
@@ -136,7 +142,10 @@ impl Cron {
     pub fn parse(text: &str) -> Result<Cron, String> {
         let f: Vec<&str> = text.split_whitespace().collect();
         if f.len() != 5 {
-            return Err("5 champs attendus : minutes heures jours mois jours-semaine (ex. « 0 3 * * 1-5 »)".into());
+            return Err(
+                "5 champs attendus : minutes heures jours mois jours-semaine (ex. « 0 3 * * 1-5 »)"
+                    .into(),
+            );
         }
         Ok(Cron {
             minutes: parse_field(f[0], MINUTES, 0, "minutes", false)?,
@@ -159,9 +168,19 @@ impl Cron {
     }
 
     /// Lit les tableaux texte renvoyés par PostgreSQL (`{f,t,…}`).
-    pub fn from_pg(minutes: &str, hours: &str, monthdays: &str, months: &str, weekdays: &str) -> Cron {
+    pub fn from_pg(
+        minutes: &str,
+        hours: &str,
+        monthdays: &str,
+        months: &str,
+        weekdays: &str,
+    ) -> Cron {
         let arr = |s: &str, n: usize| {
-            let mut v: Vec<bool> = s.trim_matches(|c| c == '{' || c == '}').split(',').map(|x| x.trim() == "t").collect();
+            let mut v: Vec<bool> = s
+                .trim_matches(|c| c == '{' || c == '}')
+                .split(',')
+                .map(|x| x.trim() == "t")
+                .collect();
             v.resize(n, false);
             v
         };
@@ -178,7 +197,8 @@ impl Cron {
 /// Tableau booléen en SQL lisible : `array_fill(false, ARRAY[n])` si vide,
 /// sinon `ARRAY(SELECT i IN (…) FROM generate_series(0, n-1) i)`.
 fn pg_bool_array(v: &[bool]) -> String {
-    let set: Vec<String> = v.iter().enumerate().filter(|(_, b)| **b).map(|(i, _)| i.to_string()).collect();
+    let set: Vec<String> =
+        v.iter().enumerate().filter(|(_, b)| **b).map(|(i, _)| i.to_string()).collect();
     if set.is_empty() {
         format!("array_fill(false, ARRAY[{}])", v.len())
     } else {
@@ -321,7 +341,8 @@ fn ch(r: &Row, i: usize, default: char) -> char {
 
 /// Le schéma `pgagent` existe-t-il dans la base connectée ?
 pub async fn installed(db: &Db) -> Result<bool> {
-    Ok(db.scalar("SELECT to_regclass('pgagent.pga_job') IS NOT NULL").await?.as_deref() == Some("t"))
+    Ok(db.scalar("SELECT to_regclass('pgagent.pga_job') IS NOT NULL").await?.as_deref()
+        == Some("t"))
 }
 
 /// L'extension est-elle installable sur le serveur ?
@@ -584,9 +605,9 @@ fn step_values(job: &str, s: &StepDraft) -> String {
     )
 }
 
-const STEP_COLS: &str = "jstjobid, jstname, jstdesc, jstenabled, jstkind, jstcode, jstconnstr, jstdbname, jstonerror";
-const SCHED_COLS: &str =
-    "jscjobid, jscname, jscdesc, jscenabled, jscstart, jscend, jscminutes, jschours, jscweekdays, jscmonthdays, jscmonths";
+const STEP_COLS: &str =
+    "jstjobid, jstname, jstdesc, jstenabled, jstkind, jstcode, jstconnstr, jstdbname, jstonerror";
+const SCHED_COLS: &str = "jscjobid, jscname, jscdesc, jscenabled, jscstart, jscend, jscminutes, jschours, jscweekdays, jscmonthdays, jscmonths";
 
 fn schedule_values(job: &str, s: &ScheduleDraft) -> String {
     format!(
@@ -606,7 +627,11 @@ fn schedule_values(job: &str, s: &ScheduleDraft) -> String {
 
 /// Nouvelle tâche, avec une première étape et une planification facultatives.
 /// Une seule instruction (CTE) : tout est créé ou rien ; renvoie `jobid`.
-pub fn create_job_sql(j: &JobDraft, step: Option<&StepDraft>, sched: Option<&ScheduleDraft>) -> String {
+pub fn create_job_sql(
+    j: &JobDraft,
+    step: Option<&StepDraft>,
+    sched: Option<&ScheduleDraft>,
+) -> String {
     let mut sql = format!(
         "WITH j AS (\n  INSERT INTO pgagent.pga_job (jobjclid, jobname, jobdesc, jobhostagent, jobenabled)\n  \
          VALUES ({}, {}, {}, {}, {})\n  RETURNING jobid\n)",
@@ -651,7 +676,10 @@ pub fn update_job_sql(id: i32, old: &JobDraft, new: &JobDraft) -> Option<String>
         set.push(format!("jobdesc = {}", lit(&new.desc)));
     }
     (!set.is_empty()).then(|| {
-        format!("UPDATE pgagent.pga_job SET {}, jobchanged = now()\nWHERE jobid = {id};", set.join(", "))
+        format!(
+            "UPDATE pgagent.pga_job SET {}, jobchanged = now()\nWHERE jobid = {id};",
+            set.join(", ")
+        )
     })
 }
 
@@ -679,7 +707,8 @@ pub fn update_step_sql(id: i32, old: &StepDraft, new: &StepDraft) -> Option<Stri
     push(old.on_error != new.on_error, format!("jstonerror = {}", lit(&new.on_error.to_string())));
     push(old.code != new.code, format!("jstcode = {}", lit(&new.code)));
     push(old.desc != new.desc, format!("jstdesc = {}", lit(&new.desc)));
-    (!set.is_empty()).then(|| format!("UPDATE pgagent.pga_jobstep SET {}\nWHERE jstid = {id};", set.join(", ")))
+    (!set.is_empty())
+        .then(|| format!("UPDATE pgagent.pga_jobstep SET {}\nWHERE jstid = {id};", set.join(", ")))
 }
 
 pub fn create_schedule_sql(job: i32, s: &ScheduleDraft) -> String {
@@ -718,7 +747,8 @@ pub fn update_schedule_sql(id: i32, old: &ScheduleDraft, new: &ScheduleDraft) ->
     if old.desc != new.desc {
         set.push(format!("jscdesc = {}", lit(&new.desc)));
     }
-    (!set.is_empty()).then(|| format!("UPDATE pgagent.pga_schedule SET {}\nWHERE jscid = {id};", set.join(", ")))
+    (!set.is_empty())
+        .then(|| format!("UPDATE pgagent.pga_schedule SET {}\nWHERE jscid = {id};", set.join(", ")))
 }
 
 pub fn run_now_sql(job: i32) -> String {
@@ -736,13 +766,19 @@ pub fn delete_schedule_sql(id: i32) -> String {
 }
 
 pub fn toggle_job_sql(job: i32, enabled: bool) -> String {
-    format!("UPDATE pgagent.pga_job SET jobenabled = {}, jobchanged = now() WHERE jobid = {job};", bool_sql(enabled))
+    format!(
+        "UPDATE pgagent.pga_job SET jobenabled = {}, jobchanged = now() WHERE jobid = {job};",
+        bool_sql(enabled)
+    )
 }
 pub fn toggle_step_sql(id: i32, enabled: bool) -> String {
     format!("UPDATE pgagent.pga_jobstep SET jstenabled = {} WHERE jstid = {id};", bool_sql(enabled))
 }
 pub fn toggle_schedule_sql(id: i32, enabled: bool) -> String {
-    format!("UPDATE pgagent.pga_schedule SET jscenabled = {} WHERE jscid = {id};", bool_sql(enabled))
+    format!(
+        "UPDATE pgagent.pga_schedule SET jscenabled = {} WHERE jscid = {id};",
+        bool_sql(enabled)
+    )
 }
 
 #[cfg(test)]
@@ -751,7 +787,9 @@ mod tests {
 
     #[test]
     fn cron_aller_retour() {
-        for s in ["* * * * *", "0 3 * * 1-5", "0,30 8-18 1,15 * *", "5 0 L 1,7 0", "0-2,10 * 1-3,L 12 6"] {
+        for s in
+            ["* * * * *", "0 3 * * 1-5", "0,30 8-18 1,15 * *", "5 0 L 1,7 0", "0-2,10 * 1-3,L 12 6"]
+        {
             assert_eq!(Cron::parse(s).unwrap().format(), s, "{s}");
         }
         assert_eq!(Cron::parse("*/15 */6 * * 7").unwrap().format(), "*/15 */6 * * 0");
@@ -775,7 +813,8 @@ mod tests {
     fn cron_depuis_pg() {
         let mut h = vec!["f"; 24];
         h[3] = "t";
-        let c = Cron::from_pg("{f}", &format!("{{{}}}", h.join(",")), "{}", "{}", "{t,f,f,f,f,f,f}");
+        let c =
+            Cron::from_pg("{f}", &format!("{{{}}}", h.join(",")), "{}", "{}", "{t,f,f,f,f,f,f}");
         assert_eq!(c.format(), "* 3 * * 0");
         assert_eq!(c.minutes.len(), 60);
     }
@@ -795,7 +834,13 @@ mod tests {
 
     #[test]
     fn creation_tache_complete() {
-        let j = JobDraft { name: "Nuit".into(), enabled: true, class_id: 5, host_agent: String::new(), desc: "d'été".into() };
+        let j = JobDraft {
+            name: "Nuit".into(),
+            enabled: true,
+            class_id: 5,
+            host_agent: String::new(),
+            desc: "d'été".into(),
+        };
         let sc = ScheduleDraft {
             name: "3h".into(),
             enabled: true,
@@ -856,5 +901,4 @@ mod tests {
             assert_eq!(Cron::parse(c).unwrap().format(), c);
         }
     }
-
 }

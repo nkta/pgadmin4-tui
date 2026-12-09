@@ -30,13 +30,8 @@ fn build_copy_sql_quotes_identifiers_and_options() {
         null_str: "N/A".to_string(),
         encoding: "LATIN1".to_string(),
     };
-    let sql2 = build_copy_sql(
-        "Mon Schéma",
-        "order",
-        &["Id", "nom \"complet\"", "select"],
-        &custom,
-    )
-    .unwrap();
+    let sql2 = build_copy_sql("Mon Schéma", "order", &["Id", "nom \"complet\"", "select"], &custom)
+        .unwrap();
     assert_eq!(
         sql2,
         "COPY \"Mon Schéma\".\"order\" (\"Id\", \"nom \"\"complet\"\"\", \"select\")\nFROM STDIN WITH (FORMAT csv, HEADER false, DELIMITER E'\\t', QUOTE '''', ESCAPE E'\\\\', NULL 'N/A', ENCODING 'LATIN1')"
@@ -70,10 +65,7 @@ fn build_copy_sql_rejects_invalid_options() {
     assert!(build_copy_sql("public", "t", &[], &opts).is_err());
 
     // Séparateur multi-caractères.
-    let bad_delim = ImportOptions {
-        delimiter: ";;".to_string(),
-        ..Default::default()
-    };
+    let bad_delim = ImportOptions { delimiter: ";;".to_string(), ..Default::default() };
     assert!(build_copy_sql("public", "t", &["a"], &bad_delim).is_err());
 
     // Séparateur identique au guillemet en CSV.
@@ -85,10 +77,7 @@ fn build_copy_sql_rejects_invalid_options() {
     assert!(build_copy_sql("public", "t", &["a"], &same_dq).is_err());
 
     // Séparateur non ASCII.
-    let non_ascii = ImportOptions {
-        delimiter: "§".to_string(),
-        ..Default::default()
-    };
+    let non_ascii = ImportOptions { delimiter: "§".to_string(), ..Default::default() };
     assert!(build_copy_sql("public", "t", &["a"], &non_ascii).is_err());
 
     // Backslash comme séparateur en mode texte.
@@ -116,12 +105,7 @@ fn parse_preview_csv_handles_quotes_commas_newlines_nulls_and_accents() {
 
     assert_eq!(
         preview.header,
-        Some(vec![
-            "id".into(),
-            "nom".into(),
-            "note".into(),
-            "montant".into()
-        ])
+        Some(vec!["id".into(), "nom".into(), "note".into(), "montant".into()])
     );
     assert_eq!(preview.rows.len(), 5);
     assert!(preview.has_more);
@@ -139,23 +123,13 @@ fn parse_preview_csv_handles_quotes_commas_newlines_nulls_and_accents() {
     // Ligne 2 : guillemets doublés + champ vide non entre guillemets → NULL.
     assert_eq!(
         preview.rows[1],
-        vec![
-            Some("2".into()),
-            Some("Jean \"le sage\"".into()),
-            None,
-            Some("10.00".into()),
-        ]
+        vec![Some("2".into()), Some("Jean \"le sage\"".into()), None, Some("10.00".into()),]
     );
     // Ligne 3 : "" entre guillemets reste une chaîne vide (non NULL en CSV PostgreSQL),
     // tandis que la dernière colonne vide non entre guillemets est NULL.
     assert_eq!(
         preview.rows[2],
-        vec![
-            Some("3".into()),
-            Some(String::new()),
-            Some("NULL".into()),
-            None,
-        ]
+        vec![Some("3".into()), Some(String::new()), Some("NULL".into()), None,]
     );
     // Ligne 4 : accents sans guillemets.
     assert_eq!(
@@ -199,11 +173,7 @@ fn parse_preview_tsv_and_text_formats() {
     assert_eq!(preview.rows.len(), 2);
     assert_eq!(
         preview.rows[0],
-        vec![
-            Some("1".into()),
-            Some("Éva".into()),
-            Some("Ligne 1\nLigne 2".into()),
-        ]
+        vec![Some("1".into()), Some("Éva".into()), Some("Ligne 1\nLigne 2".into()),]
     );
     assert_eq!(preview.rows[1], vec![Some("2".into()), Some("Bob".into()), None]);
 
@@ -211,10 +181,7 @@ fn parse_preview_tsv_and_text_formats() {
     opts.apply_format(ImportFormat::Text);
     let preview_txt = parse_preview_text(text, &opts, 5).unwrap();
     assert_eq!(preview_txt.header, None);
-    assert_eq!(
-        preview_txt.rows[0],
-        vec![Some("1".into()), None, Some("\\N".into())]
-    );
+    assert_eq!(preview_txt.rows[0], vec![Some("1".into()), None, Some("\\N".into())]);
 }
 
 #[test]
@@ -226,10 +193,7 @@ fn decode_preview_bytes_handles_latin1_win1252_and_utf8_boundary() {
     // UTF-8 coupé au milieu du caractère 'é' (0xC3 0xA9) sur tampon tronqué.
     assert_eq!(decode_preview_bytes(&[b'a', 0xC3], "UTF8", true), "a");
     // UTF-8 avec BOM en tête.
-    assert_eq!(
-        decode_preview_bytes(&[0xEF, 0xBB, 0xBF, b'i', b'd'], "UTF8", false),
-        "id"
-    );
+    assert_eq!(decode_preview_bytes(&[0xEF, 0xBB, 0xBF, b'i', b'd'], "UTF8", false), "id");
 }
 
 #[test]
@@ -237,10 +201,7 @@ fn panel_navigation_column_toggle_and_render() {
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
 
-    let tmp = std::env::temp_dir().join(format!(
-        "pgadmin4_tui_import_unit_{}",
-        std::process::id()
-    ));
+    let tmp = std::env::temp_dir().join(format!("pgadmin4_tui_import_unit_{}", std::process::id()));
     let _ = fs::create_dir_all(&tmp);
     let csv_path = tmp.join("clients.csv");
     fs::write(&csv_path, "id,nom\n1,Alice\n2,Émile\n").unwrap();
@@ -292,16 +253,9 @@ fn panel_navigation_column_toggle_and_render() {
     // Vérifie le rendu sans panique et la présence des sections attendues.
     let backend = TestBackend::new(110, 34);
     let mut terminal = Terminal::new(backend).unwrap();
-    terminal
-        .draw(|f| panel.draw(f, Rect::new(0, 0, 110, 34)))
-        .unwrap();
-    let rendered: String = terminal
-        .backend()
-        .buffer()
-        .content()
-        .iter()
-        .map(|c| c.symbol())
-        .collect();
+    terminal.draw(|f| panel.draw(f, Rect::new(0, 0, 110, 34))).unwrap();
+    let rendered: String =
+        terminal.backend().buffer().content().iter().map(|c| c.symbol()).collect();
     assert!(rendered.contains("Importer des données"));
     assert!(rendered.contains("import_test.cible"));
     assert!(rendered.contains("Alice"));
@@ -321,10 +275,7 @@ fn panel_navigation_column_toggle_and_render() {
 
 #[test]
 fn panel_double_slash_restarts_from_root_and_autodetects_tsv() {
-    let tmp = std::env::temp_dir().join(format!(
-        "pgadmin4_tui_import_root_{}",
-        std::process::id()
-    ));
+    let tmp = std::env::temp_dir().join(format!("pgadmin4_tui_import_root_{}", std::process::id()));
     let _ = fs::create_dir_all(&tmp);
     let tsv_path = tmp.join("export.tsv");
     fs::write(&tsv_path, "id\tnom\n1\tLucie\n").unwrap();
@@ -383,7 +334,8 @@ async fn integration_import_csv_on_demo() {
     use crate::config::Server;
     use crate::db::Db;
 
-    let srv = Server { group: None,
+    let srv = Server {
+        group: None,
         name: "local-test".into(),
         host: "localhost".into(),
         port: crate::testenv::port(),
@@ -426,10 +378,8 @@ async fn integration_import_csv_on_demo() {
         .await
         .expect("création de la table d'import");
 
-    let tmp_dir = std::env::temp_dir().join(format!(
-        "pgadmin4_tui_import_it_{}",
-        std::process::id()
-    ));
+    let tmp_dir =
+        std::env::temp_dir().join(format!("pgadmin4_tui_import_it_{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp_dir);
     fs::create_dir_all(&tmp_dir).unwrap();
 
@@ -446,9 +396,7 @@ async fn integration_import_csv_on_demo() {
     fs::write(&csv_ok, csv_content).unwrap();
 
     let opts = ImportOptions::default();
-    let copy_sql =
-        build_copy_sql(&sch, "cible", &["id", "nom", "note", "montant"], &opts)
-            .unwrap();
+    let copy_sql = build_copy_sql(&sch, "cible", &["id", "nom", "note", "montant"], &opts).unwrap();
     let progress = ImportProgress::new(tbl.clone(), csv_content.len() as u64);
     let res = execute_copy_import(&db, &copy_sql, &csv_ok, &tbl, &progress)
         .await
@@ -462,10 +410,7 @@ async fn integration_import_csv_on_demo() {
     // Vérifie les valeurs exactes en base.
     let rows = db
         .client()
-        .query(
-            &format!("SELECT id, nom, note, montant::text FROM {tbl} ORDER BY id"),
-            &[],
-        )
+        .query(&format!("SELECT id, nom, note, montant::text FROM {tbl} ORDER BY id"), &[])
         .await
         .unwrap();
     assert_eq!(rows.len(), 4);
@@ -492,17 +437,10 @@ async fn integration_import_csv_on_demo() {
     );
     fs::write(&csv_err, csv_err_content).unwrap();
 
-    let progress_err =
-        ImportProgress::new(tbl.clone(), csv_err_content.len() as u64);
-    let err = execute_copy_import(
-        &db,
-        &copy_sql,
-        &csv_err,
-        &tbl,
-        &progress_err,
-    )
-    .await
-    .expect_err("l'import avec erreur de type doit échouer");
+    let progress_err = ImportProgress::new(tbl.clone(), csv_err_content.len() as u64);
+    let err = execute_copy_import(&db, &copy_sql, &csv_err, &tbl, &progress_err)
+        .await
+        .expect_err("l'import avec erreur de type doit échouer");
     let err_msg = err.to_string();
     assert!(
         err_msg.contains("CONTEXT") && err_msg.contains("line 3"),
@@ -510,12 +448,8 @@ async fn integration_import_csv_on_demo() {
     );
 
     // Aucune ligne supplémentaire ne doit avoir été validée.
-    let count_after_err: i64 = db
-        .client()
-        .query_one(&format!("SELECT count(*) FROM {tbl}"), &[])
-        .await
-        .unwrap()
-        .get(0);
+    let count_after_err: i64 =
+        db.client().query_one(&format!("SELECT count(*) FROM {tbl}"), &[]).await.unwrap().get(0);
     assert_eq!(count_after_err, 4);
 
     // 3. Import TSV (sous-ensemble de colonnes : id, nom, note ; montant omis → NULL).
@@ -524,14 +458,11 @@ async fn integration_import_csv_on_demo() {
     fs::write(&tsv_file, tsv_content).unwrap();
     let mut tsv_opts = ImportOptions::default();
     tsv_opts.apply_format(ImportFormat::Tsv);
-    let tsv_sql =
-        build_copy_sql(&sch, "cible", &["id", "nom", "note"], &tsv_opts).unwrap();
-    let progress_tsv =
-        ImportProgress::new(tbl.clone(), tsv_content.len() as u64);
-    let res_tsv =
-        execute_copy_import(&db, &tsv_sql, &tsv_file, &tbl, &progress_tsv)
-            .await
-            .expect("import TSV valide");
+    let tsv_sql = build_copy_sql(&sch, "cible", &["id", "nom", "note"], &tsv_opts).unwrap();
+    let progress_tsv = ImportProgress::new(tbl.clone(), tsv_content.len() as u64);
+    let res_tsv = execute_copy_import(&db, &tsv_sql, &tsv_file, &tbl, &progress_tsv)
+        .await
+        .expect("import TSV valide");
     assert_eq!(res_tsv.rows, 2);
 
     let helene_note: Option<String> = db
@@ -543,27 +474,16 @@ async fn integration_import_csv_on_demo() {
     assert_eq!(helene_note.as_deref(), Some("Ligne A\nLigne B"));
 
     // 4. Annulation avant la fin → ROLLBACK complet et connexion encore utilisable.
-    let cancel_progress =
-        ImportProgress::new(tbl.clone(), csv_content.len() as u64);
+    let cancel_progress = ImportProgress::new(tbl.clone(), csv_content.len() as u64);
     cancel_progress.request_cancel();
-    let res_cancel = execute_copy_import(
-        &db,
-        &copy_sql,
-        &csv_ok,
-        &tbl,
-        &cancel_progress,
-    )
-    .await
-    .expect("annulation propre");
+    let res_cancel = execute_copy_import(&db, &copy_sql, &csv_ok, &tbl, &cancel_progress)
+        .await
+        .expect("annulation propre");
     assert!(res_cancel.cancelled);
     assert_eq!(res_cancel.rows, 0);
 
-    let count_final: i64 = db
-        .client()
-        .query_one(&format!("SELECT count(*) FROM {tbl}"), &[])
-        .await
-        .unwrap()
-        .get(0);
+    let count_final: i64 =
+        db.client().query_one(&format!("SELECT count(*) FROM {tbl}"), &[]).await.unwrap().get(0);
     assert_eq!(count_final, 6);
 
     // 5. Streaming multi-blocs (> 128 Ko = plusieurs lectures de 64 Ko) pour vérifier
@@ -581,37 +501,20 @@ async fn integration_import_csv_on_demo() {
     );
     fs::write(&big_csv, &big_content).unwrap();
 
-    let big_progress =
-        ImportProgress::new(tbl.clone(), big_content.len() as u64);
-    let res_big = execute_copy_import(
-        &db,
-        &copy_sql,
-        &big_csv,
-        &tbl,
-        &big_progress,
-    )
-    .await
-    .expect("import CSV multi-blocs");
+    let big_progress = ImportProgress::new(tbl.clone(), big_content.len() as u64);
+    let res_big = execute_copy_import(&db, &copy_sql, &big_csv, &tbl, &big_progress)
+        .await
+        .expect("import CSV multi-blocs");
     assert_eq!(res_big.rows, 2000);
     assert_eq!(res_big.bytes_read, big_content.len() as u64);
-    assert_eq!(
-        res_big.status_message(),
-        format!("2000 lignes importées dans {tbl}")
-    );
+    assert_eq!(res_big.status_message(), format!("2000 lignes importées dans {tbl}"));
 
-    let count_after_big: i64 = db
-        .client()
-        .query_one(&format!("SELECT count(*) FROM {tbl}"), &[])
-        .await
-        .unwrap()
-        .get(0);
+    let count_after_big: i64 =
+        db.client().query_one(&format!("SELECT count(*) FROM {tbl}"), &[]).await.unwrap().get(0);
     assert_eq!(count_after_big, 2006);
 
     // Nettoyage.
-    let _ = db
-        .client()
-        .batch_execute(&format!("DROP SCHEMA IF EXISTS {sch} CASCADE"))
-        .await;
+    let _ = db.client().batch_execute(&format!("DROP SCHEMA IF EXISTS {sch} CASCADE")).await;
     let _ = fs::remove_dir_all(&tmp_dir);
 }
 
@@ -623,4 +526,3 @@ fn entete_texte_avant_pg15() {
     let csv = "COPY t (a) FROM STDIN WITH (FORMAT csv, HEADER true)";
     assert_eq!(adapt_text_header(csv, 120000), (csv.to_string(), false));
 }
-

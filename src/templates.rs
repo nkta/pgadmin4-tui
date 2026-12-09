@@ -33,19 +33,107 @@ const VERSIONS: &[(&str, u32)] = &[
 
 /// Mots réservés PostgreSQL (à quoter même s'ils sont en minuscules).
 const RESERVED: &[&str] = &[
-    "all", "analyse", "analyze", "and", "any", "array", "as", "asc", "asymmetric",
-    "authorization", "binary", "both", "case", "cast", "check", "collate", "collation",
-    "column", "concurrently", "constraint", "create", "cross", "current_catalog",
-    "current_date", "current_role", "current_schema", "current_time", "current_timestamp",
-    "current_user", "default", "deferrable", "desc", "distinct", "do", "else", "end",
-    "except", "false", "fetch", "for", "foreign", "freeze", "from", "full", "grant", "group",
-    "having", "ilike", "in", "initially", "inner", "intersect", "into", "is", "isnull",
-    "join", "lateral", "leading", "left", "like", "limit", "localtime", "localtimestamp",
-    "natural", "not", "notnull", "null", "offset", "on", "only", "or", "order", "outer",
-    "overlaps", "placing", "primary", "references", "returning", "right", "select",
-    "session_user", "similar", "some", "symmetric", "system_user", "table", "tablesample",
-    "then", "to", "trailing", "true", "union", "unique", "user", "using", "variadic",
-    "verbose", "when", "where", "window", "with",
+    "all",
+    "analyse",
+    "analyze",
+    "and",
+    "any",
+    "array",
+    "as",
+    "asc",
+    "asymmetric",
+    "authorization",
+    "binary",
+    "both",
+    "case",
+    "cast",
+    "check",
+    "collate",
+    "collation",
+    "column",
+    "concurrently",
+    "constraint",
+    "create",
+    "cross",
+    "current_catalog",
+    "current_date",
+    "current_role",
+    "current_schema",
+    "current_time",
+    "current_timestamp",
+    "current_user",
+    "default",
+    "deferrable",
+    "desc",
+    "distinct",
+    "do",
+    "else",
+    "end",
+    "except",
+    "false",
+    "fetch",
+    "for",
+    "foreign",
+    "freeze",
+    "from",
+    "full",
+    "grant",
+    "group",
+    "having",
+    "ilike",
+    "in",
+    "initially",
+    "inner",
+    "intersect",
+    "into",
+    "is",
+    "isnull",
+    "join",
+    "lateral",
+    "leading",
+    "left",
+    "like",
+    "limit",
+    "localtime",
+    "localtimestamp",
+    "natural",
+    "not",
+    "notnull",
+    "null",
+    "offset",
+    "on",
+    "only",
+    "or",
+    "order",
+    "outer",
+    "overlaps",
+    "placing",
+    "primary",
+    "references",
+    "returning",
+    "right",
+    "select",
+    "session_user",
+    "similar",
+    "some",
+    "symmetric",
+    "system_user",
+    "table",
+    "tablesample",
+    "then",
+    "to",
+    "trailing",
+    "true",
+    "union",
+    "unique",
+    "user",
+    "using",
+    "variadic",
+    "verbose",
+    "when",
+    "where",
+    "window",
+    "with",
 ];
 
 /// Origine des templates : intégrés au binaire, ou dossier choisi par
@@ -78,7 +166,9 @@ impl Templates {
 
         let mut env = Environment::new();
         // comme pgAdmin : app.jinja_env.trim_blocks = True
-        env.set_syntax(minijinja::syntax::SyntaxConfig::builder().trim_blocks(true).build().expect("syntaxe"));
+        env.set_syntax(
+            minijinja::syntax::SyntaxConfig::builder().trim_blocks(true).build().expect("syntaxe"),
+        );
         match &source {
             Source::Dir(root) => env.set_loader(path_loader(root)),
             Source::Embedded(map) => {
@@ -122,7 +212,8 @@ impl Templates {
 fn needs_quoting(ident: &str) -> bool {
     let mut chars = ident.chars();
     let valid_start = matches!(chars.next(), Some(c) if c.is_ascii_lowercase() || c == '_');
-    let valid_rest = chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '$');
+    let valid_rest =
+        chars.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '$');
     !(valid_start && valid_rest) || RESERVED.contains(&ident)
 }
 
@@ -188,11 +279,7 @@ fn has_any(data: Value, keys: Value) -> bool {
     let Ok(iter) = keys.try_iter() else {
         return false;
     };
-    iter.into_iter().any(|k| {
-        data.get_item(&k)
-            .map(|v| !v.is_undefined())
-            .unwrap_or(false)
-    })
+    iter.into_iter().any(|k| data.get_item(&k).map(|v| !v.is_undefined()).unwrap_or(false))
 }
 
 #[cfg(test)]

@@ -87,7 +87,9 @@ pub enum Shortcut {
 
 /// Reconnaît `Ctrl+F`, `Ctrl+R`, `Ctrl+G` et `Ctrl+/` (souvent transmis comme `Ctrl+7` ou `Ctrl+_`).
 pub fn match_shortcut(key: KeyEvent) -> Option<Shortcut> {
-    if key.modifiers == KeyModifiers::ALT && matches!(key.code, KeyCode::Char('z') | KeyCode::Char('Z')) {
+    if key.modifiers == KeyModifiers::ALT
+        && matches!(key.code, KeyCode::Char('z') | KeyCode::Char('Z'))
+    {
         return Some(Shortcut::Redo);
     }
     if !key.modifiers.contains(KeyModifiers::CONTROL) || key.modifiers.contains(KeyModifiers::ALT) {
@@ -97,7 +99,9 @@ pub fn match_shortcut(key: KeyEvent) -> Option<Shortcut> {
         KeyCode::Char('f') | KeyCode::Char('F') => Some(Shortcut::Find),
         KeyCode::Char('r') | KeyCode::Char('R') => Some(Shortcut::Replace),
         KeyCode::Char('g') | KeyCode::Char('G') => Some(Shortcut::Goto),
-        KeyCode::Char('/') | KeyCode::Char('7') | KeyCode::Char('_') => Some(Shortcut::ToggleComment),
+        KeyCode::Char('/') | KeyCode::Char('7') | KeyCode::Char('_') => {
+            Some(Shortcut::ToggleComment)
+        }
         KeyCode::Char('z') | KeyCode::Char('Z') => Some(Shortcut::Undo),
         _ => None,
     }
@@ -106,14 +110,11 @@ pub fn match_shortcut(key: KeyEvent) -> Option<Shortcut> {
 /// Compile le motif selon les options.
 pub fn build_regex(pattern: &str, regex: bool, case_sensitive: bool) -> Result<Regex, String> {
     let src = if regex { pattern.to_string() } else { regex::escape(pattern) };
-    RegexBuilder::new(&src)
-        .case_insensitive(!case_sensitive)
-        .build()
-        .map_err(|e| {
-            let msg = e.to_string();
-            let last = msg.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("motif invalide");
-            format!("Regex invalide : {}", last.trim().trim_start_matches("error: "))
-        })
+    RegexBuilder::new(&src).case_insensitive(!case_sensitive).build().map_err(|e| {
+        let msg = e.to_string();
+        let last = msg.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("motif invalide");
+        format!("Regex invalide : {}", last.trim().trim_start_matches("error: "))
+    })
 }
 
 /// Position du curseur (ligne, colonne).
@@ -185,7 +186,12 @@ fn expand(re: &Regex, line: &str, m: Match, replacement: &str, regex: bool) -> S
 }
 
 /// Remplace toutes les occurrences ; renvoie le nouveau texte et le nombre de remplacements.
-pub fn replace_all_text(lines: &[String], re: &Regex, replacement: &str, regex: bool) -> (Vec<String>, usize) {
+pub fn replace_all_text(
+    lines: &[String],
+    re: &Regex,
+    replacement: &str,
+    regex: bool,
+) -> (Vec<String>, usize) {
     let mut count = 0;
     let out = lines
         .iter()
@@ -236,7 +242,8 @@ pub fn set_text_undoable(editor: &mut TextArea<'_>, lines: &[String], cursor: (u
     let new: Vec<char> = lines.join("\n").chars().collect();
     let prefix = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
     let max_suffix = old.len().min(new.len()) - prefix;
-    let suffix = old.iter().rev().zip(new.iter().rev()).take(max_suffix).take_while(|(a, b)| a == b).count();
+    let suffix =
+        old.iter().rev().zip(new.iter().rev()).take(max_suffix).take_while(|(a, b)| a == b).count();
     if prefix == old.len() && prefix == new.len() {
         return;
     }
@@ -391,9 +398,9 @@ impl EditorTools {
         self.info = if matches.is_empty() {
             "aucune occurrence".into()
         } else {
-            let cur = editor.selection_range().and_then(|((r, c), _)| {
-                matches.iter().position(|m| m.row == r && m.start == c)
-            });
+            let cur = editor
+                .selection_range()
+                .and_then(|((r, c), _)| matches.iter().position(|m| m.row == r && m.start == c));
             match cur {
                 Some(i) => format!("{}/{}", i + 1, matches.len()),
                 None => format!("{} occurrence(s)", matches.len()),
@@ -439,9 +446,9 @@ impl EditorTools {
     pub fn replace_current(&mut self, editor: &mut TextArea<'_>) -> Option<String> {
         let re = self.regex_or_info()?;
         let matches = find_matches(editor.lines(), &re);
-        let current = editor
-            .selection_range()
-            .and_then(|((r, c), (r2, c2))| matches.iter().copied().find(|m| m.row == r && m.start == c && r2 == r && m.end == c2));
+        let current = editor.selection_range().and_then(|((r, c), (r2, c2))| {
+            matches.iter().copied().find(|m| m.row == r && m.start == c && r2 == r && m.end == c2)
+        });
         let Some(m) = current else {
             // Pas encore sur une occurrence : on s'y place d'abord.
             if !self.step(editor, true) {
@@ -495,7 +502,10 @@ impl EditorTools {
                 KeyCode::Enter => {
                     self.close();
                     let Some((l, c)) = parse_goto(&self.goto) else {
-                        return ToolAction::Closed(Some(format!("Numéro de ligne invalide : « {} ».", self.goto)));
+                        return ToolAction::Closed(Some(format!(
+                            "Numéro de ligne invalide : « {} ».",
+                            self.goto
+                        )));
                     };
                     let total = editor.lines().len();
                     let row = l.min(total) - 1;
@@ -508,7 +518,9 @@ impl EditorTools {
                 KeyCode::Backspace => {
                     self.goto.pop();
                 }
-                KeyCode::Char(ch) if !ctrl && !alt && (ch.is_ascii_digit() || ch == ':') => self.goto.push(ch),
+                KeyCode::Char(ch) if !ctrl && !alt && (ch.is_ascii_digit() || ch == ':') => {
+                    self.goto.push(ch)
+                }
                 _ => {}
             }
             return ToolAction::Consumed;
@@ -519,7 +531,10 @@ impl EditorTools {
                 KeyCode::Char('r') | KeyCode::Char('R') => {
                     self.regex = !self.regex;
                     self.search_incremental(editor);
-                    return ToolAction::Status(format!("Expression régulière : {}.", if self.regex { "oui" } else { "non" }));
+                    return ToolAction::Status(format!(
+                        "Expression régulière : {}.",
+                        if self.regex { "oui" } else { "non" }
+                    ));
                 }
                 KeyCode::Char('c') | KeyCode::Char('C') => {
                     self.case_sensitive = !self.case_sensitive;
@@ -534,7 +549,9 @@ impl EditorTools {
         }
         if ctrl {
             match key.code {
-                KeyCode::Char('a') if mode == Mode::Replace => return ToolAction::Status(self.replace_all(editor)),
+                KeyCode::Char('a') if mode == Mode::Replace => {
+                    return ToolAction::Status(self.replace_all(editor));
+                }
                 KeyCode::Char('f') => {
                     self.mode = Some(Mode::Find);
                     self.field = FieldSel::Find;
@@ -547,15 +564,13 @@ impl EditorTools {
                         return ToolAction::Status("Rien à annuler.".into());
                     }
                 }
-                KeyCode::Char('u') => {
-                    match self.field {
-                        FieldSel::Find => {
-                            self.pattern.clear();
-                            self.search_incremental(editor);
-                        }
-                        FieldSel::Replace => self.replacement.clear(),
+                KeyCode::Char('u') => match self.field {
+                    FieldSel::Find => {
+                        self.pattern.clear();
+                        self.search_incremental(editor);
                     }
-                }
+                    FieldSel::Replace => self.replacement.clear(),
+                },
                 _ => {}
             }
             return ToolAction::Consumed;
@@ -580,7 +595,10 @@ impl EditorTools {
             }
             KeyCode::Enter => {
                 let back = key.modifiers.contains(KeyModifiers::SHIFT);
-                if !self.step(editor, !back) && !self.pattern.is_empty() && self.info.starts_with("aucune") {
+                if !self.step(editor, !back)
+                    && !self.pattern.is_empty()
+                    && self.info.starts_with("aucune")
+                {
                     return ToolAction::Status(format!("« {} » introuvable.", self.pattern));
                 }
             }
@@ -622,7 +640,11 @@ pub fn draw(f: &mut Frame, tools: &EditorTools, area: Rect) {
         }
     };
     let flag = |on: bool| {
-        if on { Style::default().fg(Color::Black).bg(Color::Yellow) } else { Style::default().fg(Color::DarkGray) }
+        if on {
+            Style::default().fg(Color::Black).bg(Color::Yellow)
+        } else {
+            Style::default().fg(Color::DarkGray)
+        }
     };
     let mut spans = Vec::new();
     match mode {
@@ -630,7 +652,10 @@ pub fn draw(f: &mut Frame, tools: &EditorTools, area: Rect) {
             spans.push(Span::styled(" Aller à la ligne ", label));
             spans.push(Span::raw(" "));
             spans.push(Span::styled(format!("{}▏", tools.goto), field(true)));
-            spans.push(Span::styled("  ligne[:colonne] · Entrée · Échap", Style::default().fg(Color::DarkGray)));
+            spans.push(Span::styled(
+                "  ligne[:colonne] · Entrée · Échap",
+                Style::default().fg(Color::DarkGray),
+            ));
         }
         Mode::Find | Mode::Replace => {
             spans.push(Span::styled(" Chercher ", label));
@@ -697,7 +722,10 @@ mod tests {
         assert_eq!(match_shortcut(ctrl('/')), Some(Shortcut::ToggleComment));
         assert_eq!(match_shortcut(k(KeyCode::Char('f'))), None);
         assert_eq!(match_shortcut(ctrl('z')), Some(Shortcut::Undo));
-        assert_eq!(match_shortcut(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::ALT)), Some(Shortcut::Redo));
+        assert_eq!(
+            match_shortcut(KeyEvent::new(KeyCode::Char('z'), KeyModifiers::ALT)),
+            Some(Shortcut::Redo)
+        );
     }
 
     #[test]
@@ -763,7 +791,8 @@ mod tests {
 
     #[test]
     fn commentaires() {
-        let lines: Vec<String> = ["  select 1", "", "    from t", "-- deja"].iter().map(|s| s.to_string()).collect();
+        let lines: Vec<String> =
+            ["  select 1", "", "    from t", "-- deja"].iter().map(|s| s.to_string()).collect();
         let (c, on) = toggle_comment_lines(&lines, 0, 2);
         assert!(on);
         assert_eq!(c, ["  -- select 1", "", "  --   from t", "-- deja"]);
@@ -796,7 +825,10 @@ mod tests {
         let mut t = EditorTools::default();
         t.open(Mode::Goto, &e);
         typ(&mut t, &mut e, "2:4");
-        assert_eq!(t.on_key(k(KeyCode::Enter), &mut e), ToolAction::Closed(Some("Ligne 2 / 3.".into())));
+        assert_eq!(
+            t.on_key(k(KeyCode::Enter), &mut e),
+            ToolAction::Closed(Some("Ligne 2 / 3.".into()))
+        );
         assert_eq!(cur(&e), (1, 3));
         t.open(Mode::Goto, &e);
         typ(&mut t, &mut e, "99");

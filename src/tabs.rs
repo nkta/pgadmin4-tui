@@ -20,8 +20,8 @@ use ratatui_textarea::TextArea;
 use crate::db::QueryResult;
 use crate::depends::DependsView;
 use crate::edit::GridEdit;
-use crate::gridview::GridView;
 use crate::files::TabFile;
+use crate::gridview::GridView;
 use crate::insert::ColumnInfo;
 use crate::transaction::{OpenTxTab, TxState, TxStatus};
 
@@ -188,8 +188,7 @@ impl QueryTab {
             self.result.rows.extend(rows);
             self.result.message = format!("{} ligne(s)", self.result.rows.len());
             if self.grid_view.is_active() {
-                self.grid_view
-                    .rebuild_keeping_row(&self.result, orig_row, &mut self.result_state);
+                self.grid_view.rebuild_keeping_row(&self.result, orig_row, &mut self.result_state);
             } else if self.result_state.selected().is_none() {
                 self.result_state.select(Some(0));
             }
@@ -233,14 +232,21 @@ impl QueryTab {
     }
 
     /// Applique une mise à jour de cellule dans la grille de cet onglet.
-    pub fn apply_cell_updated(&mut self, row_idx: usize, row: Option<Vec<Option<String>>>) -> &'static str {
+    pub fn apply_cell_updated(
+        &mut self,
+        row_idx: usize,
+        row: Option<Vec<Option<String>>>,
+    ) -> &'static str {
         self.clear_error();
         match (row, self.result.rows.get_mut(row_idx)) {
             (Some(updated), Some(slot)) => {
                 *slot = updated;
                 if self.grid_view.is_active() {
-                    self.grid_view
-                        .rebuild_keeping_row(&self.result, Some(row_idx), &mut self.result_state);
+                    self.grid_view.rebuild_keeping_row(
+                        &self.result,
+                        Some(row_idx),
+                        &mut self.result_state,
+                    );
                 }
                 "Cellule mise à jour."
             }
@@ -260,7 +266,9 @@ impl QueryTab {
         for row_idx in deleted.into_iter().rev() {
             self.apply_row_deleted(row_idx, 1);
         }
-        format!("Lot enregistré : {n_upd} ligne(s) modifiée(s), {n_del} supprimée(s) (une transaction).")
+        format!(
+            "Lot enregistré : {n_upd} ligne(s) modifiée(s), {n_del} supprimée(s) (une transaction)."
+        )
     }
 
     /// Applique une suppression de ligne dans la grille de cet onglet.
@@ -273,8 +281,7 @@ impl QueryTab {
             let prev_vis = self.result_state.selected();
             self.result.rows.remove(row_idx);
             if self.grid_view.is_active() {
-                self.grid_view
-                    .rebuild_after_delete(&self.result, prev_vis, &mut self.result_state);
+                self.grid_view.rebuild_after_delete(&self.result, prev_vis, &mut self.result_state);
             } else if self.result.rows.is_empty() {
                 self.result_state.select(None);
                 self.result_state.select_column(None);
@@ -293,7 +300,11 @@ impl QueryTab {
                 self.result.rows.push(inserted);
                 let new_idx = self.result.rows.len() - 1;
                 if self.grid_view.is_active() {
-                    if self.grid_view.rebuild_after_insert(&self.result, new_idx, &mut self.result_state) {
+                    if self.grid_view.rebuild_after_insert(
+                        &self.result,
+                        new_idx,
+                        &mut self.result_state,
+                    ) {
                         "Ligne insérée."
                     } else {
                         "Ligne insérée (masquée par le filtre actif)."
@@ -530,7 +541,9 @@ impl TabManager {
             let prompt = if running {
                 format!("Requête en cours dans « {title} » : fermer l'onglet ? (o/n)")
             } else {
-                format!("L'onglet « {title} » contient des modifications non enregistrées : fermer ? (o/n)")
+                format!(
+                    "L'onglet « {title} » contient des modifications non enregistrées : fermer ? (o/n)"
+                )
             };
             self.confirm_close = Some(CloseConfirm { tab_id, title, running });
             return CloseOutcome::NeedsConfirm { prompt };
@@ -558,7 +571,9 @@ impl TabManager {
                 self.confirm_close = None;
                 match self.close_by_id(confirm.tab_id) {
                     Some(title) => ConfirmAction::Closed(format!("Onglet « {title} » fermé.")),
-                    None => ConfirmAction::Cancelled("Impossible de fermer le dernier onglet.".into()),
+                    None => {
+                        ConfirmAction::Cancelled("Impossible de fermer le dernier onglet.".into())
+                    }
                 }
             }
             KeyCode::Char('n' | 'N') | KeyCode::Esc => {
@@ -630,7 +645,12 @@ impl TabManager {
     }
 
     /// Dépose un résultat de dépendances (`Outcome::Depends`) et sa table de navigation dans l'onglet.
-    pub fn route_depends(&mut self, id: TabId, res: QueryResult, view: DependsView) -> Option<Routed> {
+    pub fn route_depends(
+        &mut self,
+        id: TabId,
+        res: QueryResult,
+        view: DependsView,
+    ) -> Option<Routed> {
         let is_active = self.active_id() == id;
         let tab = self.get_mut_by_id(id)?;
         tab.running = false;
@@ -723,7 +743,11 @@ impl TabManager {
     }
 
     /// Applique un lot enregistré (mode lot) dans l'onglet d'origine.
-    pub fn route_batch_saved(&mut self, id: TabId, saved: crate::pending::BatchSaved) -> Option<(Routed, String)> {
+    pub fn route_batch_saved(
+        &mut self,
+        id: TabId,
+        saved: crate::pending::BatchSaved,
+    ) -> Option<(Routed, String)> {
         let is_active = self.active_id() == id;
         let tab = self.get_mut_by_id(id)?;
         tab.running = false;
@@ -864,12 +888,8 @@ pub fn draw_tab_bar_with_servers(
         return;
     }
 
-    let parts: Vec<(String, Option<&'static str>)> = manager
-        .tabs()
-        .iter()
-        .enumerate()
-        .map(|(i, t)| format_tab_parts(i, t))
-        .collect();
+    let parts: Vec<(String, Option<&'static str>)> =
+        manager.tabs().iter().enumerate().map(|(i, t)| format_tab_parts(i, t)).collect();
     let tab_servers: Vec<Option<&crate::config::Server>> = manager
         .tabs()
         .iter()
@@ -921,16 +941,10 @@ pub fn draw_tab_bar_with_servers(
                         .bg(Color::LightRed)
                         .add_modifier(Modifier::BOLD)
                 } else {
-                    Style::default()
-                        .fg(Color::Red)
-                        .bg(Color::Cyan)
-                        .add_modifier(Modifier::BOLD)
+                    Style::default().fg(Color::Red).bg(Color::Cyan).add_modifier(Modifier::BOLD)
                 }
             } else if tab.tx.status == TxStatus::Open {
-                Style::default()
-                    .fg(Color::Black)
-                    .bg(Color::Yellow)
-                    .add_modifier(Modifier::BOLD)
+                Style::default().fg(Color::Black).bg(Color::Yellow).add_modifier(Modifier::BOLD)
             } else {
                 base
             };
@@ -943,10 +957,8 @@ pub fn draw_tab_bar_with_servers(
             (s, s.add_modifier(Modifier::BOLD))
         } else if tab.tx.status == TxStatus::Open {
             let s = pill_base;
-            let ind = Style::default()
-                .fg(Color::Yellow)
-                .bg(Color::DarkGray)
-                .add_modifier(Modifier::BOLD);
+            let ind =
+                Style::default().fg(Color::Yellow).bg(Color::DarkGray).add_modifier(Modifier::BOLD);
             (s, ind)
         } else {
             (pill_base, pill_base)
@@ -1125,10 +1137,7 @@ mod tests {
         let outcome = mgr.request_close_active();
         assert_eq!(
             outcome,
-            CloseOutcome::Closed {
-                closed_title: "demo".into(),
-                active_title: "Requête 1".into(),
-            }
+            CloseOutcome::Closed { closed_title: "demo".into(), active_title: "Requête 1".into() }
         );
         assert_eq!(mgr.len(), 1);
         assert!(!mgr.is_confirming_close());
@@ -1236,7 +1245,15 @@ mod tests {
             truncated: false,
         };
         let routed = mgr
-            .route_table_preview(id1, res, 0, "demo".into(), "ventes".into(), "clients".into(), vec!["id".into()])
+            .route_table_preview(
+                id1,
+                res,
+                0,
+                "demo".into(),
+                "ventes".into(),
+                "clients".into(),
+                vec!["id".into()],
+            )
             .unwrap();
         assert!(!routed.is_active);
         assert!(mgr.get_by_id(id1).unwrap().edit.is_editable());
@@ -1249,9 +1266,8 @@ mod tests {
         assert_eq!(msg, "Cellule mise à jour.");
         assert_eq!(mgr.get_by_id(id1).unwrap().result.rows[0][1].as_deref(), Some("Alpha!"));
 
-        let (_, msg) = mgr
-            .route_row_inserted(id1, Some(vec![Some("2".into()), Some("Beta".into())]))
-            .unwrap();
+        let (_, msg) =
+            mgr.route_row_inserted(id1, Some(vec![Some("2".into()), Some("Beta".into())])).unwrap();
         assert_eq!(msg, "Ligne insérée.");
         assert_eq!(mgr.get_by_id(id1).unwrap().result.rows.len(), 2);
         assert!(mgr.get_by_id(id2).unwrap().result.rows.is_empty());
@@ -1264,13 +1280,34 @@ mod tests {
 
     #[test]
     fn shortcuts_match_all_bindings() {
-        assert_eq!(match_shortcut(key_mod(KeyCode::Char('t'), KeyModifiers::CONTROL)), Some(TabShortcut::New));
-        assert_eq!(match_shortcut(key_mod(KeyCode::Char('w'), KeyModifiers::CONTROL)), Some(TabShortcut::Close));
-        assert_eq!(match_shortcut(key_mod(KeyCode::PageDown, KeyModifiers::CONTROL)), Some(TabShortcut::Next));
-        assert_eq!(match_shortcut(key_mod(KeyCode::PageUp, KeyModifiers::CONTROL)), Some(TabShortcut::Prev));
-        assert_eq!(match_shortcut(key_mod(KeyCode::Right, KeyModifiers::ALT)), Some(TabShortcut::Next));
-        assert_eq!(match_shortcut(key_mod(KeyCode::Left, KeyModifiers::ALT)), Some(TabShortcut::Prev));
-        assert_eq!(match_shortcut(key_mod(KeyCode::Char('1'), KeyModifiers::ALT)), Some(TabShortcut::GoTo(1)));
+        assert_eq!(
+            match_shortcut(key_mod(KeyCode::Char('t'), KeyModifiers::CONTROL)),
+            Some(TabShortcut::New)
+        );
+        assert_eq!(
+            match_shortcut(key_mod(KeyCode::Char('w'), KeyModifiers::CONTROL)),
+            Some(TabShortcut::Close)
+        );
+        assert_eq!(
+            match_shortcut(key_mod(KeyCode::PageDown, KeyModifiers::CONTROL)),
+            Some(TabShortcut::Next)
+        );
+        assert_eq!(
+            match_shortcut(key_mod(KeyCode::PageUp, KeyModifiers::CONTROL)),
+            Some(TabShortcut::Prev)
+        );
+        assert_eq!(
+            match_shortcut(key_mod(KeyCode::Right, KeyModifiers::ALT)),
+            Some(TabShortcut::Next)
+        );
+        assert_eq!(
+            match_shortcut(key_mod(KeyCode::Left, KeyModifiers::ALT)),
+            Some(TabShortcut::Prev)
+        );
+        assert_eq!(
+            match_shortcut(key_mod(KeyCode::Char('1'), KeyModifiers::ALT)),
+            Some(TabShortcut::GoTo(1))
+        );
         assert_eq!(
             match_shortcut(key_mod(KeyCode::Char('9'), KeyModifiers::ALT | KeyModifiers::SHIFT)),
             Some(TabShortcut::GoTo(9))
@@ -1311,9 +1348,7 @@ mod tests {
         // Fenêtre de confirmation de fermeture.
         mgr.active_mut().set_editor_text("SELECT 42;");
         assert!(matches!(mgr.request_close_active(), CloseOutcome::NeedsConfirm { .. }));
-        terminal
-            .draw(|f| draw_close_confirm(f, &mgr, f.area()))
-            .unwrap();
+        terminal.draw(|f| draw_close_confirm(f, &mgr, f.area())).unwrap();
 
         // Zones minuscules / débordement : ne doit jamais paniquer.
         let mut narrow = Terminal::new(TestBackend::new(15, 2)).unwrap();
@@ -1332,7 +1367,8 @@ mod tests {
         use crate::history::{Entry, History};
 
         let cfg = Config {
-            servers: vec![Server { group: None,
+            servers: vec![Server {
+                group: None,
                 name: "local".into(),
                 host: "localhost".into(),
                 port: crate::testenv::port(),
@@ -1429,7 +1465,8 @@ mod tests {
         assert_eq!(app.tabs.active().title(), "demo");
 
         // Historique (F3 -> Entrée) recharge dans l'onglet courant (onglet 2 = demo), pas l'onglet 1.
-        let hist_path = std::env::temp_dir().join(format!("pgadmin4_tui_tabs_hist_{}.jsonl", std::process::id()));
+        let hist_path = std::env::temp_dir()
+            .join(format!("pgadmin4_tui_tabs_hist_{}.jsonl", std::process::id()));
         let _ = std::fs::remove_file(&hist_path);
         let mut hist = History::load_from(hist_path.clone());
         hist.record(Entry {
@@ -1481,12 +1518,13 @@ mod tests {
     #[test]
     #[ignore = "nécessite PostgreSQL sur localhost:55432 (bases demo et postgres)"]
     fn integration_postgres_tabs_routing_error_and_running_marker() {
-        use std::time::{Duration, Instant};
         use crate::app::{App, Focus, NodeKind};
         use crate::config::{Config, Server};
+        use std::time::{Duration, Instant};
 
         let cfg = Config {
-            servers: vec![Server { group: None,
+            servers: vec![Server {
+                group: None,
                 name: "local".into(),
                 host: "localhost".into(),
                 port: crate::testenv::port(),

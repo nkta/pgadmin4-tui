@@ -155,9 +155,7 @@ pub(super) fn measure_table_box(
         fixed_overhead + name_w + type_w
     };
 
-    let inner = (title_w + 2)
-        .max(row_w)
-        .clamp(MIN_BOX_WIDTH - 2, max_inner);
+    let inner = (title_w + 2).max(row_w).clamp(MIN_BOX_WIDTH - 2, max_inner);
     let height = 4 + table.columns.len().max(1);
     (inner + 2, height, badge_w, name_w, type_w, nn_w)
 }
@@ -186,11 +184,8 @@ pub fn compute_layout(diagram: &ErdDiagram, compact: bool) -> ErdLayout {
     }
 
     let multi_schema = diagram.multi_schema();
-    let dims: Vec<(usize, usize, usize, usize, usize, usize)> = diagram
-        .tables
-        .iter()
-        .map(|t| measure_table_box(t, multi_schema, compact))
-        .collect();
+    let dims: Vec<(usize, usize, usize, usize, usize, usize)> =
+        diagram.tables.iter().map(|t| measure_table_box(t, multi_schema, compact)).collect();
 
     // Sépare les tables reliées (au moins une FK, y compris auto-référence) des tables isolées.
     let mut has_fk = vec![false; n];
@@ -244,11 +239,8 @@ pub fn compute_layout(diagram: &ErdDiagram, compact: bool) -> ErdLayout {
     }
 
     let mut layer = vec![0usize; n];
-    let mut queue: VecDeque<usize> = connected
-        .iter()
-        .copied()
-        .filter(|&u| dag_in[u] == 0)
-        .collect();
+    let mut queue: VecDeque<usize> =
+        connected.iter().copied().filter(|&u| dag_in[u] == 0).collect();
     while let Some(u) = queue.pop_front() {
         for &v in &dag_adj[u] {
             if layer[v] < layer[u] + 1 {
@@ -261,11 +253,7 @@ pub fn compute_layout(diagram: &ErdDiagram, compact: bool) -> ErdLayout {
         }
     }
 
-    let num_layers = connected
-        .iter()
-        .map(|&u| layer[u] + 1)
-        .max()
-        .unwrap_or(0);
+    let num_layers = connected.iter().map(|&u| layer[u] + 1).max().unwrap_or(0);
 
     let mut layers: Vec<Vec<usize>> = vec![Vec::new(); num_layers];
     for &u in &connected {
@@ -305,10 +293,8 @@ pub fn compute_layout(diagram: &ErdDiagram, compact: bool) -> ErdLayout {
     }
 
     // 4. Calcul des espacements horizontaux entre couches (adaptés au nombre de canaux).
-    let mut layer_widths: Vec<usize> = layers
-        .iter()
-        .map(|nodes| nodes.iter().map(|&u| dims[u].0).max().unwrap_or(0))
-        .collect();
+    let mut layer_widths: Vec<usize> =
+        layers.iter().map(|nodes| nodes.iter().map(|&u| dims[u].0).max().unwrap_or(0)).collect();
 
     // Compte les arêtes qui traversent le canal immédiatement à droite de chaque couche.
     let mut channel_edges = vec![0usize; num_layers];
@@ -424,28 +410,17 @@ pub fn compute_layout(diagram: &ErdDiagram, compact: bool) -> ErdLayout {
                 let track = next_channel_track(&mut channel_track_count, lp);
                 let chan_x = pick_channel_x(chan_start, chan_end, track);
 
-                let start = Point {
-                    x: p_box.right(),
-                    y: y_p,
-                };
-                let end = Point {
-                    x: c_box.x.saturating_sub(1),
-                    y: y_c,
-                };
+                let start = Point { x: p_box.right(), y: y_p };
+                let end = Point { x: c_box.x.saturating_sub(1), y: y_c };
                 let points = simplify_polyline(vec![
                     start,
                     Point { x: chan_x, y: y_p },
                     Point { x: chan_x, y: y_c },
                     end,
                 ]);
-                let parent_label_pos = Point {
-                    x: p_box.right() + 1,
-                    y: y_p.saturating_sub(1),
-                };
-                let child_label_pos = Point {
-                    x: c_box.x.saturating_sub(3),
-                    y: y_c.saturating_sub(1),
-                };
+                let parent_label_pos = Point { x: p_box.right() + 1, y: y_p.saturating_sub(1) };
+                let child_label_pos =
+                    Point { x: c_box.x.saturating_sub(3), y: y_c.saturating_sub(1) };
                 edges.push(RoutedEdge {
                     fk_idx,
                     points,
@@ -481,42 +456,19 @@ pub fn compute_layout(diagram: &ErdDiagram, compact: bool) -> ErdLayout {
                     &mut bottom_corridor_y,
                 );
 
-                let start = Point {
-                    x: p_box.right(),
-                    y: y_p,
-                };
-                let end = Point {
-                    x: c_box.x.saturating_sub(1),
-                    y: y_c,
-                };
+                let start = Point { x: p_box.right(), y: y_p };
+                let end = Point { x: c_box.x.saturating_sub(1), y: y_c };
                 let points = simplify_polyline(vec![
                     start,
-                    Point {
-                        x: chan_x1,
-                        y: y_p,
-                    },
-                    Point {
-                        x: chan_x1,
-                        y: corridor_y,
-                    },
-                    Point {
-                        x: chan_x2,
-                        y: corridor_y,
-                    },
-                    Point {
-                        x: chan_x2,
-                        y: y_c,
-                    },
+                    Point { x: chan_x1, y: y_p },
+                    Point { x: chan_x1, y: corridor_y },
+                    Point { x: chan_x2, y: corridor_y },
+                    Point { x: chan_x2, y: y_c },
                     end,
                 ]);
-                let parent_label_pos = Point {
-                    x: p_box.right() + 1,
-                    y: y_p.saturating_sub(1),
-                };
-                let child_label_pos = Point {
-                    x: c_box.x.saturating_sub(3),
-                    y: y_c.saturating_sub(1),
-                };
+                let parent_label_pos = Point { x: p_box.right() + 1, y: y_p.saturating_sub(1) };
+                let child_label_pos =
+                    Point { x: c_box.x.saturating_sub(3), y: y_c.saturating_sub(1) };
                 edges.push(RoutedEdge {
                     fk_idx,
                     points,
@@ -542,28 +494,16 @@ pub fn compute_layout(diagram: &ErdDiagram, compact: bool) -> ErdLayout {
                 let track = next_channel_track(&mut channel_track_count, lp);
                 let chan_x = pick_channel_x(chan_start, chan_end, track);
 
-                let start = Point {
-                    x: p_box.right(),
-                    y: y_p,
-                };
-                let end = Point {
-                    x: c_box.right(),
-                    y: y_c,
-                };
+                let start = Point { x: p_box.right(), y: y_p };
+                let end = Point { x: c_box.right(), y: y_c };
                 let points = simplify_polyline(vec![
                     start,
                     Point { x: chan_x, y: y_p },
                     Point { x: chan_x, y: y_c },
                     end,
                 ]);
-                let parent_label_pos = Point {
-                    x: p_box.right() + 1,
-                    y: y_p.saturating_sub(1),
-                };
-                let child_label_pos = Point {
-                    x: c_box.right() + 1,
-                    y: y_c.saturating_sub(1),
-                };
+                let parent_label_pos = Point { x: p_box.right() + 1, y: y_p.saturating_sub(1) };
+                let child_label_pos = Point { x: c_box.right() + 1, y: y_c.saturating_sub(1) };
                 edges.push(RoutedEdge {
                     fk_idx,
                     points,
@@ -580,7 +520,9 @@ pub fn compute_layout(diagram: &ErdDiagram, compact: bool) -> ErdLayout {
                     compact,
                     used_left_ports.entry(fk.from_table).or_default(),
                 );
-                let chan_x1 = layer_x[lp] + layer_widths[lp] + 3
+                let chan_x1 = layer_x[lp]
+                    + layer_widths[lp]
+                    + 3
                     + 2 * next_channel_track(&mut channel_track_count, lp);
                 let chan_x2 = if lc == 0 {
                     1 + (fk_idx % 2)
@@ -594,42 +536,19 @@ pub fn compute_layout(diagram: &ErdDiagram, compact: bool) -> ErdLayout {
                 used_corridor_y.insert(corridor_y);
                 bottom_corridor_y += 2;
 
-                let start = Point {
-                    x: p_box.right(),
-                    y: y_p,
-                };
-                let end = Point {
-                    x: c_box.x.saturating_sub(1),
-                    y: y_c,
-                };
+                let start = Point { x: p_box.right(), y: y_p };
+                let end = Point { x: c_box.x.saturating_sub(1), y: y_c };
                 let points = simplify_polyline(vec![
                     start,
-                    Point {
-                        x: chan_x1,
-                        y: y_p,
-                    },
-                    Point {
-                        x: chan_x1,
-                        y: corridor_y,
-                    },
-                    Point {
-                        x: chan_x2,
-                        y: corridor_y,
-                    },
-                    Point {
-                        x: chan_x2,
-                        y: y_c,
-                    },
+                    Point { x: chan_x1, y: y_p },
+                    Point { x: chan_x1, y: corridor_y },
+                    Point { x: chan_x2, y: corridor_y },
+                    Point { x: chan_x2, y: y_c },
                     end,
                 ]);
-                let parent_label_pos = Point {
-                    x: p_box.right() + 1,
-                    y: y_p.saturating_sub(1),
-                };
-                let child_label_pos = Point {
-                    x: c_box.x.saturating_sub(3),
-                    y: y_c.saturating_sub(1),
-                };
+                let parent_label_pos = Point { x: p_box.right() + 1, y: y_p.saturating_sub(1) };
+                let child_label_pos =
+                    Point { x: c_box.x.saturating_sub(3), y: y_c.saturating_sub(1) };
                 edges.push(RoutedEdge {
                     fk_idx,
                     points,
@@ -650,11 +569,7 @@ pub fn compute_layout(diagram: &ErdDiagram, compact: bool) -> ErdLayout {
             _ => 4,
         };
         let iso_gap_x = 6usize;
-        let iso_start_y = if connected.is_empty() {
-            MARGIN_Y
-        } else {
-            bottom_corridor_y + 2
-        };
+        let iso_start_y = if connected.is_empty() { MARGIN_Y } else { bottom_corridor_y + 2 };
 
         let mut col_widths = vec![0usize; cols_per_row];
         for (idx, &u) in isolated.iter().enumerate() {
@@ -706,25 +621,14 @@ pub fn compute_layout(diagram: &ErdDiagram, compact: bool) -> ErdLayout {
             max_x = max_x.max(p.x + 1);
             max_y = max_y.max(p.y + 1);
         }
-        max_x = max_x
-            .max(e.parent_label_pos.x + 5)
-            .max(e.child_label_pos.x + 5);
-        max_y = max_y
-            .max(e.parent_label_pos.y + 1)
-            .max(e.child_label_pos.y + 1);
+        max_x = max_x.max(e.parent_label_pos.x + 5).max(e.child_label_pos.x + 5);
+        max_y = max_y.max(e.parent_label_pos.y + 1).max(e.child_label_pos.y + 1);
     }
 
     // Évite l'avertissement sur layer_widths inutilisé lorsque num_layers == 0.
     let _ = &mut layer_widths;
 
-    ErdLayout {
-        compact,
-        boxes,
-        edges,
-        tab_order,
-        width: max_x + 3,
-        height: max_y + 2,
-    }
+    ErdLayout { compact, boxes, edges, tab_order, width: max_x + 3, height: max_y + 2 }
 }
 
 pub(super) fn dfs_mark_back_edges(
@@ -747,11 +651,7 @@ pub(super) fn dfs_mark_back_edges(
 }
 
 pub(super) fn layer_positions(nodes: &[usize]) -> HashMap<usize, usize> {
-    nodes
-        .iter()
-        .enumerate()
-        .map(|(pos, &u)| (u, pos))
-        .collect()
+    nodes.iter().enumerate().map(|(pos, &u)| (u, pos)).collect()
 }
 
 pub(super) fn sort_layer_by_barycenter(
@@ -771,19 +671,13 @@ pub(super) fn sort_layer_by_barycenter(
                     count += 1;
                 }
             }
-            let bary = if count > 0 {
-                sum as f64 / count as f64
-            } else {
-                cur_idx as f64
-            };
+            let bary = if count > 0 { sum as f64 / count as f64 } else { cur_idx as f64 };
             (u, bary, cur_idx)
         })
         .collect();
 
     scored.sort_by(|a, b| {
-        a.1.partial_cmp(&b.1)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| a.2.cmp(&b.2))
+        a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.2.cmp(&b.2))
     });
 
     for (slot, (u, _, _)) in nodes.iter_mut().zip(scored) {
@@ -837,50 +731,22 @@ pub(super) fn route_self_loop(
     if !compact && b.height >= 5 {
         let ports = used_right_ports.entry(fk.to_table).or_default();
         let y_start = pick_port_y(b, table, fk.to_cols.first().map(String::as_str), false, ports);
-        let mut y_end = pick_port_y(
-            b,
-            table,
-            fk.from_cols.first().map(String::as_str),
-            false,
-            ports,
-        );
+        let mut y_end =
+            pick_port_y(b, table, fk.from_cols.first().map(String::as_str), false, ports);
         if y_end == y_start {
             let max_y = b.y + b.height - 2;
-            y_end = if y_start < max_y {
-                y_start + 1
-            } else {
-                y_start.saturating_sub(1)
-            };
+            y_end = if y_start < max_y { y_start + 1 } else { y_start.saturating_sub(1) };
         }
         let points = simplify_polyline(vec![
-            Point {
-                x: b.right(),
-                y: y_start,
-            },
-            Point {
-                x: loop_x,
-                y: y_start,
-            },
-            Point {
-                x: loop_x,
-                y: y_end,
-            },
-            Point {
-                x: b.right(),
-                y: y_end,
-            },
+            Point { x: b.right(), y: y_start },
+            Point { x: loop_x, y: y_start },
+            Point { x: loop_x, y: y_end },
+            Point { x: b.right(), y: y_end },
         ]);
-        let parent_label_pos = Point {
-            x: b.right() + 1,
-            y: y_start.saturating_sub(1),
-        };
+        let parent_label_pos = Point { x: b.right() + 1, y: y_start.saturating_sub(1) };
         let child_label_pos = Point {
             x: b.right() + 1,
-            y: if y_end > y_start {
-                y_end + 1
-            } else {
-                y_end.saturating_sub(1)
-            },
+            y: if y_end > y_start { y_end + 1 } else { y_end.saturating_sub(1) },
         };
         return RoutedEdge {
             fk_idx,
@@ -896,42 +762,15 @@ pub(super) fn route_self_loop(
     let y_below = b.bottom() + 1 + self_idx;
     let mid_x = b.x + b.width / 2;
     let points = simplify_polyline(vec![
-        Point {
-            x: b.right(),
-            y: y_start,
-        },
-        Point {
-            x: loop_x,
-            y: y_start,
-        },
-        Point {
-            x: loop_x,
-            y: y_below,
-        },
-        Point {
-            x: mid_x,
-            y: y_below,
-        },
-        Point {
-            x: mid_x,
-            y: b.bottom(),
-        },
+        Point { x: b.right(), y: y_start },
+        Point { x: loop_x, y: y_start },
+        Point { x: loop_x, y: y_below },
+        Point { x: mid_x, y: y_below },
+        Point { x: mid_x, y: b.bottom() },
     ]);
-    let parent_label_pos = Point {
-        x: b.right() + 1,
-        y: y_start.saturating_sub(1),
-    };
-    let child_label_pos = Point {
-        x: mid_x + 2,
-        y: y_below,
-    };
-    RoutedEdge {
-        fk_idx,
-        points,
-        arrow_dir: ArrowDir::Up,
-        parent_label_pos,
-        child_label_pos,
-    }
+    let parent_label_pos = Point { x: b.right() + 1, y: y_start.saturating_sub(1) };
+    let child_label_pos = Point { x: mid_x + 2, y: y_below };
+    RoutedEdge { fk_idx, points, arrow_dir: ArrowDir::Up, parent_label_pos, child_label_pos }
 }
 
 pub(super) fn next_channel_track(counts: &mut HashMap<usize, usize>, channel_idx: usize) -> usize {
