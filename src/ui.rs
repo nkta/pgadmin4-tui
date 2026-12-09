@@ -28,6 +28,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     draw_tree(f, app, left);
     crate::tabs::draw_tab_bar_with_servers(f, &app.tabs, app.servers(), tabbar);
     let editor_cursor = draw_editor(f, app, top);
+    if app.focus == Focus::Editor {
+        crate::editor_tools::draw(f, &app.editor_tools, top);
+    }
     draw_results(f, app, bottom);
     if app.focus == Focus::Editor && app.complete.is_open() {
         crate::complete::draw_popup(f, &mut app.complete, editor_cursor, main);
@@ -37,6 +40,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     }
     if app.erd.open {
         crate::erd::draw(f, &mut app.erd, main);
+    }
+    if app.favorites.open {
+        crate::favorites::draw(f, &mut app.favorites, main);
     }
     if app.history.open {
         crate::history::draw(f, &mut app.history, main);

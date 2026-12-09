@@ -1051,6 +1051,20 @@ pub struct ExplainPanel {
     pub detail_open: bool,
     /// Décalage vertical (en lignes) dans la vue détaillée JSON.
     pub detail_scroll: u16,
+    /// Vue affichée : arbre des nœuds ou statistiques agrégées (`Tab`).
+    pub view: ExplainView,
+    /// Décalage vertical de la vue statistiques.
+    pub stats_scroll: u16,
+}
+
+/// Vue du panneau EXPLAIN.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ExplainView {
+    /// Arbre des nœuds avec barres de temps / coût.
+    #[default]
+    Tree,
+    /// Statistiques par type de nœud et par table (comme l'onglet « Statistics » de pgAdmin).
+    Stats,
 }
 
 impl ExplainPanel {
@@ -1061,6 +1075,8 @@ impl ExplainPanel {
         self.open = true;
         self.detail_open = false;
         self.detail_scroll = 0;
+        self.view = ExplainView::Tree;
+        self.stats_scroll = 0;
         self.table_state = TableState::default();
         if has_nodes {
             self.table_state.select(Some(0));
@@ -1078,6 +1094,26 @@ impl ExplainPanel {
     pub fn on_key(&mut self, key: KeyEvent) {
         if self.detail_open {
             self.on_detail_key(key);
+            return;
+        }
+        if matches!(key.code, KeyCode::Tab | KeyCode::BackTab) {
+            self.view = match self.view {
+                ExplainView::Tree => ExplainView::Stats,
+                ExplainView::Stats => ExplainView::Tree,
+            };
+            self.stats_scroll = 0;
+            return;
+        }
+        if self.view == ExplainView::Stats {
+            match key.code {
+                KeyCode::Esc | KeyCode::Char('q') => self.close(),
+                KeyCode::Up | KeyCode::Char('k') => self.stats_scroll = self.stats_scroll.saturating_sub(1),
+                KeyCode::Down | KeyCode::Char('j') => self.stats_scroll = self.stats_scroll.saturating_add(1),
+                KeyCode::PageUp => self.stats_scroll = self.stats_scroll.saturating_sub(15),
+                KeyCode::PageDown => self.stats_scroll = self.stats_scroll.saturating_add(15),
+                KeyCode::Home => self.stats_scroll = 0,
+                _ => {}
+            }
             return;
         }
         let count = self.plan.as_ref().map_or(0, |p| p.nodes.len());
@@ -1148,8 +1184,10 @@ pub fn draw(f: &mut Frame, panel: &mut ExplainPanel, area: Rect) {
     };
     let help = if panel.detail_open {
         " ↑↓/jk/PgUp/PgDn : défiler · Échap / Entrée : retour à l'arbre "
+    } else if panel.view == ExplainView::Stats {
+        " ↑↓ : défiler · Tab : arbre des nœuds · Échap : fermer "
     } else {
-        " ↑↓/jk : naviguer · Entrée : détail JSON du nœud · Échap : fermer "
+        " ↑↓/jk : naviguer · Entrée : détail du nœud · Tab : statistiques · Échap : fermer "
     };
 
     let outer = Block::bordered()
@@ -1168,7 +1206,11 @@ pub fn draw(f: &mut Frame, panel: &mut ExplainPanel, area: Rect) {
     let [body_area, footer_area] =
         Layout::vertical([Constraint::Min(2), Constraint::Length(footer_h)]).areas(inner);
 
-    draw_tree_table(f, plan, &mut panel.table_state, body_area);
+    if panel.view == ExplainView::Stats {
+        draw_stats(f, plan, &mut panel.stats_scroll, body_area);
+    } else {
+        draw_tree_table(f, plan, &mut panel.table_state, body_area);
+    }
     let selected = panel.table_state.selected().and_then(|i| plan.nodes.get(i));
     draw_footer(f, plan, selected, footer_area);
 
@@ -1284,6 +1326,7 @@ fn draw_analyzed_table(
             ]);
 
             let excl_span = Span::styled(excl_strs[i].clone(), severity_style(time_sev));
+            let bar_span = Span::styled(share_bar(node_share(node, plan), BAR_WIDTH), bar_style(time_sev));
             let err_span = Span::styled(err_strs[i].clone(), severity_style(est_sev));
             let rows_span = if est_sev != Severity::Normal {
                 Span::styled(rows_strs[i].clone(), severity_style(est_sev))
@@ -1302,6 +1345,7 @@ fn draw_analyzed_table(
             } else {
                 Row::new(vec![
                     node_line,
+                    Line::from(bar_span),
                     Line::from(excl_span),
                     Line::from(incl_strs[i].clone()),
                     Line::from(rows_span),
@@ -1329,6 +1373,7 @@ fn draw_analyzed_table(
         (
             Row::new([
                 "Nœud",
+                "Part",
                 "Exclusif",
                 "Inclusif",
                 "Lignes est→réel",
@@ -1338,6 +1383,7 @@ fn draw_analyzed_table(
             ]),
             vec![
                 Constraint::Min(24),
+                Constraint::Length(BAR_WIDTH as u16),
                 Constraint::Length(w_excl),
                 Constraint::Length(w_incl),
                 Constraint::Length(w_rows),
@@ -1412,6 +1458,7 @@ fn draw_estimated_table(
             ]);
             Row::new(vec![
                 node_line,
+                Line::from(Span::styled(share_bar(node_share(node, plan), BAR_WIDTH), bar_style(sev))),
                 Line::from(Span::styled(cost_strs[i].clone(), severity_style(sev))),
                 Line::from(rows_strs[i].clone()),
                 Line::from(Span::styled(width_strs[i].clone(), Style::default().fg(Color::Gray))),
@@ -1419,10 +1466,11 @@ fn draw_estimated_table(
         })
         .collect();
 
-    let header = Row::new(["Nœud", "Coût estimé", "Lignes est.", "Largeur"])
+    let header = Row::new(["Nœud", "Part", "Coût estimé", "Lignes est.", "Largeur"])
         .style(Style::default().add_modifier(Modifier::BOLD).fg(Color::Yellow));
     let widths = [
         Constraint::Min(28),
+        Constraint::Length(BAR_WIDTH as u16),
         Constraint::Length(w_cost),
         Constraint::Length(w_rows),
         Constraint::Length(w_width),
@@ -1697,6 +1745,162 @@ fn severity_style(sev: Severity) -> Style {
         Severity::Warn => Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
         Severity::Normal => Style::default(),
     }
+}
+
+// ---------- Barres de part et statistiques ----------
+
+/// Largeur (en cellules) des barres de part de temps / coût.
+pub const BAR_WIDTH: usize = 10;
+
+/// Part du nœud (0..1) : temps exclusif si ANALYZE, sinon coût exclusif rapporté au coût total.
+pub fn node_share(node: &PlanNode, plan: &ExplainPlan) -> f64 {
+    let v = if plan.analyzed {
+        node.exclusive_time_pct.unwrap_or(0.0) / 100.0
+    } else if plan.root_total_cost > 0.0 {
+        node.exclusive_cost / plan.root_total_cost
+    } else {
+        0.0
+    };
+    if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 }
+}
+
+/// Barre horizontale à huitièmes de cellule (`█████▌    `), toujours `width` caractères.
+pub fn share_bar(share: f64, width: usize) -> String {
+    const PARTS: [char; 8] = [' ', '▏', '▎', '▍', '▌', '▋', '▊', '▉'];
+    let eighths = (share.clamp(0.0, 1.0) * (width * 8) as f64).round() as usize;
+    let mut out = "█".repeat(eighths / 8);
+    if !eighths.is_multiple_of(8) {
+        out.push(PARTS[eighths % 8]);
+    }
+    // Un nœud non nul reste visible.
+    if out.is_empty() && share > 0.0 {
+        out.push('▏');
+    }
+    let len = out.chars().count();
+    out.extend(std::iter::repeat_n(' ', width.saturating_sub(len)));
+    out
+}
+
+fn bar_style(sev: Severity) -> Style {
+    match sev {
+        Severity::Critical => Style::default().fg(Color::Red),
+        Severity::High => Style::default().fg(Color::LightRed),
+        Severity::Warn => Style::default().fg(Color::Yellow),
+        Severity::Normal => Style::default().fg(Color::Green),
+    }
+}
+
+/// Ligne agrégée de la vue statistiques.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StatRow {
+    /// Type de nœud ou nom de table.
+    pub name: String,
+    /// Nombre de nœuds concernés.
+    pub count: usize,
+    /// Temps exclusif cumulé en ms (ANALYZE) ou coût exclusif cumulé (estimation).
+    pub total: f64,
+    /// Part du total (0..1).
+    pub share: f64,
+    /// Détail : types de nœuds utilisés (statistiques par table).
+    pub detail: String,
+}
+
+/// Statistiques par type de nœud et par table, triées par part décroissante.
+pub fn compute_stats(plan: &ExplainPlan) -> (Vec<StatRow>, Vec<StatRow>) {
+    let value = |n: &PlanNode| {
+        if plan.analyzed { n.exclusive_time_ms.unwrap_or(0.0) } else { n.exclusive_cost }
+    };
+    let grand: f64 = plan.nodes.iter().map(value).sum();
+    let mut by_type: Vec<StatRow> = Vec::new();
+    let mut by_table: Vec<StatRow> = Vec::new();
+    let add = |rows: &mut Vec<StatRow>, name: String, v: f64, detail: Option<&str>| {
+        let row = match rows.iter_mut().position(|r| r.name == name) {
+            Some(i) => &mut rows[i],
+            None => {
+                rows.push(StatRow { name, count: 0, total: 0.0, share: 0.0, detail: String::new() });
+                rows.last_mut().expect("ligne ajoutée")
+            }
+        };
+        row.count += 1;
+        row.total += v;
+        if let Some(d) = detail
+            && !row.detail.split(", ").any(|x| x == d)
+        {
+            if !row.detail.is_empty() {
+                row.detail.push_str(", ");
+            }
+            row.detail.push_str(d);
+        }
+    };
+    for n in &plan.nodes {
+        let v = value(n);
+        add(&mut by_type, n.node_type.clone(), v, None);
+        if let Some(rel) = &n.relation_name {
+            let name = match &n.schema {
+                Some(s) => format!("{s}.{rel}"),
+                None => rel.clone(),
+            };
+            add(&mut by_table, name, v, Some(&n.node_type));
+        }
+    }
+    for rows in [&mut by_type, &mut by_table] {
+        for r in rows.iter_mut() {
+            r.share = if grand > 0.0 { (r.total / grand).clamp(0.0, 1.0) } else { 0.0 };
+        }
+        rows.sort_by(|a, b| b.total.total_cmp(&a.total).then_with(|| a.name.cmp(&b.name)));
+    }
+    (by_type, by_table)
+}
+
+fn stat_lines(title: &str, rows: &[StatRow], analyzed: bool, with_detail: bool) -> Vec<Line<'static>> {
+    let mut lines = vec![Line::from(Span::styled(
+        title.to_string(),
+        Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+    ))];
+    if rows.is_empty() {
+        lines.push(Line::from(Span::styled("  (aucune)", Style::default().fg(Color::DarkGray))));
+        return lines;
+    }
+    let w_name = rows.iter().map(|r| r.name.chars().count()).max().unwrap_or(0).clamp(8, 40);
+    let unit = if analyzed { "Temps excl." } else { "Coût excl." };
+    lines.push(Line::from(Span::styled(
+        format!("  {:<w_name$}  {:<BAR_WIDTH$}  {:>6}  {:>12}  {:>5}{}", "Nom", "Part", "%", unit, "Nb", if with_detail { "  Nœuds" } else { "" }),
+        Style::default().fg(Color::Gray),
+    )));
+    for r in rows {
+        let sev = if r.share >= 0.5 {
+            Severity::Critical
+        } else if r.share >= 0.25 {
+            Severity::High
+        } else if r.share >= 0.1 {
+            Severity::Warn
+        } else {
+            Severity::Normal
+        };
+        let total = if analyzed { format_ms(r.total) } else { format!("{:.2}", r.total) };
+        let name: String = r.name.chars().take(w_name).collect();
+        let mut spans = vec![
+            Span::raw(format!("  {name:<w_name$}  ")),
+            Span::styled(share_bar(r.share, BAR_WIDTH), bar_style(sev)),
+            Span::styled(format!("  {:>5.1}%", r.share * 100.0), severity_style(sev)),
+            Span::raw(format!("  {total:>12}  {:>5}", r.count)),
+        ];
+        if with_detail {
+            spans.push(Span::styled(format!("  {}", r.detail), Style::default().fg(Color::Gray)));
+        }
+        lines.push(Line::from(spans));
+    }
+    lines
+}
+
+fn draw_stats(f: &mut Frame, plan: &ExplainPlan, scroll: &mut u16, area: Rect) {
+    let (by_type, by_table) = compute_stats(plan);
+    let mut lines = stat_lines("Par type de nœud", &by_type, plan.analyzed, false);
+    lines.push(Line::raw(""));
+    lines.extend(stat_lines("Par table", &by_table, plan.analyzed, true));
+    let max_scroll = lines.len().saturating_sub(area.height as usize) as u16;
+    *scroll = (*scroll).min(max_scroll);
+    f.render_widget(Paragraph::new(lines).scroll((*scroll, 0)), area);
 }
 
 /// Met en forme une durée en millisecondes (`0.04 ms`, `12.3 ms`, `1.45 s`).
@@ -2162,6 +2366,45 @@ mod tests {
         assert!(panel.open);
         panel.on_key(key(KeyCode::Esc));
         assert!(!panel.open);
+    }
+
+    #[test]
+    fn barres_et_statistiques() {
+        assert_eq!(share_bar(0.0, 10), " ".repeat(10));
+        assert_eq!(share_bar(1.0, 10), "█".repeat(10));
+        assert_eq!(share_bar(0.5, 4), "██  ");
+        assert_eq!(share_bar(0.0625, 2), "▏ ");
+        assert_eq!(share_bar(0.001, 3), "▏  ", "part non nulle visible");
+        assert_eq!(share_bar(2.0, 3).chars().count(), 3);
+
+        let plan = parse_explain_json(SAMPLE_JOIN_ANALYZE, true, true).unwrap();
+        let (by_type, by_table) = compute_stats(&plan);
+        assert_eq!(by_type.iter().map(|r| r.count).sum::<usize>(), plan.nodes.len());
+        let total: f64 = by_type.iter().map(|r| r.share).sum();
+        assert!((total - 1.0).abs() < 1e-6, "{total}");
+        assert!(by_type.windows(2).all(|w| w[0].total >= w[1].total));
+        assert!(!by_table.is_empty());
+        assert!(by_table.iter().all(|r| !r.detail.is_empty()));
+
+        let mut panel = ExplainPanel::default();
+        panel.open(plan);
+        panel.on_key(key(KeyCode::Tab));
+        assert_eq!(panel.view, ExplainView::Stats);
+        let mut term = Terminal::new(TestBackend::new(130, 36)).unwrap();
+        term.draw(|f| draw(f, &mut panel, f.area())).unwrap();
+        let buf = term.backend().buffer();
+        let text: String = (0..buf.area.height)
+            .map(|y| (0..buf.area.width).map(|x| buf[(x, y)].symbol()).collect::<String>())
+            .collect::<Vec<_>>()
+            .join("\n");
+        assert!(text.contains("Par type de nœud"), "{text}");
+        assert!(text.contains("Par table"));
+        panel.on_key(key(KeyCode::Tab));
+        assert_eq!(panel.view, ExplainView::Tree);
+        // Estimation : part = coût exclusif / coût total.
+        let plan = parse_explain_json(SAMPLE_JOIN_ANALYZE, false, false).unwrap();
+        let s: f64 = plan.nodes.iter().map(|n| node_share(n, &plan)).sum();
+        assert!(s > 0.0 && s <= 1.0 + 1e-6, "{s}");
     }
 
     #[test]

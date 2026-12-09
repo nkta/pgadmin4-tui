@@ -102,6 +102,16 @@ impl App {
             self.history.toggle();
             return;
         }
+        if key.code == KeyCode::Char('b') && key.modifiers == KeyModifiers::CONTROL && !self.favorites.open && !self.history.open {
+            self.complete.close();
+            self.editor_tools.close();
+            self.favorites.open();
+            return;
+        }
+        if self.favorites.open {
+            self.on_favorites_key(key);
+            return;
+        }
         if self.history.open {
             if let HistoryAction::Load(sql) = self.history.on_key(key) {
                 self.tabs.active_mut().set_editor_text(&sql);
@@ -556,9 +566,74 @@ impl App {
         };
     }
 
+    // ---------- Favoris ----------
+
+    /// Sélection de l'éditeur (ou tout son contenu).
+    fn editor_selection_or_all(&self) -> String {
+        let ed = &self.tabs.active().editor;
+        ed.selection_range()
+            .filter(|(s, e)| s != e)
+            .map(|(s, e)| crate::format::extract_selection(ed.lines(), s, e))
+            .unwrap_or_else(|| ed.lines().join("\n"))
+    }
+
+    fn on_favorites_key(&mut self, key: KeyEvent) {
+        use crate::favorites::FavAction;
+        let sql = self.editor_selection_or_all();
+        match self.favorites.on_key(key, || sql) {
+            FavAction::None => {}
+            FavAction::Status(msg) => self.status = msg,
+            FavAction::Load(sql) => {
+                let editor = &mut self.tabs.active_mut().editor;
+                let lines: Vec<String> = sql.split('\n').map(str::to_string).collect();
+                crate::editor_tools::set_text_undoable(editor, &lines, (0, 0));
+                self.view = View::Query;
+                self.focus = Focus::Editor;
+                self.status = "Favori chargé dans l'éditeur (Ctrl+Z pour revenir au texte précédent).".into();
+            }
+            FavAction::Insert(sql) => {
+                let editor = &mut self.tabs.active_mut().editor;
+                editor.insert_str(&sql);
+                self.view = View::Query;
+                self.focus = Focus::Editor;
+                self.status = "Favori inséré au curseur.".into();
+            }
+        }
+    }
+
     // ---------- Éditeur ----------
 
     pub(super) fn on_editor_key(&mut self, key: KeyEvent) {
+        use crate::editor_tools::{Mode, Shortcut, ToolAction};
+        if self.editor_tools.is_open() {
+            match self.editor_tools.on_key(key, &mut self.tabs.active_mut().editor) {
+                ToolAction::Consumed => {}
+                ToolAction::Closed(msg) => {
+                    if let Some(m) = msg {
+                        self.status = m;
+                    }
+                }
+                ToolAction::Status(msg) => self.status = msg,
+            }
+            return;
+        }
+        if let Some(sc) = crate::editor_tools::match_shortcut(key) {
+            self.complete.close();
+            let editor = &mut self.tabs.active_mut().editor;
+            self.status = match sc {
+                Shortcut::Find => self.editor_tools.open(Mode::Find, editor),
+                Shortcut::Replace => self.editor_tools.open(Mode::Replace, editor),
+                Shortcut::Goto => self.editor_tools.open(Mode::Goto, editor),
+                Shortcut::ToggleComment => crate::editor_tools::toggle_comment(editor),
+                Shortcut::Undo => {
+                    if editor.undo() { String::new() } else { "Rien à annuler.".into() }
+                }
+                Shortcut::Redo => {
+                    if editor.redo() { String::new() } else { "Rien à rétablir.".into() }
+                }
+            };
+            return;
+        }
         if let Some(shortcut) = files::match_editor_shortcut(key) {
             self.complete.close();
             self.on_file_shortcut(shortcut);

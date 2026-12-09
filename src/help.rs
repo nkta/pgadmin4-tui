@@ -320,6 +320,36 @@ pub const SHORTCUTS: &[Shortcut] = &[
     },
     Shortcut {
         group: HelpGroup::Editor,
+        keys: "Ctrl+F",
+        description: "Chercher (Entrée/↓ suivant, ↑ précédent, Alt+R regex, Alt+C casse, Échap fermer)",
+    },
+    Shortcut {
+        group: HelpGroup::Editor,
+        keys: "Ctrl+R",
+        description: "Chercher / remplacer (Tab champ, Entrée remplacer et suivant, Ctrl+A tout remplacer ; $1 en regex)",
+    },
+    Shortcut {
+        group: HelpGroup::Editor,
+        keys: "Ctrl+G",
+        description: "Aller à la ligne (ligne ou ligne:colonne)",
+    },
+    Shortcut {
+        group: HelpGroup::Editor,
+        keys: "Ctrl+/",
+        description: "Commenter / décommenter la ligne courante ou les lignes sélectionnées (-- )",
+    },
+    Shortcut {
+        group: HelpGroup::Editor,
+        keys: "Ctrl+Z (ou Ctrl+U) / Alt+Z",
+        description: "Annuler / rétablir la dernière modification",
+    },
+    Shortcut {
+        group: HelpGroup::Editor,
+        keys: "Ctrl+B",
+        description: "Favoris : Entrée charger · Alt+Entrée insérer · Ctrl+A ajouter la sélection · F2 renommer · Suppr ×2 supprimer",
+    },
+    Shortcut {
+        group: HelpGroup::Editor,
         keys: "Alt+F",
         description: "Formater le SQL de l'éditeur (ou uniquement la sélection active)",
     },

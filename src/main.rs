@@ -1,4 +1,6 @@
 mod app;
+mod editor_tools;
+mod favorites;
 mod alter_misc;
 mod create_objects;
 mod alter_table;

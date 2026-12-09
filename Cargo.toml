@@ -10,6 +10,7 @@ dirs = "7.0.0"
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 jiff = "0.2"
 minijinja = { version = "3.1.0", features = ["serde"] }
+regex = "1"
 ratatui = "0.30.2"
 ratatui-textarea = "0.9.5"
 russh = "0.66"

@@ -1923,6 +1923,7 @@ dependencies = [
  "minijinja",
  "ratatui",
  "ratatui-textarea",
+ "regex",
  "russh",
  "rustls",
  "rustls-native-certs",

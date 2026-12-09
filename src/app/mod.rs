@@ -264,6 +264,10 @@ pub struct App {
     pub max_rows: usize,
     pager_cancel: Option<Arc<AtomicBool>>,
     pub macros: MacroManager,
+    /// Chercher / remplacer / aller à la ligne dans l'éditeur.
+    pub editor_tools: crate::editor_tools::EditorTools,
+    /// Requêtes favorites nommées (Ctrl+B).
+    pub favorites: crate::favorites::Favorites,
     pub tree_meta: TreeMeta,
     /// Thème de couleurs (`theme.toml`, F12 pour changer).
     pub theme: crate::theme::Theme,
@@ -356,6 +360,8 @@ impl App {
             max_rows: pager::load_max_rows(),
             pager_cancel: None,
             macros: MacroManager::load_or_default(),
+            editor_tools: Default::default(),
+            favorites: Default::default(),
             tree_meta: TreeMeta::default(),
             theme,
             keymap,
