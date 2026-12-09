@@ -1,0 +1,74 @@
+# Feuille de route : finir pgadmin4-tui
+
+État au 9 décembre 2026 (`master` 66dfbbc, après le lot 12).
+Couverture estimée : ~65 % de l'usage courant de pgAdmin4, ~45 % du total.
+
+Chaque lot = 3 tâches indépendantes (un agent par tâche, un worktree chacune),
+puis fusion, clippy, tests, test TUI, comme pour les lots 1 à 12.
+
+## Lot 13 : création de tous les objets d'un schéma (`n`)
+
+Aujourd'hui `n` crée seulement base, schéma, table, colonne, rôle.
+
+| Tâche | Contenu |
+|---|---|
+| A. Vues et routines | `n` sur Vues / Vues mat. / Fonctions / Procédures / Séquences : formulaire + aperçu `CREATE …` |
+| B. Index, contraintes, triggers | `n` sur Index / Contraintes (PK, FK, UNIQUE, CHECK, EXCLUDE) / Triggers d'une table ; choix de colonnes, actions FK |
+| C. Types et extensions | `n` sur Types (composite, enum, range) / Domaines / Extensions (liste `pg_available_extensions`) |
+
+## Lot 14 : `F4` et `Suppr` sur les objets restants
+
+| Tâche | Contenu |
+|---|---|
+| A. Objets de table | Trigger, contrainte, règle, politique RLS : modifier (`F4`), supprimer |
+| B. Objets de schéma | Domaine, type, collation, configurations/dictionnaires FTS, table étrangère |
+| C. Objets de base et serveur | Extension (version, schéma), tablespace, FDW, serveur étranger, mappage, publication, abonnement, trigger d'événement |
+
+## Lot 15 : éditeur de requêtes et grille
+
+| Tâche | Contenu |
+|---|---|
+| A. Plan EXPLAIN visuel | Arbre des nœuds avec coûts relatifs, barres de temps, nœuds coûteux en couleur, détail du nœud (comme l'onglet « Explain » graphique) |
+| B. Éditeur | Chercher / remplacer (regex), aller à la ligne, commenter/décommenter, requêtes favorites nommées |
+| C. Grille | Copier avec en-têtes, coller des lignes (insert multiple), visionneuse JSON indentée, géométrie en WKT, sauvegarde des modifs en lot |
+
+## Lot 16 : ERD et Schema Diff complets
+
+| Tâche | Contenu |
+|---|---|
+| A. ERD modifiable | Ajouter / modifier tables et relations dans le diagramme, puis générer le SQL |
+| B. ERD export | Export SQL, Mermaid, Graphviz DOT ; ERD d'une sélection de tables |
+| C. Schema Diff complet | Tous les types d'objets (fonctions, vues, index, triggers, types…), script de synchronisation ordonné par dépendances |
+
+## Lot 17 : débogueur, pgAgent, outils serveur
+
+| Tâche | Contenu |
+|---|---|
+| A. Débogueur PL/pgSQL | Extension `pldbgapi` : points d'arrêt, pas à pas, variables, pile d'appels |
+| B. pgAgent | Tâches, étapes, planifications : lister, créer, modifier, lancer, historique |
+| C. Outils serveur | Groupes de serveurs dans l'arbre, sauvegarde des globals / du serveur entier (`pg_dumpall`), options avancées de restauration, écran de préférences |
+
+## Lot 18 : finition et livraison
+
+| Tâche | Contenu |
+|---|---|
+| A. Compatibilité | Matrice Docker PG 12 à 18 : tests d'intégration sur chaque version, correction des templates ; version minimale annoncée |
+| B. Qualité | Relecture des gros modules écrits par les agents (alter_*, forms, schema_diff), découpage, tests manquants, performances sur une base à 10 000 tables |
+| C. Livraison | Binaire release, `cargo install`, intégration continue (clippy + tests), documentation utilisateur complète |
+
+## Hors périmètre (pas de sens dans un terminal)
+
+- Mode web multi-utilisateurs.
+- Déploiement cloud (BigAnimal, AWS RDS…).
+- Carte des données géographiques (remplacée par l'affichage WKT).
+
+## Estimation après chaque lot
+
+| Après | Usage courant | Total |
+|---|---|---|
+| Lot 13 | ~72 % | ~52 % |
+| Lot 14 | ~80 % | ~62 % |
+| Lot 15 | ~88 % | ~70 % |
+| Lot 16 | ~92 % | ~78 % |
+| Lot 17 | ~95 % | ~90 % |
+| Lot 18 | ~95 % | ~90 %, stable et livrable |
