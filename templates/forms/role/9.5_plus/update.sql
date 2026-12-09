@@ -8,33 +8,43 @@ ALTER ROLE {{ conn|qtIdent(old_name) }}
 
 {% endif %}ALTER ROLE {{ conn|qtIdent(new_name) }} WITH
 {%- if can_login is not none %}
-    {% if can_login %}LOGIN{% else %}NOLOGIN{% endif %}
+
+    {{ "LOGIN" if can_login else "NOLOGIN" }}
 {%- endif %}
 {%- if superuser is not none %}
-    {% if superuser %}SUPERUSER{% else %}NOSUPERUSER{% endif %}
+
+    {{ "SUPERUSER" if superuser else "NOSUPERUSER" }}
 {%- endif %}
 {%- if createdb is not none %}
-    {% if createdb %}CREATEDB{% else %}NOCREATEDB{% endif %}
+
+    {{ "CREATEDB" if createdb else "NOCREATEDB" }}
 {%- endif %}
 {%- if createrole is not none %}
-    {% if createrole %}CREATEROLE{% else %}NOCREATEROLE{% endif %}
+
+    {{ "CREATEROLE" if createrole else "NOCREATEROLE" }}
 {%- endif %}
 {%- if inherit is not none %}
-    {% if inherit %}INHERIT{% else %}NOINHERIT{% endif %}
+
+    {{ "INHERIT" if inherit else "NOINHERIT" }}
 {%- endif %}
 {%- if replication is not none %}
-    {% if replication %}REPLICATION{% else %}NOREPLICATION{% endif %}
+
+    {{ "REPLICATION" if replication else "NOREPLICATION" }}
 {%- endif %}
 {%- if bypassrls is not none %}
-    {% if bypassrls %}BYPASSRLS{% else %}NOBYPASSRLS{% endif %}
+
+    {{ "BYPASSRLS" if bypassrls else "NOBYPASSRLS" }}
 {%- endif %}
 {%- if conn_limit is not none %}
+
     CONNECTION LIMIT {{ conn_limit }}
 {%- endif %}
 {%- if valid_until_changed %}
+
     VALID UNTIL {% if valid_until %}{{ valid_until|qtLiteral(conn) }}{% else %}'infinity'{% endif %}
 {%- endif %}
 {%- if password_changed %}
+
     PASSWORD {% if password_sql %}{{ password_sql }}{% else %}NULL{% endif %}
 {%- endif %};
 {%- endif %}

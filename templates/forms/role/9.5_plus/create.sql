@@ -1,19 +1,22 @@
 {# Création d'un rôle (PostgreSQL >= 9.5, avec BYPASSRLS ; inspiré de pgAdmin roles/sql/default/create.sql). #}
 CREATE ROLE {{ conn|qtIdent(name) }} WITH
-    {% if can_login %}LOGIN{% else %}NOLOGIN{% endif %}
-    {% if superuser %}SUPERUSER{% else %}NOSUPERUSER{% endif %}
-    {% if createdb %}CREATEDB{% else %}NOCREATEDB{% endif %}
-    {% if createrole %}CREATEROLE{% else %}NOCREATEROLE{% endif %}
-    {% if inherit %}INHERIT{% else %}NOINHERIT{% endif %}
-    {% if replication %}REPLICATION{% else %}NOREPLICATION{% endif %}
-    {% if bypassrls %}BYPASSRLS{% else %}NOBYPASSRLS{% endif %}
+    {{ "LOGIN" if can_login else "NOLOGIN" }}
+    {{ "SUPERUSER" if superuser else "NOSUPERUSER" }}
+    {{ "CREATEDB" if createdb else "NOCREATEDB" }}
+    {{ "CREATEROLE" if createrole else "NOCREATEROLE" }}
+    {{ "INHERIT" if inherit else "NOINHERIT" }}
+    {{ "REPLICATION" if replication else "NOREPLICATION" }}
+    {{ "BYPASSRLS" if bypassrls else "NOBYPASSRLS" }}
 {%- if conn_limit != -1 %}
+
     CONNECTION LIMIT {{ conn_limit }}
 {%- endif %}
 {%- if valid_until %}
+
     VALID UNTIL {{ valid_until|qtLiteral(conn) }}
 {%- endif %}
 {%- if password_sql %}
+
     PASSWORD {{ password_sql }}
 {%- endif %};
 {%- for m in memberships %}
