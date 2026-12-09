@@ -264,6 +264,10 @@ impl App {
             return;
         };
         let target = match node.kind {
+            NodeKind::Server => BackupTarget::Server {
+                name: node.label.clone(),
+                db: self.servers[node.server].dbname.clone(),
+            },
             NodeKind::Database => BackupTarget::Database { db: node.label.clone() },
             NodeKind::Schema => match &node.db {
                 Some(db) => BackupTarget::Schema { db: db.clone(), schema: node.label.clone() },
@@ -278,7 +282,7 @@ impl App {
                 _ => return,
             },
             _ => {
-                self.status = "Sélectionne une base, un schéma ou une table pour sauvegarder (b).".into();
+                self.status = "Sélectionne un serveur, une base, un schéma ou une table pour sauvegarder (b).".into();
                 return;
             }
         };

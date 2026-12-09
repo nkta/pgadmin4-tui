@@ -54,6 +54,7 @@ pub enum PgTool {
     PgDump,
     PgRestore,
     Psql,
+    PgDumpall,
 }
 
 impl PgTool {
@@ -62,6 +63,7 @@ impl PgTool {
             Self::PgDump => "pg_dump",
             Self::PgRestore => "pg_restore",
             Self::Psql => "psql",
+            Self::PgDumpall => "pg_dumpall",
         }
     }
 }
@@ -321,13 +323,69 @@ pub enum BackupTarget {
     Database { db: String },
     Schema { db: String, schema: String },
     Table { db: String, schema: String, table: String },
+    /// Serveur entier ou objets globaux (`pg_dumpall`, connexion par la base `db`).
+    Server { name: String, db: String },
+}
+
+/// Portée d'une sauvegarde `pg_dumpall`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum DumpallScope {
+    /// Toutes les bases, rôles et tablespaces.
+    #[default]
+    All,
+    /// Rôles et tablespaces seulement (`--globals-only`).
+    Globals,
+    /// Rôles seulement (`--roles-only`).
+    Roles,
+    /// Tablespaces seulement (`--tablespaces-only`).
+    Tablespaces,
+}
+
+impl DumpallScope {
+    pub const ALL: [Self; 4] = [Self::All, Self::Globals, Self::Roles, Self::Tablespaces];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::All => "Tout le serveur",
+            Self::Globals => "Globals",
+            Self::Roles => "Rôles",
+            Self::Tablespaces => "Tablespaces",
+        }
+    }
+
+    fn flag(self) -> Option<&'static str> {
+        match self {
+            Self::All => None,
+            Self::Globals => Some("--globals-only"),
+            Self::Roles => Some("--roles-only"),
+            Self::Tablespaces => Some("--tablespaces-only"),
+        }
+    }
+
+    fn step(self, forward: bool) -> Self {
+        let i = Self::ALL.iter().position(|&s| s == self).unwrap_or(0);
+        let n = Self::ALL.len();
+        Self::ALL[if forward { (i + 1) % n } else { (i + n - 1) % n }]
+    }
+
+    /// Les options schéma seul / données seules n'ont de sens qu'avec les bases.
+    fn has_databases(self) -> bool {
+        self == Self::All
+    }
 }
 
 impl BackupTarget {
     pub fn db(&self) -> &str {
         match self {
-            Self::Database { db } | Self::Schema { db, .. } | Self::Table { db, .. } => db,
+            Self::Database { db }
+            | Self::Schema { db, .. }
+            | Self::Table { db, .. }
+            | Self::Server { db, .. } => db,
         }
+    }
+
+    pub fn is_server(&self) -> bool {
+        matches!(self, Self::Server { .. })
     }
 
     pub fn display(&self) -> String {
@@ -335,6 +393,7 @@ impl BackupTarget {
             Self::Database { db } => format!("Base « {db} »"),
             Self::Schema { db, schema } => format!("Schéma « {db} › {schema} »"),
             Self::Table { db, schema, table } => format!("Table « {db} › {schema}.{table} »"),
+            Self::Server { name, .. } => format!("Serveur « {name} » (pg_dumpall)"),
         }
     }
 }
@@ -422,6 +481,8 @@ pub struct BackupOptions {
     pub no_privileges: bool,
     /// `--clean --if-exists` (uniquement pour le format Plain SQL, incompatible avec `--data-only`).
     pub clean_if_exists: bool,
+    /// Portée pour une sauvegarde de serveur (`pg_dumpall`).
+    pub dumpall_scope: DumpallScope,
 }
 
 /// Choix de format dans la fenêtre de restauration.
@@ -573,6 +634,9 @@ pub fn build_backup_command(
     path: &Path,
     opts: &BackupOptions,
 ) -> CommandSpec {
+    if let BackupTarget::Server { db, .. } = target {
+        return build_dumpall_command(server, db, path, opts);
+    }
     let mut args = vec![
         "--verbose".into(),
         format!("--format={}", opts.format.pg_flag()),
@@ -581,7 +645,7 @@ pub fn build_backup_command(
     ];
 
     match target {
-        BackupTarget::Database { .. } => {}
+        BackupTarget::Database { .. } | BackupTarget::Server { .. } => {}
         BackupTarget::Schema { schema, .. } => {
             args.push("--schema".into());
             args.push(quote_pg_dump_pattern(schema));
@@ -615,6 +679,41 @@ pub fn build_backup_command(
     CommandSpec {
         tool: PgTool::PgDump,
         program: resolve_tool_path(PgTool::PgDump, server.pg_bin_dir.as_deref()),
+        args,
+        env: build_pg_env(server),
+    }
+}
+
+/// Construit la commande `pg_dumpall` (toujours au format SQL).
+fn build_dumpall_command(server: &Server, db: &str, path: &Path, opts: &BackupOptions) -> CommandSpec {
+    let scope = opts.dumpall_scope;
+    let mut args = vec!["--verbose".into(), "-l".into(), db.to_string()];
+    if let Some(flag) = scope.flag() {
+        args.push(flag.into());
+    }
+    if scope.has_databases() {
+        if opts.schema_only && !opts.data_only {
+            args.push("--schema-only".into());
+        }
+        if opts.data_only {
+            args.push("--data-only".into());
+        }
+    }
+    if opts.no_owner {
+        args.push("--no-owner".into());
+    }
+    if opts.no_privileges {
+        args.push("--no-privileges".into());
+    }
+    if opts.clean_if_exists && !(opts.data_only && scope.has_databases()) {
+        args.push("--clean".into());
+        args.push("--if-exists".into());
+    }
+    args.push("-f".into());
+    args.push(path.to_string_lossy().into_owned());
+    CommandSpec {
+        tool: PgTool::PgDumpall,
+        program: resolve_tool_path(PgTool::PgDumpall, server.pg_bin_dir.as_deref()),
         args,
         env: build_pg_env(server),
     }
@@ -1102,6 +1201,10 @@ impl BackupField {
     fn is_enabled(self, opts: &BackupOptions) -> bool {
         match self {
             Self::CleanIfExists => opts.format == DumpFormat::Plain,
+            // Serveur : le format est toujours Plain ; la ligne sert à choisir la portée.
+            Self::SchemaOnly | Self::DataOnly => {
+                opts.format != DumpFormat::Plain || opts.dumpall_scope.has_databases()
+            }
             _ => true,
         }
     }
@@ -1414,11 +1517,16 @@ impl BackupPanel {
         target: BackupTarget,
         rt: &Runtime,
     ) -> String {
-        let default_path = default_backup_path(target.db());
+        let is_server = target.is_server();
+        let default_path = match &target {
+            BackupTarget::Server { name, .. } => apply_format_extension(&default_backup_path(name), DumpFormat::Plain),
+            _ => default_backup_path(target.db()),
+        };
+        let tool = if is_server { PgTool::PgDumpall } else { PgTool::PgDump };
         let (tx, rx) = channel();
         let bin_dir = server.pg_bin_dir.clone();
         rt.spawn(async move {
-            let status = probe_tool(PgTool::PgDump, bin_dir, server_version_num).await;
+            let status = probe_tool(tool, bin_dir, server_version_num).await;
             let _ = tx.send(status);
         });
 
@@ -1428,7 +1536,10 @@ impl BackupPanel {
             server_version_num,
             target,
             path_input: new_single_line_textarea(&default_path),
-            options: BackupOptions::default(),
+            options: BackupOptions {
+                format: if is_server { DumpFormat::Plain } else { DumpFormat::default() },
+                ..Default::default()
+            },
             focused: BackupField::Path,
             tool_status: ToolStatus::Checking,
             probe_rx: Some(rx),
@@ -1604,8 +1715,21 @@ impl BackupPanel {
                 }
                 form.path_input.input(key);
                 let current = form.path_input.lines().join("");
+                if form.target.is_server() {
+                    return None;
+                }
                 if let Some(inferred) = DumpFormat::from_extension(Path::new(current.trim())) {
                     form.options.format = inferred;
+                }
+            }
+            BackupField::Format if form.target.is_server() => {
+                let forward = match key.code {
+                    KeyCode::Right | KeyCode::Char('l') | KeyCode::Char(' ') => Some(true),
+                    KeyCode::Left | KeyCode::Char('h') => Some(false),
+                    _ => None,
+                };
+                if let Some(fwd) = forward {
+                    form.options.dumpall_scope = form.options.dumpall_scope.step(fwd);
                 }
             }
             BackupField::Format => {
@@ -2064,7 +2188,8 @@ fn draw_backup_form(f: &mut Frame, form: &mut BackupFormState, area: Rect) {
     .areas::<14>(inner);
 
     // 0: Statut de détection pg_dump
-    let (tool_text, tool_color) = form.tool_status.summary_line(PgTool::PgDump, form.server_version_num);
+    let tool = if form.target.is_server() { PgTool::PgDumpall } else { PgTool::PgDump };
+    let (tool_text, tool_color) = form.tool_status.summary_line(tool, form.server_version_num);
     f.render_widget(Paragraph::new(tool_text).style(Style::default().fg(tool_color)), chunks[0]);
 
     // 1-2: Chemin du fichier
@@ -2103,9 +2228,28 @@ fn draw_backup_form(f: &mut Frame, form: &mut BackupFormState, area: Rect) {
             if fmt_focused { "▸ " } else { "  " },
             Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
         ),
-        Span::styled("Format : ", field_label_style(fmt_focused, true)),
+        Span::styled(
+            if form.target.is_server() { "Contenu : " } else { "Format : " },
+            field_label_style(fmt_focused, true),
+        ),
     ];
-    for fmt in DumpFormat::ALL {
+    let pick = |selected: bool| {
+        if selected && fmt_focused {
+            Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
+        } else if selected {
+            Style::default().fg(Color::Black).bg(Color::Green).add_modifier(Modifier::BOLD)
+        } else {
+            Style::default().fg(Color::DarkGray)
+        }
+    };
+    if form.target.is_server() {
+        for scope in DumpallScope::ALL {
+            fmt_spans.push(Span::styled(format!(" {} ", scope.label()), pick(form.options.dumpall_scope == scope)));
+            fmt_spans.push(Span::raw(" "));
+        }
+        fmt_spans.push(Span::styled("(SQL)", Style::default().fg(Color::DarkGray)));
+    }
+    for fmt in DumpFormat::ALL.into_iter().filter(|_| !form.target.is_server()) {
         let selected = form.options.format == fmt;
         let style = if selected && fmt_focused {
             Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
@@ -2121,20 +2265,21 @@ fn draw_backup_form(f: &mut Frame, form: &mut BackupFormState, area: Rect) {
 
     // 5-9: Options cochables
     let plain = form.options.format == DumpFormat::Plain;
+    let with_data = BackupField::SchemaOnly.is_enabled(&form.options);
     draw_checkbox(
         f,
         chunks[5],
         form.focused == BackupField::SchemaOnly && form.confirm_overwrite.is_none(),
-        form.options.schema_only,
-        true,
+        form.options.schema_only && with_data,
+        with_data,
         "Schéma seul (--schema-only)",
     );
     draw_checkbox(
         f,
         chunks[6],
         form.focused == BackupField::DataOnly && form.confirm_overwrite.is_none(),
-        form.options.data_only,
-        true,
+        form.options.data_only && with_data,
+        with_data,
         "Données seules (--data-only)",
     );
     draw_checkbox(
@@ -2653,6 +2798,26 @@ mod tests {
     use ratatui::Terminal;
     use ratatui::backend::TestBackend;
 
+    #[test]
+    fn commande_pg_dumpall() {
+        let server = sample_server();
+        let target = BackupTarget::Server { name: "prod".into(), db: "postgres".into() };
+        let mut opts = BackupOptions { format: DumpFormat::Plain, schema_only: true, ..Default::default() };
+        let spec = build_backup_command(&server, &target, Path::new("/tmp/x.sql"), &opts);
+        assert_eq!(spec.tool, PgTool::PgDumpall);
+        assert_eq!(spec.args, ["--verbose", "-l", "postgres", "--schema-only", "-f", "/tmp/x.sql"]);
+        // Globals : --schema-only n'a pas de sens, il est ignoré.
+        opts.dumpall_scope = DumpallScope::Globals;
+        opts.clean_if_exists = true;
+        let spec = build_backup_command(&server, &target, Path::new("/tmp/x.sql"), &opts);
+        assert_eq!(
+            spec.args,
+            ["--verbose", "-l", "postgres", "--globals-only", "--clean", "--if-exists", "-f", "/tmp/x.sql"]
+        );
+        assert!(!BackupField::SchemaOnly.is_enabled(&opts));
+        assert_eq!(target.display(), "Serveur « prod » (pg_dumpall)");
+    }
+
     fn sample_server() -> Server {
         Server { group: None,
             name: "prod".into(),
@@ -2761,6 +2926,7 @@ mod tests {
                 no_owner: true,
                 no_privileges: true,
                 clean_if_exists: true, // ignoré hors format plain
+                dumpall_scope: DumpallScope::All,
             },
         );
         assert_eq!(spec_db.program, PathBuf::from("/usr/lib/postgresql/17/bin/pg_dump"));
@@ -3199,10 +3365,12 @@ mod tests {
         };
         let mut app = crate::app::App::new(cfg).unwrap();
 
-        // Curseur sur le nœud Serveur : b et R doivent afficher un message clair sans ouvrir la modale
+        // Curseur sur le nœud Serveur : b ouvre pg_dumpall, R affiche un message clair
         app.on_key(key(KeyCode::Char('b')));
+        assert!(app.backup.is_open());
+        assert!(app.status.contains("pg_dumpall"));
+        app.on_key(key(KeyCode::Esc));
         assert!(!app.backup.is_open());
-        assert!(app.status.contains("Sélectionne une base, un schéma ou une table"));
 
         app.on_key(key(KeyCode::Char('R')));
         assert!(!app.backup.is_open());
