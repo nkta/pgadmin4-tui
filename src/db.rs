@@ -205,7 +205,19 @@ impl Db {
 
     /// Exécute du SQL brut (protocole simple : toutes les valeurs en texte).
     /// Renvoie le résultat de la dernière instruction.
+    ///
+    /// Aucune limite de lignes : réservé aux requêtes internes (catalogue, arbre,
+    /// comparaison de schémas…). Pour le SQL saisi par l'utilisateur, voir [`Db::run_capped`].
     pub async fn run(&self, sql: &str) -> Result<QueryResult> {
+        self.run_limit(sql, usize::MAX).await
+    }
+
+    /// Comme [`Db::run`], mais garde au plus [`MAX_ROWS`] lignes (`truncated` signale la coupe).
+    pub async fn run_capped(&self, sql: &str) -> Result<QueryResult> {
+        self.run_limit(sql, MAX_ROWS).await
+    }
+
+    async fn run_limit(&self, sql: &str, max_rows: usize) -> Result<QueryResult> {
         let messages = self.client.simple_query(sql).await?;
         let mut current = QueryResult::default();
         let mut last = QueryResult::default();
@@ -220,7 +232,7 @@ impl Db {
                         current.columns =
                             row.columns().iter().map(|c| c.name().to_string()).collect();
                     }
-                    if current.rows.len() >= MAX_ROWS {
+                    if current.rows.len() >= max_rows {
                         current.truncated = true;
                         continue;
                     }
@@ -464,5 +476,31 @@ fn format_pg_error(err: tokio_postgres::Error) -> anyhow::Error {
         }
     } else {
         err.into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[ignore = "nécessite PostgreSQL de test"]
+    fn integration_limite_de_lignes_interne_et_utilisateur() {
+        let srv: Server = toml::from_str(&format!(
+            "name = \"t\"\nhost = \"localhost\"\nport = {}\nuser = \"postgres\"\npassword = \"postgres\"\ndbname = \"postgres\"",
+            crate::testenv::port()
+        ))
+        .unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        rt.block_on(async {
+            let db = Db::connect(&srv, "postgres").await.unwrap();
+            let sql = format!("SELECT g FROM generate_series(1, {}) g", MAX_ROWS + 5);
+            let all = db.run(&sql).await.unwrap();
+            assert_eq!(all.rows.len(), MAX_ROWS + 5);
+            assert!(!all.truncated);
+            let capped = db.run_capped(&sql).await.unwrap();
+            assert_eq!(capped.rows.len(), MAX_ROWS);
+            assert!(capped.truncated);
+        });
     }
 }

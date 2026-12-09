@@ -500,7 +500,7 @@ pub async fn execute_query(
         };
     }
 
-    match conn.run(sql).await {
+    match conn.run_capped(sql).await {
         Ok(res) => {
             let mut next_state = state.after_ok(implicit_begin, sql);
             if let Some(u) = util_conn

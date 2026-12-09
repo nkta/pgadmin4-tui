@@ -122,3 +122,98 @@ fn integration_parcours_complet_arbre() {
     eprintln!("{total} nœuds, {checked} objets vérifiés, {} erreur(s)", errors.len());
     assert!(errors.is_empty(), "{} erreur(s) :\n{}", errors.len(), errors.join("\n"));
 }
+
+/// Mesure des temps avec un schéma `perf` de 10 000 tables (créé à la main).
+#[test]
+#[ignore = "mesure manuelle : nécessite le schéma perf (10 000 tables)"]
+fn perf_dix_mille_tables() {
+    let srv: crate::config::Server = toml::from_str(&format!(
+        "name = \"t\"\nhost = \"localhost\"\nport = {}\nuser = \"postgres\"\npassword = \"postgres\"\ndbname = \"postgres\"",
+        crate::testenv::port()
+    ))
+    .unwrap();
+    let mut app = App::new(Config { servers: vec![srv] }).unwrap();
+    let mut term = Terminal::new(TestBackend::new(160, 50)).unwrap();
+    let open = |app: &mut App, kind: NodeKind, label: &str, term: &mut Terminal<TestBackend>| {
+        let idx = app.nodes.iter().position(|n| n.kind == kind && n.label == label).unwrap_or_else(|| panic!("{label}"));
+        let t = Instant::now();
+        app.expand_at(idx);
+        wait_idle(app, term);
+        eprintln!("dépliage {label:<10} {:>6} ms ({} nœuds)", t.elapsed().as_millis(), app.nodes.len());
+        idx
+    };
+    open(&mut app, NodeKind::Server, "t", &mut term);
+    open(&mut app, NodeKind::Database, "demo", &mut term);
+    open(&mut app, NodeKind::Schema, "perf", &mut term);
+    let tables = app
+        .nodes
+        .iter()
+        .position(|n| n.kind == NodeKind::Folder(Coll::Tables) && n.schema.as_deref() == Some("perf"))
+        .unwrap();
+    let t = Instant::now();
+    app.expand_at(tables);
+    wait_idle(&mut app, &mut term);
+    eprintln!("dépliage Tables     {:>6} ms ({} nœuds)", t.elapsed().as_millis(), app.nodes.len());
+
+    app.selected = tables + 1;
+    app.focus = Focus::Tree;
+    let t = Instant::now();
+    for _ in 0..100 {
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    }
+    eprintln!("dessin              {:>6.2} ms / image", t.elapsed().as_secs_f64() * 10.0);
+    let key = |c: KeyCode| KeyEvent::new(c, KeyModifiers::NONE);
+    let t = Instant::now();
+    for _ in 0..500 {
+        app.on_key(key(KeyCode::Down));
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    }
+    eprintln!("↓ + dessin          {:>6.2} ms / touche", t.elapsed().as_secs_f64() * 2.0);
+    let t = Instant::now();
+    for _ in 0..20 {
+        app.on_key(key(KeyCode::End));
+        app.on_key(key(KeyCode::Home));
+        term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    }
+    eprintln!("Fin/Début + dessin  {:>6.2} ms", t.elapsed().as_secs_f64() * 50.0);
+    // Repli puis redépliage du schéma.
+    let t = Instant::now();
+    app.selected = tables;
+    app.on_key(key(KeyCode::Left));
+    term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
+    eprintln!("repli Tables        {:>6} ms ({} nœuds)", t.elapsed().as_millis(), app.nodes.len());
+}
+
+/// Recherche d'objets et complétion avec le schéma `perf` (10 000 tables).
+#[test]
+#[ignore = "mesure manuelle : nécessite le schéma perf (10 000 tables)"]
+fn perf_dix_mille_tables_catalogue() {
+    let srv: crate::config::Server = toml::from_str(&format!(
+        "name = \"t\"\nhost = \"localhost\"\nport = {}\nuser = \"postgres\"\npassword = \"postgres\"\ndbname = \"postgres\"",
+        crate::testenv::port()
+    ))
+    .unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let db = crate::db::Db::connect(&srv, "demo").await.unwrap();
+        let tpl = crate::templates::Templates::new();
+        let t = Instant::now();
+        let (res, trunc) = crate::search::fetch_objects(&db, &tpl, "t12").await.unwrap();
+        eprintln!("recherche « t12 »   {:>6} ms ({} résultats, tronqué {trunc})", t.elapsed().as_millis(), res.len());
+        let t = Instant::now();
+        let cat = crate::complete::fetch_catalog(&db, &tpl).await.unwrap();
+        eprintln!("catalogue           {:>6} ms ({} relations, {} colonnes)", t.elapsed().as_millis(), cat.relations.len(), cat.columns.len());
+        for line in ["SELECT * FROM perf.", "SELECT * FROM t99", "SELECT  FROM perf.t5000", "SELECT * FROM perf.t1 WHERE "] {
+            let lines = vec![line.to_string()];
+            let cur = if line.contains("SELECT  ") { (0, 7) } else { (0, line.len()) };
+            let t = Instant::now();
+            let mut n = 0;
+            for _ in 0..20 {
+                let ctx = crate::complete::analyze_context(&lines, cur);
+                let items = crate::complete::compute_candidates(&ctx, Some(&cat));
+                n = crate::complete::filter_and_rank(items, &ctx.prefix).len();
+            }
+            eprintln!("complétion {line:<28} {:>6.2} ms ({n} candidats)", t.elapsed().as_secs_f64() * 50.0);
+        }
+    });
+}
