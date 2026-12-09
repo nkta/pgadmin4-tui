@@ -1,4 +1,5 @@
 mod app;
+mod alter_objects;
 mod auth;
 mod backup;
 mod charts;
