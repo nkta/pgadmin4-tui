@@ -1228,7 +1228,7 @@ mod tests {
         let server = Server { group: None,
             name: "test".into(),
             host: "localhost".into(),
-            port: 55432,
+            port: crate::testenv::port(),
             user: "postgres".into(),
             password: Some("postgres".into()),
             dbname: "demo".into(),
@@ -1285,7 +1285,6 @@ mod tests {
                     VALID UNTIL '2035-06-15 12:00:00+00';
                 GRANT rt_group TO rt_alice;
                 GRANT rt_admin_grp TO rt_alice WITH ADMIN OPTION;
-                GRANT rt_noinh TO rt_alice WITH INHERIT FALSE, SET FALSE;
                 ALTER ROLE rt_alice SET work_mem TO '32MB';
                 ALTER ROLE rt_alice IN DATABASE demo SET search_path TO roles_test, public;
                 COMMENT ON ROLE rt_alice IS 'Rôle de test applicatif';
@@ -1311,6 +1310,14 @@ mod tests {
                 GRANT EXECUTE ON FUNCTION roles_test.docs_fn(integer) TO rt_alice WITH GRANT OPTION;
                 "#,
             )
+            .await
+            .unwrap();
+            // Options INHERIT / SET de GRANT : PG 16+.
+            db.run(if db.version_num >= 160000 {
+                "GRANT rt_noinh TO rt_alice WITH INHERIT FALSE, SET FALSE"
+            } else {
+                "GRANT rt_noinh TO rt_alice"
+            })
             .await
             .unwrap();
         });
@@ -1362,7 +1369,11 @@ mod tests {
         let member_of = prop("Membre de").unwrap();
         assert!(member_of.contains("rt_group"));
         assert!(member_of.contains("rt_admin_grp (ADMIN)"));
-        assert!(member_of.contains("rt_noinh (NOINHERIT, NOSET)"));
+        if crate::testenv::major().is_none_or(|v| v >= 16) {
+            assert!(member_of.contains("rt_noinh (NOINHERIT, NOSET)"), "{member_of}");
+        } else {
+            assert!(member_of.contains("rt_noinh"), "{member_of}");
+        }
         assert_eq!(prop("Paramètre").as_deref(), Some("work_mem = 32MB"));
         assert_eq!(prop("Paramètre (base demo)").as_deref(), Some("search_path = roles_test, public"));
         assert_eq!(prop("Commentaire").as_deref(), Some("Rôle de test applicatif"));
@@ -1387,9 +1398,14 @@ mod tests {
         let ddl = app.editor().lines().join("\n");
         assert!(ddl.contains("CREATE ROLE rt_alice WITH"));
         assert!(ddl.contains("CONNECTION LIMIT 7"));
-        assert!(ddl.contains("GRANT rt_group TO rt_alice;"));
+        // Avant PG 16, rt_noinh est un membre ordinaire : regroupé avec rt_group.
+        let pg16 = crate::testenv::major().is_none_or(|v| v >= 16);
+        let simple = if pg16 { "GRANT rt_group TO rt_alice;" } else { "GRANT rt_group, rt_noinh TO rt_alice;" };
+        assert!(ddl.contains(simple), "{ddl}");
         assert!(ddl.contains("GRANT rt_admin_grp TO rt_alice WITH ADMIN OPTION;"));
-        assert!(ddl.contains("GRANT rt_noinh TO rt_alice WITH INHERIT FALSE, SET FALSE;"));
+        if pg16 {
+            assert!(ddl.contains("GRANT rt_noinh TO rt_alice WITH INHERIT FALSE, SET FALSE;"));
+        }
         assert!(ddl.contains("ALTER ROLE rt_alice SET work_mem TO '32MB';"));
         assert!(ddl.contains("ALTER ROLE rt_alice IN DATABASE demo SET search_path TO roles_test, public;"));
         assert!(ddl.contains("COMMENT ON ROLE rt_alice"));

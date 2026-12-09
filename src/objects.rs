@@ -1392,7 +1392,7 @@ mod tests {
         let srv = Server { group: None,
             name: "demo".into(),
             host: "localhost".into(),
-            port: 55432,
+            port: crate::testenv::port(),
             user: "postgres".into(),
             password: Some("postgres".into()),
             dbname: "demo".into(),

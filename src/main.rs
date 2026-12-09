@@ -1,4 +1,6 @@
 mod app;
+#[cfg(test)]
+mod testenv;
 mod editor_tools;
 mod favorites;
 mod wkb;

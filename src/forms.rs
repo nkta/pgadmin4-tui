@@ -3735,7 +3735,7 @@ mod tests {
         let srv = Server { group: None,
             name: "test".into(),
             host: "127.0.0.1".into(),
-            port: 55432,
+            port: crate::testenv::port(),
             user: "postgres".into(),
             dbname: "demo".into(),
             password: Some("postgres".into()),
@@ -3889,7 +3889,8 @@ mod tests {
                 .unwrap();
             let (p_name, p_args, p_is_proc) = fetch_function_signature(&conn, &t, proc_oid).await.unwrap();
             assert_eq!(p_name, "proc_essai");
-            assert_eq!(p_args, "(IN msg text)");
+            // pg_get_function_identity_arguments écrit « IN » pour les procédures à partir de PG 14.
+            assert!(p_args == "(IN msg text)" || p_args == "(msg text)", "{p_args}");
             assert!(p_is_proc);
 
             // 5. DROP pour chaque type d'objet
@@ -3999,7 +4000,7 @@ mod tests {
         let srv = Server { group: None,
             name: "pg17".into(),
             host: "127.0.0.1".into(),
-            port: 55432,
+            port: crate::testenv::port(),
             user: "postgres".into(),
             dbname: "demo".into(),
             password: Some("postgres".into()),

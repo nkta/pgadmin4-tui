@@ -1958,7 +1958,7 @@ mod tests {
         let srv = Server { group: None,
             name: "test-local".into(),
             host: "localhost".into(),
-            port: 55432,
+            port: crate::testenv::port(),
             user: "postgres".into(),
             password: None,
             dbname: "demo".into(),

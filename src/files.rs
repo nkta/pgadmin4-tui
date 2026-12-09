@@ -1296,7 +1296,7 @@ mod tests {
             servers: vec![Server { group: None,
                 name: "local".into(),
                 host: "localhost".into(),
-                port: 55432,
+                port: crate::testenv::port(),
                 user: "postgres".into(),
                 password: Some("postgres".into()),
                 dbname: "postgres".into(),

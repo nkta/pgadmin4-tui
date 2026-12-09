@@ -896,6 +896,16 @@ pub fn format_copy_pg_error(err: &tokio_postgres::Error) -> String {
     }
 }
 
+/// `HEADER` n'existe en format texte qu'à partir de PG 15 : avant, on l'enlève
+/// du `COPY` et la première ligne est sautée côté client (renvoie `true`).
+fn adapt_text_header(copy_sql: &str, version_num: u32) -> (String, bool) {
+    if version_num < 150000 && copy_sql.contains("FORMAT text, HEADER true") {
+        (copy_sql.replace("FORMAT text, HEADER true", "FORMAT text, HEADER false"), true)
+    } else {
+        (copy_sql.to_string(), false)
+    }
+}
+
 /// Exécute `COPY ... FROM STDIN` en streaming par blocs de 64 Ko dans une transaction.
 ///
 /// En cas d'erreur PostgreSQL, d'erreur I/O ou d'annulation, exécute `ROLLBACK` afin
@@ -910,6 +920,8 @@ pub async fn execute_copy_import(
     let mut file = File::open(path)
         .with_context(|| format!("Impossible d'ouvrir « {} »", path.display()))?;
 
+    let (copy_sql, mut skip_header) = adapt_text_header(copy_sql, db.version_num);
+    let copy_sql = copy_sql.as_str();
     let client = db.client();
     client
         .batch_execute("BEGIN")
@@ -962,7 +974,21 @@ pub async fn execute_copy_import(
             break;
         }
 
-        let chunk = Bytes::copy_from_slice(&buf[..n]);
+        let mut data = &buf[..n];
+        if skip_header {
+            // Format texte avant PG 15 : la ligne d'en-tête est retirée ici.
+            match data.iter().position(|b| *b == b'\n') {
+                Some(i) => {
+                    data = &data[i + 1..];
+                    skip_header = false;
+                }
+                None => data = &[],
+            }
+            if data.is_empty() {
+                continue;
+            }
+        }
+        let chunk = Bytes::copy_from_slice(data);
         enum SendOutcome {
             Cancelled,
             Done(std::result::Result<(), tokio_postgres::Error>),
@@ -2835,7 +2861,7 @@ mod tests {
         let srv = Server { group: None,
             name: "local-test".into(),
             host: "localhost".into(),
-            port: 55432,
+            port: crate::testenv::port(),
             user: "postgres".into(),
             password: Some("postgres".into()),
             dbname: "demo".into(),
@@ -3063,4 +3089,14 @@ mod tests {
             .await;
         let _ = fs::remove_dir_all(&tmp_dir);
     }
+
+    #[test]
+    fn entete_texte_avant_pg15() {
+        let sql = "COPY t (a) FROM STDIN WITH (FORMAT text, HEADER true, DELIMITER E'\\t')";
+        assert_eq!(adapt_text_header(sql, 140000), (sql.replace("HEADER true", "HEADER false"), true));
+        assert_eq!(adapt_text_header(sql, 150000), (sql.to_string(), false));
+        let csv = "COPY t (a) FROM STDIN WITH (FORMAT csv, HEADER true)";
+        assert_eq!(adapt_text_header(csv, 120000), (csv.to_string(), false));
+    }
+
 }

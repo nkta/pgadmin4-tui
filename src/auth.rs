@@ -1563,7 +1563,8 @@ db.prod:5432:app:admin:prod_pw
     #[ignore = "nécessite PostgreSQL sur localhost:55432 avec rôle pw_test (mot de passe secret)"]
     fn integration_pg_auth_errors_and_pgpass() {
         let rt = tokio::runtime::Runtime::new().unwrap();
-        let srv = sample_server(None);
+        let mut srv = sample_server(None);
+        srv.port = crate::testenv::port();
 
         // 1. Sans mot de passe -> PasswordRequired.
         let err_missing = rt
@@ -1599,11 +1600,11 @@ db.prod:5432:app:admin:prod_pw
         let db1 = rt
             .block_on(crate::db::Db::connect_with_password(&srv, "demo", Some("secret")))
             .expect("connexion pw_test sur demo");
-        assert!(db1.version_num >= 170000);
+        assert!(db1.version_num >= 120000);
         let db2 = rt
             .block_on(crate::db::Db::connect_with_password(&srv, "postgres", Some("secret")))
             .expect("connexion pw_test sur postgres");
-        assert!(db2.version_num >= 170000);
+        assert!(db2.version_num >= 120000);
     }
 
     #[test]

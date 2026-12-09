@@ -2276,7 +2276,7 @@ user = "u2"
         let srv = Server { group: None,
             name: "docker".into(),
             host: "localhost".into(),
-            port: 55432,
+            port: crate::testenv::port(),
             user: "postgres".into(),
             password: None,
             dbname: "demo".into(),
@@ -2768,7 +2768,7 @@ user = "uc"
         let docker_srv = Server { group: None,
             name: "docker-demo".into(),
             host: "localhost".into(),
-            port: 55432,
+            port: crate::testenv::port(),
             user: "postgres".into(),
             password: None,
             dbname: "demo".into(),
@@ -2803,7 +2803,8 @@ user = "uc"
                 match &form.test_state {
                     TestState::Ok(msg) => {
                         assert!(msg.contains("Connexion réussie"), "msg={msg}");
-                        assert!(msg.contains("PostgreSQL 17"), "msg={msg}");
+                        let v = crate::testenv::major().unwrap_or(17);
+                        assert!(msg.contains(&format!("PostgreSQL {v}")), "msg={msg}");
                         break;
                     }
                     TestState::Err(err) => panic!("Test connexion attendu OK, eu erreur : {err}"),

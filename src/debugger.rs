@@ -425,7 +425,7 @@ mod tests {
 
     fn srv() -> crate::config::Server {
         let mut s: crate::config::Server =
-            toml::from_str("name = \"t\"\nhost = \"localhost\"\nport = 55432\nuser = \"postgres\"\ndbname = \"demo\"").unwrap();
+            toml::from_str(&format!("name = \"t\"\nhost = \"localhost\"\nport = {}\nuser = \"postgres\"\ndbname = \"demo\"", crate::testenv::port())).unwrap();
         s.sslmode = crate::tls::SslMode::Disable;
         s
     }

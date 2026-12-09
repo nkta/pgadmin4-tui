@@ -3138,7 +3138,7 @@ mod tests {
             let server = Server { group: None,
                 name: "test-pg17".into(),
                 host: "localhost".into(),
-                port: 55432,
+                port: crate::testenv::port(),
                 user: "postgres".into(),
                 password: Some("postgres".into()),
                 dbname: "demo".into(),

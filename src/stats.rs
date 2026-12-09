@@ -730,7 +730,7 @@ mod tests {
         crate::config::Server { group: None,
             name: "demo-test".into(),
             host: "127.0.0.1".into(),
-            port: 55432,
+            port: crate::testenv::port(),
             user: "postgres".into(),
             password: Some("postgres".into()),
             dbname: "demo".into(),
@@ -998,7 +998,10 @@ mod tests {
             .unwrap();
             let names = stat_names(&res);
             assert!(names.iter().any(|n| n == "Fraction NULL"));
-            assert!(names.iter().any(|n| n == "Histogramme bornes d'intervalle"));
+            // range_bounds_histogram : pg_stats PG 17+.
+            if crate::testenv::major().is_none_or(|v| v >= 17) {
+                assert!(names.iter().any(|n| n == "Histogramme bornes d'intervalle"));
+            }
 
             match fetch(
                 &conn,

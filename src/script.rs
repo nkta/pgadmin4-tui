@@ -2211,7 +2211,7 @@ SELECT 2;";
         let srv = Server { group: None,
             name: "test-multi".into(),
             host: "localhost".into(),
-            port: 55432,
+            port: crate::testenv::port(),
             user: "postgres".into(),
             password: Some("postgres".into()),
             dbname: "demo".into(),

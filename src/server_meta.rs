@@ -598,7 +598,7 @@ mod tests {
     #[ignore = "nécessite PostgreSQL local sur localhost:55432 (postgres/postgres, base demo)"]
     async fn read_only_connection_rejects_insert_on_live_postgres() {
         let mut srv = sample_server("test-ro", Some("red"), false);
-        srv.port = 55432;
+        srv.port = crate::testenv::port();
         srv.password = Some("postgres".into());
         srv.dbname = "demo".into();
 

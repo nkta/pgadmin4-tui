@@ -1338,7 +1338,7 @@ mod tests {
         let rt = tokio::runtime::Runtime::new().unwrap();
         rt.block_on(async {
             let mut srv = make_server("local", "demo");
-            srv.port = 55432;
+            srv.port = crate::testenv::port();
             srv.password = Some("postgres".into());
             let db = crate::db::Db::connect(&srv, "demo").await.unwrap();
             let tpl = Templates::new();

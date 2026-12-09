@@ -1557,7 +1557,7 @@ mod tests {
         let server = Server { group: None,
             name: "test".into(),
             host: "localhost".into(),
-            port: 55432,
+            port: crate::testenv::port(),
             user: "postgres".into(),
             password: Some("postgres".into()),
             dbname: "demo".into(),
@@ -1603,14 +1603,17 @@ mod tests {
         assert!(ddl_orig.contains("CREATE RULE r_interdire_suppression"));
         assert!(ddl_orig.contains("COMMENT ON RULE r_interdire_suppression ON ddl_test2.dossiers"));
         assert!(ddl_orig.contains("CREATE STATISTICS ddl_test2.st_cat_prop"));
-        assert!(ddl_orig.contains("SET STATISTICS 200;"));
+        // ALTER STATISTICS … SET STATISTICS : PG 13+.
+        if crate::testenv::major().is_none_or(|v| v >= 13) {
+            assert!(ddl_orig.contains("SET STATISTICS 200;"));
+        }
         assert!(ddl_orig.contains("COMMENT ON STATISTICS ddl_test2.st_cat_prop"));
 
         // Réinitialise le schéma dans ddl_replay2 puis rejoue le DDL via psql -v ON_ERROR_STOP=1.
         let reset = Command::new("docker")
             .args([
                 "exec",
-                "pgtui-test",
+                &crate::testenv::container(),
                 "psql",
                 "-U",
                 "postgres",
@@ -1633,7 +1636,7 @@ mod tests {
             .args([
                 "exec",
                 "-i",
-                "pgtui-test",
+                &crate::testenv::container(),
                 "psql",
                 "-U",
                 "postgres",
