@@ -269,6 +269,7 @@ pub enum WriteAction {
     Import,
     Restore,
     Maintenance,
+    AlterObject,
 }
 
 impl WriteAction {
@@ -285,6 +286,7 @@ impl WriteAction {
             Self::Import => "import",
             Self::Restore => "restauration",
             Self::Maintenance => "maintenance",
+            Self::AlterObject => "modification d'objet",
         }
     }
 }

@@ -30,6 +30,7 @@ impl App {
             && !self.backup.is_open()
             && !self.tabs.is_confirming_close()
             && !self.forms.is_open()
+            && !self.alter_is_open()
             && !self.servers_panel.is_open()
             && !self.sessions.is_open()
             && !self.import.is_open()
@@ -129,6 +130,7 @@ impl App {
                 self.search.on_error();
                 let msg = format!("{e:#}");
                 self.forms.on_error(&msg);
+                self.alter_on_error(&msg);
                 self.grant.on_error(&msg);
                 self.import.on_error(&msg);
                 self.maintenance.on_error(&msg);
@@ -213,6 +215,7 @@ impl App {
                 }
             }
             Ok(Outcome::Roles { parent, items }) => {
+                let parent_key = parent.clone();
                 self.insert_nodes(parent, |p| {
                     items
                         .into_iter()
@@ -222,6 +225,9 @@ impl App {
                         })
                         .collect()
                 });
+                if let Some(plan) = self.forms.take_pending_refresh_for(&parent_key) {
+                    self.finish_form_refresh(&parent_key, plan);
+                }
                 if self.search.has_pending_reveal() {
                     self.advance_search_reveal();
                 }
@@ -368,6 +374,17 @@ impl App {
                     self.refresh_dashboard();
                 }
             }
+            Ok(Outcome::AlterTableReady(init)) => {
+                self.alter_table.open(*init);
+                self.status = "F4 : modifiez puis Ctrl+S pour exécuter, Échap pour fermer.".into();
+            }
+            Ok(Outcome::AlterObjectReady(loaded)) => {
+                self.alter_objects.open(*loaded);
+                self.status = "F4 : modifiez puis Ctrl+S pour exécuter, Échap pour fermer.".into();
+            }
+            Ok(Outcome::AlterRoleBundle(b)) => self.alter_role.finish_load_role(*b, &self.templates),
+            Ok(Outcome::AlterDatabaseBundle(b)) => self.alter_role.finish_load_database(*b, &self.templates),
+            Ok(Outcome::AlterSchemaBundle(b)) => self.alter_role.finish_load_schema(*b, &self.templates),
             Ok(Outcome::FormReady(init)) => {
                 self.status = self.forms.open(init);
             }
@@ -375,6 +392,7 @@ impl App {
                 if let Some(db) = self.conns.get(&done.key).cloned() {
                     self.complete.load_catalog(done.key.clone(), db, &self.rt, &self.templates, true);
                 }
+                self.alter_on_executed();
                 self.forms.on_executed(refresh.clone());
                 self.start_form_refresh(refresh);
             }

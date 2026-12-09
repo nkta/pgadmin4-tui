@@ -45,6 +45,10 @@ impl App {
             self.on_form_key(key);
             return;
         }
+        if self.alter_is_open() {
+            self.on_alter_key(key);
+            return;
+        }
         if self.servers_panel.is_open() {
             self.on_server_panel_key(key);
             return;
@@ -328,6 +332,7 @@ impl App {
             KeyCode::Char('E') => self.open_edit_server(),
             KeyCode::Char('X') => self.disconnect_selected_server(),
             KeyCode::F(2) => self.open_rename_form(),
+            KeyCode::F(4) => self.open_alter_form(),
             KeyCode::Delete => self.on_tree_delete(),
             KeyCode::Char('b') => self.open_backup(),
             KeyCode::Char('R') => self.open_restore(),
@@ -579,6 +584,10 @@ impl App {
         let Some(node) = self.nodes.get(self.selected) else {
             return;
         };
+        if node.kind == NodeKind::Folder(crate::app::node::Coll::Roles) {
+            self.open_new_role_form();
+            return;
+        }
         let srv = node.server;
         let user = self.servers[srv].user.clone();
         let maint_db = self.servers[srv].dbname.clone();
@@ -606,6 +615,12 @@ impl App {
             .is_some_and(|n| n.kind == NodeKind::Server)
         {
             self.open_delete_server();
+        } else if self
+            .nodes
+            .get(self.selected)
+            .is_some_and(|n| n.kind.is_role())
+        {
+            self.open_drop_role_form();
         } else {
             self.open_drop_form();
         }

@@ -21,9 +21,9 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
 use ratatui_textarea::TextArea;
 
-use crate::app::{Coll, Node, NodeKey, NodeKind};
+use crate::app::{Coll, NodeKey, NodeKind};
 use crate::db::Db;
-use crate::forms::{RefreshPlan, SelectAfter, TextInput, parent_node_index};
+use crate::forms::{RefreshPlan, SelectAfter, TextInput};
 use crate::templates::{Templates, quote_literal};
 
 /// Texte affiché dans l'aperçu SQL lorsqu'aucune propriété n'a été modifiée.
@@ -195,6 +195,7 @@ impl OwnedBy {
 }
 
 /// Propriétés chargées d'une fonction ou procédure.
+#[allow(dead_code)] // champs gardés pour un usage futur
 #[derive(Debug, Clone)]
 pub struct FunctionProps {
     pub oid: u32,
@@ -258,6 +259,7 @@ pub struct FunctionEdit {
 }
 
 /// Propriétés chargées d'une vue.
+#[allow(dead_code)] // champs gardés pour un usage futur
 #[derive(Debug, Clone)]
 pub struct ViewProps {
     pub oid: u32,
@@ -283,6 +285,7 @@ pub struct ViewEdit {
 }
 
 /// Propriétés chargées d'une vue matérialisée.
+#[allow(dead_code)] // champs gardés pour un usage futur
 #[derive(Debug, Clone)]
 pub struct MatViewProps {
     pub oid: u32,
@@ -307,6 +310,7 @@ pub struct MatViewEdit {
 }
 
 /// Propriétés chargées d'une séquence.
+#[allow(dead_code)] // champs gardés pour un usage futur
 #[derive(Debug, Clone)]
 pub struct SequenceProps {
     pub oid: u32,
@@ -342,6 +346,7 @@ pub struct SequenceEdit {
 }
 
 /// Propriétés chargées d'un index.
+#[allow(dead_code)] // champs gardés pour un usage futur
 #[derive(Debug, Clone)]
 pub struct IndexProps {
     pub oid: u32,
@@ -419,6 +424,7 @@ impl AlterTargetKind {
 }
 
 /// Requête d'exécution transactionnelle retournée par [`AlterObjectPanel::on_key`].
+#[allow(dead_code)] // champs gardés pour un usage futur
 #[derive(Debug, Clone)]
 pub struct AlterExecuteRequest {
     pub server: usize,
@@ -1446,12 +1452,6 @@ pub async fn execute_alter_sql(conn: &Db, sql: &str) -> Result<()> {
     }
 }
 
-/// Calcule la clé du nœud parent à rafraîchir pour le nœud sélectionné dans l'arbre.
-pub fn find_refresh_parent(nodes: &[Node], selected: usize) -> Option<NodeKey> {
-    let parent_idx = parent_node_index(nodes, selected)?;
-    Some(nodes[parent_idx].key())
-}
-
 // ============================================================================
 //  Formulaires TUI par type d'objet
 // ============================================================================
@@ -1694,9 +1694,7 @@ impl FunctionForm {
         }
 
         // Cycle de suggestions via Ctrl+T ou Alt+←/→
-        let cycle_dir = if ctrl && matches!(key.code, KeyCode::Char('t' | 'T')) {
-            Some(true)
-        } else if alt && key.code == KeyCode::Right {
+        let cycle_dir = if (ctrl && matches!(key.code, KeyCode::Char('t' | 'T'))) || (alt && key.code == KeyCode::Right) {
             Some(true)
         } else if alt && key.code == KeyCode::Left {
             Some(false)
@@ -1925,9 +1923,7 @@ impl ViewForm {
             _ => {}
         }
 
-        let cycle_dir = if ctrl && matches!(key.code, KeyCode::Char('t' | 'T')) {
-            Some(true)
-        } else if alt && key.code == KeyCode::Right {
+        let cycle_dir = if (ctrl && matches!(key.code, KeyCode::Char('t' | 'T'))) || (alt && key.code == KeyCode::Right) {
             Some(true)
         } else if alt && key.code == KeyCode::Left {
             Some(false)
@@ -2118,9 +2114,7 @@ impl MatViewForm {
             _ => {}
         }
 
-        let cycle_dir = if ctrl && matches!(key.code, KeyCode::Char('t' | 'T')) {
-            Some(true)
-        } else if alt && key.code == KeyCode::Right {
+        let cycle_dir = if (ctrl && matches!(key.code, KeyCode::Char('t' | 'T'))) || (alt && key.code == KeyCode::Right) {
             Some(true)
         } else if alt && key.code == KeyCode::Left {
             Some(false)
@@ -2307,9 +2301,7 @@ impl SequenceForm {
             _ => {}
         }
 
-        let cycle_dir = if ctrl && matches!(key.code, KeyCode::Char('t' | 'T')) {
-            Some(true)
-        } else if alt && key.code == KeyCode::Right {
+        let cycle_dir = if (ctrl && matches!(key.code, KeyCode::Char('t' | 'T'))) || (alt && key.code == KeyCode::Right) {
             Some(true)
         } else if alt && key.code == KeyCode::Left {
             Some(false)
@@ -2437,9 +2429,7 @@ impl IndexForm {
             _ => {}
         }
 
-        let cycle_dir = if ctrl && matches!(key.code, KeyCode::Char('t' | 'T')) {
-            Some(true)
-        } else if alt && key.code == KeyCode::Right {
+        let cycle_dir = if (ctrl && matches!(key.code, KeyCode::Char('t' | 'T'))) || (alt && key.code == KeyCode::Right) {
             Some(true)
         } else if alt && key.code == KeyCode::Left {
             Some(false)
@@ -3184,9 +3174,7 @@ fn draw_sql_preview(
     } else {
         " Aperçu SQL (Alt+↑↓ défiler) "
     };
-    let border_color = if !valid {
-        Color::LightRed
-    } else if drop_create {
+    let border_color = if !valid || drop_create {
         Color::LightRed
     } else if has_changes {
         Color::Green
@@ -4064,7 +4052,7 @@ mod tests {
         assert!(sql.contains("RESTART WITH 100"));
         assert!(sql.contains("CYCLE"));
         assert!(!sql.contains("CACHE"), "CACHE inchangé ne doit pas apparaître :\n{sql}");
-        assert!(!sql.contains("START WITH"), "START inchangé ne doit pas apparaître :\n{sql}");
+        assert!(!sql.contains("\n    START WITH"), "START inchangé ne doit pas apparaître :\n{sql}");
         assert!(sql.contains("OWNED BY public.\"Ma Table\".\"Mon Id\";"));
         assert!(sql.contains("COMMENT ON SEQUENCE public.seq_cmd\n    IS 'Séquence principale';"));
 

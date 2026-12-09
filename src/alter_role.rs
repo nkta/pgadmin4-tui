@@ -996,6 +996,7 @@ pub async fn execute_statements_tx(db: &Db, sql: &str) -> Result<()> {
 // ---------- Actions & requêtes retournées à `App` ----------
 
 /// Requête d'exécution en tâche de fond émise lors de `Ctrl+S`.
+#[allow(dead_code)] // champs gardés pour un usage futur
 #[derive(Debug, Clone)]
 pub struct AlterRoleExecRequest {
     pub server: usize,
@@ -1021,7 +1022,7 @@ pub struct AlterRoleExecRequest {
 pub enum AlterRoleAction {
     Consumed,
     Closed(String),
-    Execute(AlterRoleExecRequest),
+    Execute(Box<AlterRoleExecRequest>),
 }
 
 // ---------- Formulaires internes (TUI) ----------
@@ -1600,9 +1601,7 @@ impl RoleForm {
             }
             KeyCode::Char(' ') => {
                 let role = filtered[self.member_cursor].clone();
-                if self.selected_memberships.contains_key(&role) {
-                    self.selected_memberships.remove(&role);
-                } else {
+                if self.selected_memberships.remove(&role).is_none() {
                     self.selected_memberships.insert(role, false);
                 }
             }
@@ -1645,8 +1644,8 @@ impl RoleForm {
                     self.setting_editor = Some(SettingEditor::new_add(true));
                 }
             }
-            KeyCode::Delete | KeyCode::Char('d') | KeyCode::Char('D') | KeyCode::Char('-') => {
-                if self.setting_cursor < self.settings.len() {
+            KeyCode::Delete | KeyCode::Char('d') | KeyCode::Char('D') | KeyCode::Char('-')
+                if self.setting_cursor < self.settings.len() => {
                     self.settings.remove(self.setting_cursor);
                     if !self.settings.is_empty() {
                         self.setting_cursor = self.setting_cursor.min(self.settings.len() - 1);
@@ -1654,7 +1653,6 @@ impl RoleForm {
                         self.setting_cursor = 0;
                     }
                 }
-            }
             _ => {}
         }
     }
@@ -1694,7 +1692,7 @@ impl RoleForm {
             select_after: SelectAfter::Child { kind, label: new_name },
             success_status,
         };
-        AlterRoleAction::Execute(AlterRoleExecRequest {
+        AlterRoleAction::Execute(Box::new(AlterRoleExecRequest {
             server: self.server,
             db: self.maintenance_db.clone(),
             disconnect_db: None,
@@ -1704,7 +1702,7 @@ impl RoleForm {
             task_label,
             refresh,
             invalidate_catalog_db: None,
-        })
+        }))
     }
 
     fn title(&self) -> String {
@@ -2392,8 +2390,8 @@ impl DatabaseForm {
                     self.setting_editor = Some(SettingEditor::new_add(false));
                 }
             }
-            KeyCode::Delete | KeyCode::Char('d') | KeyCode::Char('D') | KeyCode::Char('-') => {
-                if self.setting_cursor < self.settings.len() {
+            KeyCode::Delete | KeyCode::Char('d') | KeyCode::Char('D') | KeyCode::Char('-')
+                if self.setting_cursor < self.settings.len() => {
                     self.settings.remove(self.setting_cursor);
                     if !self.settings.is_empty() {
                         self.setting_cursor = self.setting_cursor.min(self.settings.len() - 1);
@@ -2401,7 +2399,6 @@ impl DatabaseForm {
                         self.setting_cursor = 0;
                     }
                 }
-            }
             _ => {}
         }
     }
@@ -2441,7 +2438,7 @@ impl DatabaseForm {
             },
             success_status: format!("Base « {} » mise à jour.", cur.name),
         };
-        AlterRoleAction::Execute(AlterRoleExecRequest {
+        AlterRoleAction::Execute(Box::new(AlterRoleExecRequest {
             server: self.server,
             db: exec_db,
             disconnect_db,
@@ -2451,7 +2448,7 @@ impl DatabaseForm {
             task_label: format!("Modification de la base « {} »", cur.name),
             refresh,
             invalidate_catalog_db: None,
-        })
+        }))
     }
 
     fn title(&self) -> String {
@@ -2847,7 +2844,7 @@ impl SchemaForm {
             },
             success_status: format!("Schéma « {} » mis à jour.", cur.name),
         };
-        AlterRoleAction::Execute(AlterRoleExecRequest {
+        AlterRoleAction::Execute(Box::new(AlterRoleExecRequest {
             server: self.server,
             db: self.db.clone(),
             disconnect_db: None,
@@ -2857,7 +2854,7 @@ impl SchemaForm {
             task_label: format!("Modification du schéma « {} »", cur.name),
             refresh,
             invalidate_catalog_db: Some(self.db.clone()),
-        })
+        }))
     }
 
     fn title(&self) -> String {
@@ -2992,7 +2989,7 @@ impl DropRoleForm {
             select_after: SelectAfter::Parent,
             success_status: format!("Rôle « {} » supprimé.", self.role_name),
         };
-        AlterRoleAction::Execute(AlterRoleExecRequest {
+        AlterRoleAction::Execute(Box::new(AlterRoleExecRequest {
             server: self.server,
             db: self.maintenance_db.clone(),
             disconnect_db: None,
@@ -3002,7 +2999,7 @@ impl DropRoleForm {
             task_label: format!("Suppression du rôle « {} »", self.role_name),
             refresh,
             invalidate_catalog_db: None,
-        })
+        }))
     }
 
     fn title(&self) -> String {
@@ -3080,6 +3077,12 @@ impl AlterRolePanel {
         self.state.is_some()
     }
 
+    /// Ferme le panneau (après exécution réussie ; le rafraîchissement passe par `forms`).
+    pub fn close(&mut self) {
+        self.state = None;
+        self.pending_refresh = None;
+    }
+
     pub fn open_loading(
         &mut self,
         title: String,
@@ -3147,25 +3150,6 @@ impl AlterRolePanel {
             Some(PanelState::Schema(f)) => f.error = Some(msg.to_string()),
             Some(PanelState::DropRole(f)) => f.error = Some(msg.to_string()),
             None => {}
-        }
-    }
-
-    /// Ferme la modale après exécution réussie et mémorise le plan de rafraîchissement d'arbre.
-    pub fn on_executed(&mut self, refresh: RefreshPlan) -> RefreshPlan {
-        self.state = None;
-        self.pending_refresh = Some(refresh.clone());
-        refresh
-    }
-
-    pub fn take_pending_refresh_for(&mut self, parent: &NodeKey) -> Option<RefreshPlan> {
-        if self
-            .pending_refresh
-            .as_ref()
-            .is_some_and(|p| p.parent_key == *parent)
-        {
-            self.pending_refresh.take()
-        } else {
-            None
         }
     }
 

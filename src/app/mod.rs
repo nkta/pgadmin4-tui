@@ -65,6 +65,7 @@ use crate::transaction::{
     TxFinishOp, TxManager, TxMode, TxPostAction, TxQueryOutcome, TxShortcut, TxStatus,
 };
 
+mod alter;
 mod jobs;
 mod keys;
 mod node;
@@ -132,6 +133,11 @@ enum Outcome {
     SessionSignaled(SignalResult),
     FormReady(FormInit),
     FormExecuted(RefreshPlan),
+    AlterTableReady(Box<crate::alter_table::AlterInit>),
+    AlterObjectReady(Box<crate::alter_objects::AlterObjectLoaded>),
+    AlterRoleBundle(Box<crate::alter_role::RoleLoadBundle>),
+    AlterDatabaseBundle(Box<crate::alter_role::DatabaseLoadBundle>),
+    AlterSchemaBundle(Box<crate::alter_role::SchemaLoadBundle>),
     GrantReady(Box<GrantInit>),
     GrantExecuted { res: QueryResult, status: String },
     ImportReady(Box<ImportInit>),
@@ -213,7 +219,7 @@ pub struct App {
     rt: Runtime,
     tx: Sender<Done>,
     rx: Receiver<Done>,
-    templates: Arc<Templates>,
+    pub templates: Arc<Templates>,
     servers: Vec<Server>,
     conns: HashMap<ConnKey, Arc<Db>>,
     pub busy: Option<Busy>,
@@ -238,6 +244,9 @@ pub struct App {
     pub ssh_host_key: HostKeyModal,
     pub backup: BackupPanel,
     pub forms: FormPanel,
+    pub alter_table: crate::alter_table::AlterPanel,
+    pub alter_objects: crate::alter_objects::AlterObjectPanel,
+    pub alter_role: crate::alter_role::AlterRolePanel,
     pub servers_panel: ServerPanel,
     pub grant: GrantPanel,
     pub import: ImportPanel,
@@ -326,6 +335,9 @@ impl App {
             ssh_host_key: HostKeyModal::default(),
             backup: BackupPanel::default(),
             forms: FormPanel::new(templates.clone()),
+            alter_table: Default::default(),
+            alter_objects: crate::alter_objects::AlterObjectPanel::new(templates.clone()),
+            alter_role: Default::default(),
             servers_panel: ServerPanel::new(),
             grant: GrantPanel::new(),
             import: ImportPanel::default(),

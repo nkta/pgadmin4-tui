@@ -50,6 +50,15 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.forms.is_open() {
         app.forms.draw(f, main);
     }
+    if app.alter_table.is_open() {
+        app.alter_table.draw(f, main, &app.templates);
+    }
+    if app.alter_objects.is_open() {
+        app.alter_objects.draw(f, main);
+    }
+    if app.alter_role.is_open() {
+        app.alter_role.draw(f, main);
+    }
     if app.servers_panel.is_open() {
         app.servers_panel.draw(f, main);
     }

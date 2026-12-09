@@ -1141,6 +1141,7 @@ pub async fn execute_in_transaction(conn: &Db, sql: &str) -> Result<()> {
 // ---------- Plan de rafraîchissement & actions ----------
 
 /// Plan de rafraîchissement de l'arbre après succès d'une modification `F4`.
+#[allow(dead_code)] // champs gardés pour un usage futur
 #[derive(Debug, Clone)]
 pub struct AlterRefresh {
     pub server: usize,
@@ -1161,7 +1162,7 @@ pub enum AlterAction {
         db: String,
         sql: String,
         label: String,
-        refresh: AlterRefresh,
+        refresh: Box<AlterRefresh>,
     },
 }
 
@@ -1777,7 +1778,7 @@ impl AlterPanel {
                                     "Modification de la table {}.{}",
                                     diff.orig_schema, diff.orig_name
                                 ),
-                                refresh,
+                                refresh: Box::new(refresh),
                             }
                         }
                     }
@@ -1827,7 +1828,7 @@ impl AlterPanel {
                                     "Modification de la colonne {}.{}.{}",
                                     form.schema, form.table, diff.orig_name
                                 ),
-                                refresh,
+                                refresh: Box::new(refresh),
                             }
                         }
                     }
@@ -2177,11 +2178,10 @@ fn handle_table_columns_key(form: &mut AlterTableForm, key: KeyEvent) {
             KeyCode::Delete | KeyCode::Char('d') => {
                 toggle_or_remove_column(form);
             }
-            KeyCode::Enter | KeyCode::Tab => {
-                if form.columns.get(form.col_selected).is_some_and(|c| !c.deleted) {
+            KeyCode::Enter | KeyCode::Tab
+                if form.columns.get(form.col_selected).is_some_and(|c| !c.deleted) => {
                     form.col_focus = ColTabFocus::Field(ColEditField::Name);
                 }
-            }
             _ => {}
         },
         ColTabFocus::Field(field) => {
@@ -2306,15 +2306,14 @@ fn handle_table_constraints_key(form: &mut AlterTableForm, key: KeyEvent) {
             KeyCode::Delete | KeyCode::Char('d') => {
                 toggle_or_remove_constraint(form);
             }
-            KeyCode::Enter | KeyCode::Tab => {
+            KeyCode::Enter | KeyCode::Tab
                 if form
                     .constraints
                     .get(form.con_selected)
                     .is_some_and(|c| c.original.is_none() && !c.deleted)
-                {
+                => {
                     form.con_focus = ConTabFocus::Field(ConEditField::Kind);
                 }
-            }
             _ => {}
         },
         ConTabFocus::Field(field) => {
