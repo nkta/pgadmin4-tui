@@ -582,6 +582,27 @@ pub struct RestoreOptions {
     pub no_owner: bool,
     /// `--single-transaction` (`pg_restore` et `psql`).
     pub single_transaction: bool,
+    /// `--data-only` (`pg_restore` uniquement).
+    pub data_only: bool,
+    /// `--schema-only` (`pg_restore` uniquement).
+    pub schema_only: bool,
+    /// `--no-privileges` (`pg_restore` uniquement).
+    pub no_privileges: bool,
+    /// Arrêt à la première erreur : `--exit-on-error` (pg_restore) ou `ON_ERROR_STOP=1` (psql).
+    pub exit_on_error: bool,
+    /// `--jobs=N` (pg_restore, formats custom et directory, hors transaction unique). 1 = désactivé.
+    pub jobs: u8,
+}
+
+/// Valeurs proposées pour `--jobs`.
+pub const RESTORE_JOBS: [u8; 4] = [1, 2, 4, 8];
+
+impl RestoreOptions {
+    /// Nombre de processus effectivement utilisé pour ce format.
+    pub fn effective_jobs(&self, format: ResolvedRestoreFormat) -> u8 {
+        let parallel = matches!(format, ResolvedRestoreFormat::Custom | ResolvedRestoreFormat::Directory);
+        if parallel && !self.single_transaction { self.jobs.max(1) } else { 1 }
+    }
 }
 
 /// Description complète et pure d'une commande externe à exécuter.
@@ -735,9 +756,11 @@ pub fn build_restore_command(
                 "-d".into(),
                 db.to_string(),
             ];
-            if opts.single_transaction {
+            if opts.single_transaction || opts.exit_on_error {
                 args.push("-v".into());
                 args.push("ON_ERROR_STOP=1".into());
+            }
+            if opts.single_transaction {
                 args.push("--single-transaction".into());
             }
             args.push("-f".into());
@@ -765,8 +788,23 @@ pub fn build_restore_command(
             if opts.no_owner {
                 args.push("--no-owner".into());
             }
+            if opts.no_privileges {
+                args.push("--no-privileges".into());
+            }
+            if opts.data_only {
+                args.push("--data-only".into());
+            } else if opts.schema_only {
+                args.push("--schema-only".into());
+            }
+            if opts.exit_on_error {
+                args.push("--exit-on-error".into());
+            }
             if opts.single_transaction {
                 args.push("--single-transaction".into());
+            }
+            let jobs = opts.effective_jobs(format);
+            if jobs > 1 {
+                args.push(format!("--jobs={jobs}"));
             }
             args.push(path.to_string_lossy().into_owned());
             CommandSpec {
@@ -1260,21 +1298,33 @@ enum RestoreField {
     Format,
     Clean,
     NoOwner,
+    NoPrivileges,
+    SchemaOnly,
+    DataOnly,
+    ExitOnError,
     SingleTransaction,
+    Jobs,
 }
 
 impl RestoreField {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 10] = [
         Self::Path,
         Self::Format,
         Self::Clean,
         Self::NoOwner,
         Self::SingleTransaction,
+        Self::NoPrivileges,
+        Self::SchemaOnly,
+        Self::DataOnly,
+        Self::ExitOnError,
+        Self::Jobs,
     ];
 
     fn is_enabled(self, is_plain_sql: bool) -> bool {
         match self {
-            Self::Clean | Self::NoOwner => !is_plain_sql,
+            Self::Clean | Self::NoOwner | Self::NoPrivileges | Self::SchemaOnly | Self::DataOnly | Self::Jobs => {
+                !is_plain_sql
+            }
             _ => true,
         }
     }
@@ -1971,6 +2021,36 @@ impl BackupPanel {
                     form.options.single_transaction = !form.options.single_transaction;
                 }
             }
+            RestoreField::NoPrivileges | RestoreField::SchemaOnly | RestoreField::DataOnly | RestoreField::ExitOnError => {
+                if matches!(key.code, KeyCode::Char(' ') | KeyCode::Char('x')) {
+                    let o = &mut form.options;
+                    match form.focused {
+                        RestoreField::NoPrivileges if !is_plain => o.no_privileges = !o.no_privileges,
+                        RestoreField::SchemaOnly if !is_plain => {
+                            o.schema_only = !o.schema_only;
+                            o.data_only &= !o.schema_only;
+                        }
+                        RestoreField::DataOnly if !is_plain => {
+                            o.data_only = !o.data_only;
+                            o.schema_only &= !o.data_only;
+                        }
+                        RestoreField::ExitOnError => o.exit_on_error = !o.exit_on_error,
+                        _ => {}
+                    }
+                }
+            }
+            RestoreField::Jobs => {
+                let forward = match key.code {
+                    KeyCode::Right | KeyCode::Char('l') | KeyCode::Char(' ') => Some(true),
+                    KeyCode::Left | KeyCode::Char('h') => Some(false),
+                    _ => None,
+                };
+                if let (Some(fwd), false) = (forward, is_plain) {
+                    let i = RESTORE_JOBS.iter().position(|&j| j == form.options.jobs.max(1)).unwrap_or(0);
+                    let n = RESTORE_JOBS.len();
+                    form.options.jobs = RESTORE_JOBS[if fwd { (i + 1) % n } else { (i + n - 1) % n }];
+                }
+            }
         }
         None
     }
@@ -2352,7 +2432,7 @@ fn draw_backup_form(f: &mut Frame, form: &mut BackupFormState, area: Rect) {
 }
 
 fn draw_restore_form(f: &mut Frame, form: &mut RestoreFormState, area: Rect) {
-    let popup = centered_rect(area, 86, 17);
+    let popup = centered_rect(area, 86, 22);
     if popup.width < 20 || popup.height < 8 {
         return;
     }
@@ -2390,6 +2470,23 @@ fn draw_restore_form(f: &mut Frame, form: &mut RestoreFormState, area: Rect) {
         Constraint::Min(1),    // 11: aide
     ])
     .areas::<12>(inner);
+    // Options avancées : insérées après --single-transaction (lignes 8 à 12 de la fenêtre).
+    let base = inner;
+    let row = |i: u16| Rect { x: base.x, y: base.y + i, width: base.width, height: 1 };
+    let chunks = {
+        let extra = 5u16;
+        if inner.height < 12 + extra {
+            chunks
+        } else {
+            let mut c = chunks;
+            for (k, i) in [(8usize, 8 + extra), (9, 9 + extra), (10, 10 + extra)] {
+                c[k] = row(i);
+            }
+            c[11] = Rect { y: base.y + 11 + extra, height: inner.height - 11 - extra, ..c[11] };
+            c
+        }
+    };
+    let advanced = inner.height >= 17;
 
     let active_tool = form.active_tool();
     let (tool_text, tool_color) = form
@@ -2489,6 +2586,52 @@ fn draw_restore_form(f: &mut Frame, form: &mut RestoreFormState, area: Rect) {
         true,
         "Une seule transaction (--single-transaction)",
     );
+    if advanced {
+        let o = &form.options;
+        let only = |s: &'static str| if is_plain { format!("{s} · pg_restore uniquement") } else { s.to_string() };
+        let rows: [(RestoreField, bool, bool, String); 4] = [
+            (RestoreField::NoPrivileges, o.no_privileges && !is_plain, !is_plain, only("Sans privilèges (--no-privileges)")),
+            (RestoreField::SchemaOnly, o.schema_only && !is_plain, !is_plain, only("Schéma seul (--schema-only)")),
+            (RestoreField::DataOnly, o.data_only && !is_plain, !is_plain, only("Données seules (--data-only)")),
+            (
+                RestoreField::ExitOnError,
+                o.exit_on_error,
+                true,
+                if is_plain { "Arrêt à la première erreur (ON_ERROR_STOP)".into() } else { "Arrêt à la première erreur (--exit-on-error)".into() },
+            ),
+        ];
+        for (i, (field, checked, enabled, label)) in rows.into_iter().enumerate() {
+            draw_checkbox(f, row(8 + i as u16), form.focused == field && !has_confirm, checked, enabled, &label);
+        }
+        let jobs_focused = form.focused == RestoreField::Jobs && !has_confirm;
+        let fmt = form.inferred_format().unwrap_or(ResolvedRestoreFormat::Custom);
+        let mut spans = vec![
+            Span::styled(
+                if jobs_focused { "▸ " } else { "  " },
+                Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+            ),
+            Span::styled("Processus parallèles (--jobs) : ", field_label_style(jobs_focused, !is_plain)),
+        ];
+        for j in RESTORE_JOBS {
+            let sel = o.jobs.max(1) == j;
+            let style = if sel && jobs_focused {
+                Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
+            } else if sel {
+                Style::default().fg(Color::Black).bg(Color::Green).add_modifier(Modifier::BOLD)
+            } else {
+                Style::default().fg(Color::DarkGray)
+            };
+            spans.push(Span::styled(format!(" {j} "), style));
+            spans.push(Span::raw(" "));
+        }
+        if o.jobs > 1 && o.effective_jobs(fmt) == 1 {
+            spans.push(Span::styled(
+                "(ignoré : transaction unique ou format tar)",
+                Style::default().fg(Color::DarkGray),
+            ));
+        }
+        f.render_widget(Paragraph::new(Line::from(spans)), row(12));
+    }
 
     let preview_path = form.path_input.lines().join("");
     let preview_fmt = form.inferred_format().unwrap_or(ResolvedRestoreFormat::Custom);
@@ -2799,6 +2942,34 @@ mod tests {
     use ratatui::backend::TestBackend;
 
     #[test]
+    fn restauration_options_avancees() {
+        let server = sample_server();
+        let mut opts = RestoreOptions {
+            no_privileges: true,
+            data_only: true,
+            exit_on_error: true,
+            jobs: 4,
+            ..Default::default()
+        };
+        let p = Path::new("/tmp/d.dump");
+        let spec = build_restore_command(&server, "demo", p, ResolvedRestoreFormat::Custom, &opts);
+        assert_eq!(
+            spec.args,
+            ["--verbose", "-d", "demo", "--format=c", "--no-privileges", "--data-only", "--exit-on-error", "--jobs=4", "/tmp/d.dump"]
+        );
+        // Tar ou transaction unique : pas de --jobs.
+        let spec = build_restore_command(&server, "demo", p, ResolvedRestoreFormat::Tar, &opts);
+        assert!(!spec.args.iter().any(|a| a.starts_with("--jobs")));
+        opts.single_transaction = true;
+        let spec = build_restore_command(&server, "demo", p, ResolvedRestoreFormat::Custom, &opts);
+        assert!(!spec.args.iter().any(|a| a.starts_with("--jobs")));
+        // psql : arrêt à la première erreur sans transaction unique.
+        let o = RestoreOptions { exit_on_error: true, ..Default::default() };
+        let spec = build_restore_command(&server, "demo", Path::new("/tmp/d.sql"), ResolvedRestoreFormat::PlainSql, &o);
+        assert_eq!(spec.args, ["-X", "-d", "demo", "-v", "ON_ERROR_STOP=1", "-f", "/tmp/d.sql"]);
+    }
+
+    #[test]
     fn commande_pg_dumpall() {
         let server = sample_server();
         let target = BackupTarget::Server { name: "prod".into(), db: "postgres".into() };
@@ -3021,6 +3192,7 @@ mod tests {
                 clean: true,
                 no_owner: true,
                 single_transaction: true,
+                ..Default::default()
             },
         );
         assert_eq!(spec_custom.tool, PgTool::PgRestore);
@@ -3065,6 +3237,7 @@ mod tests {
                 clean: true,    // ignoré pour psql
                 no_owner: true, // ignoré pour psql
                 single_transaction: true,
+                ..Default::default()
             },
         );
         assert_eq!(spec_sql.tool, PgTool::Psql);
