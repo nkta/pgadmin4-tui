@@ -18,6 +18,7 @@ mod ddl;
 mod depends;
 mod edit;
 mod erd;
+mod erd_edit;
 mod explain;
 mod export;
 mod files;

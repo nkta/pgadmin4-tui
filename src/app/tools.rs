@@ -919,7 +919,8 @@ impl App {
                 self.focus = Focus::Editor;
                 self.status = format!("{title} ouvert dans un nouvel onglet de l'éditeur.");
             }
-            ErdAction::ExportDot { title, content } => {
+            ErdAction::Status(msg) => self.status = msg,
+            ErdAction::ExportDot { title, content } | ErdAction::ExportSql { title, content } => {
                 let conn_key = self
                     .erd
                     .diagram

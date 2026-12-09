@@ -1527,6 +1527,10 @@ pub enum CellStyle {
     EdgeSelected,
     EdgeLabel,
     EdgeLabelSelected,
+    /// Élément ajouté dans le diagramme (pas encore en base).
+    New,
+    /// Bordure d'une table marquée (`Espace`).
+    Marked,
 }
 
 impl CellStyle {
@@ -1563,6 +1567,12 @@ impl CellStyle {
             CellStyle::EdgeLabel => Style::default().fg(Color::Green),
             CellStyle::EdgeLabelSelected => Style::default()
                 .fg(Color::LightYellow)
+                .add_modifier(Modifier::BOLD),
+            CellStyle::New => Style::default()
+                .fg(Color::LightGreen)
+                .add_modifier(Modifier::BOLD),
+            CellStyle::Marked => Style::default()
+                .fg(Color::LightMagenta)
                 .add_modifier(Modifier::BOLD),
         }
     }
@@ -1618,6 +1628,13 @@ impl ErdCanvas {
             cell.ch = ch;
             cell.style = style;
             cell.edge_mask = 0;
+        }
+    }
+
+    /// Change le style d'une cellule sans toucher au caractère.
+    pub fn restyle(&mut self, x: usize, y: usize, style: CellStyle) {
+        if x < self.width && y < self.height {
+            self.cells[y * self.width + x].style = style;
         }
     }
 
@@ -2174,6 +2191,10 @@ pub enum ErdAction {
     ExportMermaid { title: String, content: String },
     /// Ouvre un nouvel onglet contenant l'export DOT Graphviz (`t`).
     ExportDot { title: String, content: String },
+    /// Ouvre un nouvel onglet contenant du SQL généré (`g` / `s`).
+    ExportSql { title: String, content: String },
+    /// Message pour la barre d'état.
+    Status(String),
 }
 
 /// État du panneau plein écran « Diagramme ERD ».
@@ -2192,6 +2213,10 @@ pub struct ErdPanel {
     /// Dernière taille connue de la zone canevas (mise à jour dans `draw`).
     last_view_w: usize,
     last_view_h: usize,
+    /// Édition du diagramme (tables, colonnes, relations ajoutées / supprimées).
+    pub editor: crate::erd_edit::ErdEditor,
+    /// Échap déjà pressé une fois alors que des modifications existent.
+    confirm_close: bool,
 }
 
 impl ErdPanel {
@@ -2201,6 +2226,8 @@ impl ErdPanel {
         self.compact = false;
         self.scroll_x = 0;
         self.scroll_y = 0;
+        self.confirm_close = false;
+        self.editor.reset(diagram.clone());
         let layout = compute_layout(&diagram, false);
         // En mode table, présélectionne la table d'origine ; sinon la première dans l'ordre visuel.
         self.selected_pos = if layout.tab_order.is_empty() {
@@ -2216,7 +2243,7 @@ impl ErdPanel {
             Some(0)
         };
         let sel_tidx = self.selected_table_idx_in(&layout);
-        let canvas = render_canvas(&diagram, &layout, sel_tidx);
+        let canvas = self.render(&diagram, &layout, sel_tidx);
         self.diagram = Some(diagram);
         self.layout = Some(layout);
         self.canvas = Some(canvas);
@@ -2249,7 +2276,7 @@ impl ErdPanel {
             .and_then(|tidx| layout.tab_order.iter().position(|&id| id == tidx))
             .or_else(|| (!layout.tab_order.is_empty()).then_some(0));
         let sel_tidx = self.selected_table_idx_in(&layout);
-        let canvas = render_canvas(diagram, &layout, sel_tidx);
+        let canvas = self.render(diagram, &layout, sel_tidx);
         self.layout = Some(layout);
         self.canvas = Some(canvas);
         self.clamp_scroll();
@@ -2261,7 +2288,89 @@ impl ErdPanel {
             return;
         };
         let sel_tidx = self.selected_table_idx_in(layout);
-        self.canvas = Some(render_canvas(diagram, layout, sel_tidx));
+        self.canvas = Some(self.render(diagram, layout, sel_tidx));
+    }
+
+    /// Rendu du canevas + couleurs des éléments nouveaux et des tables marquées.
+    fn render(&self, diagram: &ErdDiagram, layout: &ErdLayout, sel: Option<usize>) -> ErdCanvas {
+        let mut canvas = render_canvas(diagram, layout, sel);
+        let (new_tables, new_cols) = self.editor.new_items();
+        for b in &layout.boxes {
+            let t = &diagram.tables[b.table_idx];
+            let key = (t.schema.clone(), t.name.clone());
+            let border = if sel == Some(b.table_idx) {
+                None
+            } else if self.editor.marked.contains(&key) {
+                Some(CellStyle::Marked)
+            } else if new_tables.contains(&key) {
+                Some(CellStyle::New)
+            } else {
+                None
+            };
+            if let Some(style) = border {
+                for dx in 0..b.width {
+                    canvas.restyle(b.x + dx, b.y, style);
+                    canvas.restyle(b.x + dx, b.bottom() - 1, style);
+                }
+                for dy in 0..b.height {
+                    canvas.restyle(b.x, b.y + dy, style);
+                    canvas.restyle(b.right() - 1, b.y + dy, style);
+                }
+            }
+            if layout.compact {
+                continue;
+            }
+            for (i, c) in t.columns.iter().enumerate() {
+                let y = b.y + 3 + i;
+                if y + 1 >= b.bottom() || !(new_tables.contains(&key) || new_cols.contains(&(key.clone(), c.name.clone()))) {
+                    continue;
+                }
+                for x in b.x + 1..b.right() - 1 {
+                    if matches!(canvas.get(x, y).map(|c| c.style), Some(CellStyle::ColName | CellStyle::ColType)) {
+                        canvas.restyle(x, y, CellStyle::New);
+                    }
+                }
+            }
+        }
+        canvas
+    }
+
+    /// Recalcule le diagramme affiché après une modification (garde la table surlignée).
+    fn refresh_from_editor(&mut self) {
+        let prev = self
+            .selected_table_idx()
+            .and_then(|i| self.diagram.as_ref().map(|d| (d.tables[i].schema.clone(), d.tables[i].name.clone())));
+        let Some(d) = self.editor.displayed() else {
+            return;
+        };
+        let layout = compute_layout(&d, self.compact);
+        self.selected_pos = prev
+            .and_then(|k| d.tables.iter().position(|t| t.schema == k.0 && t.name == k.1))
+            .and_then(|ti| layout.tab_order.iter().position(|&id| id == ti))
+            .or_else(|| (!layout.tab_order.is_empty()).then_some(0));
+        let sel = self.selected_table_idx_in(&layout);
+        self.canvas = Some(self.render(&d, &layout, sel));
+        self.diagram = Some(d);
+        self.layout = Some(layout);
+        self.clamp_scroll();
+        self.ensure_selected_visible();
+    }
+
+    /// Sélectionne une table par clé (après ajout).
+    fn select_key(&mut self, schema: &str, name: &str) {
+        let (Some(d), Some(l)) = (self.diagram.as_ref(), self.layout.as_ref()) else {
+            return;
+        };
+        if let Some(pos) = d
+            .tables
+            .iter()
+            .position(|t| t.schema == schema && t.name == name)
+            .and_then(|ti| l.tab_order.iter().position(|&id| id == ti))
+        {
+            self.selected_pos = Some(pos);
+            self.rerender_canvas();
+            self.ensure_selected_visible();
+        }
     }
 
     fn max_scroll_x(&self) -> usize {
@@ -2310,9 +2419,41 @@ impl ErdPanel {
 
     /// Traite une touche lorsque le diagramme ERD est ouvert.
     pub fn on_key(&mut self, key: KeyEvent) -> ErdAction {
+        use crate::erd_edit::EditOutcome;
         let page_step = self.last_view_h.saturating_sub(2).max(5);
+        if key.code != KeyCode::Esc {
+            self.confirm_close = false;
+        }
+        let selected_key = self
+            .selected_table_idx()
+            .and_then(|i| self.diagram.as_ref().map(|d| (d.tables[i].schema.clone(), d.tables[i].name.clone())));
+        let tables_before = self.diagram.as_ref().map_or(0, |d| d.tables.len());
+        match self.editor.on_key(key, selected_key) {
+            EditOutcome::NotHandled => {}
+            EditOutcome::Handled(msg) => return msg.map_or(ErdAction::None, ErdAction::Status),
+            EditOutcome::Changed(msg) => {
+                self.refresh_from_editor();
+                // Nouvelle table : la surligner.
+                if let Some(crate::erd_edit::ErdEdit::AddTable { table, .. }) = self.editor.edits.last().cloned()
+                    && self.diagram.as_ref().map_or(0, |d| d.tables.len()) > tables_before
+                {
+                    self.select_key(&table.0, &table.1);
+                }
+                return ErdAction::Status(msg);
+            }
+            EditOutcome::Sql { title, content } => {
+                return ErdAction::ExportSql { title, content };
+            }
+        }
         match key.code {
             KeyCode::Esc => {
+                if self.editor.is_dirty() && !self.confirm_close {
+                    self.confirm_close = true;
+                    return ErdAction::Status(format!(
+                        "{} modification(s) du diagramme seront perdues : g pour le SQL, Échap encore pour fermer.",
+                        self.editor.edits.len()
+                    ));
+                }
                 self.close();
                 ErdAction::Closed
             }
@@ -2511,7 +2652,7 @@ pub fn draw(f: &mut Frame, panel: &mut ErdPanel, area: Rect) {
     let chunks = UiLayout::vertical([
         Constraint::Min(1),
         Constraint::Length(1),
-        Constraint::Length(1),
+        Constraint::Length(2),
     ])
     .split(inner);
 
@@ -2588,10 +2729,12 @@ pub fn draw(f: &mut Frame, panel: &mut ErdPanel, area: Rect) {
     } else {
         String::new()
     };
-    let info_line = Line::from(vec![
-        Span::styled(summary, Style::default().fg(Color::Yellow)),
-        Span::styled(scroll_hint, Style::default().fg(Color::DarkGray)),
-    ]);
+    let mut info = vec![Span::styled(summary, Style::default().fg(Color::Yellow))];
+    if let Some(edit) = panel.editor.status_line() {
+        info.push(Span::styled(format!("  {edit}"), Style::default().fg(Color::LightGreen).add_modifier(Modifier::BOLD)));
+    }
+    info.push(Span::styled(scroll_hint, Style::default().fg(Color::DarkGray)));
+    let info_line = Line::from(info);
     f.render_widget(Paragraph::new(info_line), info_area);
 
     // Barre d'aide des touches ERD.
@@ -2614,7 +2757,27 @@ pub fn draw(f: &mut Frame, panel: &mut ErdPanel, area: Rect) {
         Span::raw(" fermer  "),
         Span::styled("(1──▸N : parent → enfant)", Style::default().fg(Color::DarkGray)),
     ]);
-    f.render_widget(Paragraph::new(help), help_area);
+    let edit_help = Line::from(vec![
+        Span::styled("Édition : ", Style::default().fg(Color::LightGreen)),
+        Span::styled("a", Style::default().fg(Color::Cyan)),
+        Span::raw(" table  "),
+        Span::styled("c", Style::default().fg(Color::Cyan)),
+        Span::raw(" colonne  "),
+        Span::styled("f", Style::default().fg(Color::Cyan)),
+        Span::raw(" relation  "),
+        Span::styled("x", Style::default().fg(Color::Cyan)),
+        Span::raw(" supprimer  "),
+        Span::styled("u", Style::default().fg(Color::Cyan)),
+        Span::raw(" annuler  "),
+        Span::styled("g/s", Style::default().fg(Color::Cyan)),
+        Span::raw(" SQL modifs/complet  "),
+        Span::styled("Espace/v/V", Style::default().fg(Color::Cyan)),
+        Span::raw(" marquer/filtrer/tout"),
+    ]);
+    f.render_widget(Paragraph::new(vec![help, edit_help]), help_area);
+    if let Some(form) = panel.editor.form.as_ref() {
+        crate::erd_edit::draw_form(f, form, area);
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

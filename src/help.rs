@@ -245,7 +245,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Tree,
         keys: "r",
-        description: "Diagramme ERD (lecture seule) du schéma ou de la table (+ voisines FK)",
+        description: "Diagramme ERD modifiable du schéma ou de la table (+ voisines FK)",
     },
     Shortcut {
         group: HelpGroup::Tree,
@@ -697,6 +697,11 @@ pub const SHORTCUTS: &[Shortcut] = &[
         group: HelpGroup::Modals,
         keys: "Diagramme ERD (r)",
         description: "↑↓←→/hjkl/PageUp/PageDown/Home défiler · +/- colonnes (mode compact) · Tab/Maj+Tab table · Entrée arbre · m Mermaid · t DOT · Échap fermer",
+    },
+    Shortcut {
+        group: HelpGroup::Modals,
+        keys: "ERD : édition",
+        description: "a nouvelle table · c colonne · f relation (clé étrangère) · x supprimer · u annuler · g SQL des modifications · s SQL complet · Espace marquer · v n'afficher que les marquées · V tout",
     },
 ];
 

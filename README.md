@@ -139,7 +139,7 @@ ssh_key = "~/.ssh/id_ed25519"
 | `S` sur un serveur, une base, un schéma, un dossier ou un objet | Statistiques détaillées (« Statistique / Valeur » ou vue par objet triée par taille) |
 | `D` dans l'arbre (tout objet : table, partition, table étrangère, vue, vue matérialisée, fonction, séquence, type, domaine, collation, FTS, index, contrainte, trigger, schéma, colonne, base, extension, trigger d'événement, publication, abonnement, FDW, serveur étranger, mappage utilisateur, rôle, tablespace) | Dépendances (« Dépend de » et « Dépendants ») de l'objet sélectionné |
 | `Ctrl+D` dans l'arbre (sur un schéma) | Ouvrir **Schema Diff** pour comparer le schéma sélectionné (source) avec un autre schéma cible (même base, autre base ou autre serveur) |
-| `r` dans l'arbre (sur un schéma ou une table) | Ouvrir le **Diagramme ERD** en lecture seule (tables du schéma, ou table et ses voisines directes par clé étrangère) |
+| `r` dans l'arbre (sur un schéma ou une table) | Ouvrir le **Diagramme ERD** (modifiable : tables du schéma, ou table et ses voisines directes par clé étrangère) |
 | `g` sur une table, vue, séquence, fonction, schéma ou base | Droits (ACL décodés : bénéficiaire, privilèges, `GRANT OPTION`, accordé par) |
 | `G` sur une table, vue, vue matérialisée, séquence, fonction, schéma ou base | Assistant `GRANT` / `REVOKE` (bénéficiaire filtrable ou `PUBLIC`, cases privilèges, `WITH GRANT OPTION`, `CASCADE`, aperçu SQL en direct) |
 | `c` sur une table ou une vue | Colonnes en détail |
@@ -623,7 +623,7 @@ Inspiré de l'outil **Schema Diff** de pgAdmin4, il permet de comparer la struct
 
 ## Diagramme ERD
 
-Inspiré de l'outil **ERD** de pgAdmin4 (en lecture seule, version terminal), il permet de visualiser la structure relationnelle d'un schéma ou le voisinage d'une table directement dans le terminal :
+Inspiré de l'outil **ERD** de pgAdmin4 (version terminal), il permet de visualiser et de modifier la structure relationnelle d'un schéma ou le voisinage d'une table directement dans le terminal :
 
 - **Ouverture (`r` sur un schéma ou une table dans l'arbre)** :
   - Sur un **schéma** : charge en tâche de fond toutes les tables du schéma, leurs colonnes (types abrégés, marqueurs `PK`, `FK`, `PK,FK`, `NN` pour `NOT NULL`) et les clés étrangères qui les relient (y compris les clés multi-colonnes et les auto-références).
@@ -639,7 +639,28 @@ Inspiré de l'outil **ERD** de pgAdmin4 (en lecture seule, version terminal), il
   - `Entrée` : fermer le diagramme et sélectionner la table surlignée dans l'arbre du navigateur.
   - `m` : exporter le diagramme au format **Mermaid `erDiagram`** dans un nouvel onglet de l'éditeur.
   - `t` : exporter le diagramme au format **DOT Graphviz** (`digraph erd`) dans un nouvel onglet de l'éditeur.
-  - `Échap` : fermer le diagramme.
+  - `Échap` : fermer le diagramme (deux fois s'il reste des modifications).
+
+### Modifier le diagramme
+
+**Rien n'est écrit en base** : les modifications restent dans le diagramme.
+Le SQL s'ouvre dans un onglet ; on le relit puis on l'exécute (`F5`).
+
+| Touche | Action |
+|---|---|
+| `a` | Nouvelle table (colonne `id` identity en option) |
+| `c` | Nouvelle colonne dans la table surlignée |
+| `f` | Nouvelle relation (clé étrangère) vers une autre table |
+| `x` | Supprimer la table, une colonne ou une relation |
+| `u` | Annuler la dernière modification |
+| `g` | SQL des modifications (`ALTER` / `CREATE` / `DROP`) |
+| `s` | SQL complet du diagramme (`CREATE TABLE` + clés) |
+| `Espace` | Marquer la table |
+| `v` / `V` | N'afficher que les tables marquées / tout réafficher |
+
+- Éléments nouveaux : en **vert**. Tables marquées : en **magenta**.
+- `f` sans colonne locale : crée `<cible>_id` du type de la clé primaire cible.
+- Ordre du script : relations supprimées, colonnes supprimées, tables supprimées, nouvelles tables, colonnes, relations.
 
 ## Thèmes de couleurs
 
@@ -710,7 +731,8 @@ Chaque ligne : **touche tapée** = **touche d'origine** qu'elle imite.
 | `src/charts.rs` | Graphiques temporels du tableau de bord (historique glissant, taux/s, filtrage serveur/base, touche `g`) |
 | `src/sessions.rs` | Actions sur les sessions du tableau de bord (`K`, `X`, `Entrée`, conservation de sélection par PID) |
 | `src/edit.rs` | Curseur de cellule, édition et suppression dans la grille |
-| `src/erd.rs` | Diagramme ERD en lecture seule (`r` : mise en page Sugiyama sans chevauchement, routage orthogonal Unicode, exports Mermaid `m` et DOT `t`) |
+| `src/erd.rs` | Diagramme ERD (`r` : mise en page Sugiyama sans chevauchement, routage orthogonal Unicode, exports Mermaid `m` et DOT `t`) |
+| `src/erd_edit.rs` | Édition de l'ERD : tables/colonnes/relations ajoutées ou supprimées, SQL des différences (`g`) et complet (`s`), marquage |
 | `src/gridview.rs` | Tri et filtre côté client de la grille de résultats (`o`, `f`, `F`) |
 | `src/help.rs` | Aide intégrée plein écran (`F1`), table unique des raccourcis et filtrage (`/`) |
 | `src/viewer.rs` | Visionneuse de cellule en grand (`v`), indentation JSON, détection XML, copie OSC 52 |
