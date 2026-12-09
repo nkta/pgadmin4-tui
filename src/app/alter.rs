@@ -35,7 +35,7 @@ pub(super) fn column_name_from_label(label: &str) -> &str {
 impl App {
     /// Vrai si l'un des panneaux de modification est ouvert.
     pub(super) fn alter_is_open(&self) -> bool {
-        self.alter_table.is_open() || self.alter_objects.is_open() || self.alter_role.is_open()
+        self.alter_table.is_open() || self.alter_objects.is_open() || self.alter_role.is_open() || self.create_obj.is_open()
     }
 
     /// Transmet une erreur de tâche aux panneaux de modification.
@@ -43,6 +43,7 @@ impl App {
         self.alter_table.on_error(msg);
         self.alter_objects.on_error(msg);
         self.alter_role.on_error(msg);
+        self.create_obj.on_error(msg);
     }
 
     /// Ferme les panneaux de modification après une exécution réussie.
@@ -50,6 +51,7 @@ impl App {
         self.alter_table.close();
         self.alter_objects.close();
         self.alter_role.close();
+        self.create_obj.close();
     }
 
     fn alter_preflight(&mut self, server: usize) -> bool {
@@ -218,7 +220,13 @@ impl App {
             self.cancel();
             return;
         }
-        if self.alter_table.is_open() {
+        if self.create_obj.is_open() {
+            match self.create_obj.on_key(key) {
+                crate::create_objects::CreateAction::None => {}
+                crate::create_objects::CreateAction::Close => self.status = "Création annulée.".into(),
+                crate::create_objects::CreateAction::Execute(req) => self.run_create_object(*req),
+            }
+        } else if self.alter_table.is_open() {
             match self.alter_table.on_key(key, &self.templates) {
                 AlterAction::None => {}
                 AlterAction::Close => self.status = "Modification annulée.".into(),

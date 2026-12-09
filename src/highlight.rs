@@ -942,6 +942,20 @@ pub fn tokenize_line(line: &str, state: &mut LexerState) -> Vec<Token> {
     tokens
 }
 
+/// Colore un texte SQL complet en lignes ratatui.
+pub fn highlight_sql_lines(sql: &str) -> Vec<ratatui::text::Line<'static>> {
+    sql.split('\n')
+        .zip(tokenize_sql(sql))
+        .map(|(line, toks)| {
+            ratatui::text::Line::from(
+                toks.iter()
+                    .map(|t| ratatui::text::Span::styled(line[t.start..t.end].to_string(), token_style(t.kind)))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect()
+}
+
 /// Analyse un texte SQL complet (multi-ligne) et renvoie les jetons de chaque ligne.
 pub fn tokenize_sql(sql: &str) -> Vec<Vec<Token>> {
     let mut state = LexerState::Normal;

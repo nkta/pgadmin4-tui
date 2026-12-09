@@ -1,4 +1,5 @@
 mod app;
+mod create_objects;
 mod alter_table;
 mod alter_objects;
 mod alter_role;

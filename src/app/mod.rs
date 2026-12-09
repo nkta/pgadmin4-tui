@@ -66,6 +66,7 @@ use crate::transaction::{
 };
 
 mod alter;
+mod create_objects;
 mod jobs;
 mod keys;
 mod node;
@@ -135,6 +136,7 @@ enum Outcome {
     FormExecuted(RefreshPlan),
     AlterTableReady(Box<crate::alter_table::AlterInit>),
     AlterObjectReady(Box<crate::alter_objects::AlterObjectLoaded>),
+    CreateObjectReady(Box<(crate::create_objects::CreateKind, crate::create_objects::CreateCtx, crate::create_objects::Lookups)>),
     AlterRoleBundle(Box<crate::alter_role::RoleLoadBundle>),
     AlterDatabaseBundle(Box<crate::alter_role::DatabaseLoadBundle>),
     AlterSchemaBundle(Box<crate::alter_role::SchemaLoadBundle>),
@@ -247,6 +249,7 @@ pub struct App {
     pub alter_table: crate::alter_table::AlterPanel,
     pub alter_objects: crate::alter_objects::AlterObjectPanel,
     pub alter_role: crate::alter_role::AlterRolePanel,
+    pub create_obj: crate::create_objects::CreatePanel,
     pub servers_panel: ServerPanel,
     pub grant: GrantPanel,
     pub import: ImportPanel,
@@ -338,6 +341,7 @@ impl App {
             alter_table: Default::default(),
             alter_objects: crate::alter_objects::AlterObjectPanel::new(templates.clone()),
             alter_role: Default::default(),
+            create_obj: Default::default(),
             servers_panel: ServerPanel::new(),
             grant: GrantPanel::new(),
             import: ImportPanel::default(),

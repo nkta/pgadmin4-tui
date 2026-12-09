@@ -378,6 +378,10 @@ impl App {
                 self.alter_table.open(*init);
                 self.status = "F4 : modifiez puis Ctrl+S pour exécuter, Échap pour fermer.".into();
             }
+            Ok(Outcome::CreateObjectReady(b)) => {
+                let (kind, ctx, lk) = *b;
+                self.status = self.create_obj.open(kind, ctx, lk);
+            }
             Ok(Outcome::AlterObjectReady(loaded)) => {
                 self.alter_objects.open(*loaded);
                 self.status = "F4 : modifiez puis Ctrl+S pour exécuter, Échap pour fermer.".into();

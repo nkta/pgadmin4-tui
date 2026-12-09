@@ -112,6 +112,7 @@ ssh_key = "~/.ssh/id_ed25519"
 | `X` dans l'arbre (sur un serveur) | Déconnecter proprement le serveur sélectionné (connexions PostgreSQL et tunnel SSH) |
 | `Suppr` dans l'arbre (sur un serveur) | Retirer le serveur sélectionné de `config.toml` après confirmation (`o` / `n`) |
 | `n` dans l'arbre (serveur, base, schéma, Tables, Colonnes) | Créer un objet : nouvelle base, nouveau schéma, nouvelle table ou nouvelle colonne (avec aperçu SQL) |
+| `n` sur un dossier Vues, Vues matérialisées, Fonctions, Séquences, Index, Contraintes, Triggers, Types, Domaines, Extensions | Formulaire de création avec aperçu SQL en direct ; `Ctrl+S` exécute (en transaction, sauf `CONCURRENTLY` et extensions) |
 | `F2` dans l'arbre (table, colonne de table, schéma) | Renommer l'objet (`ALTER … RENAME`) avec aperçu SQL |
 | `F4` dans l'arbre | Modifier les propriétés de l'objet (table, colonne, fonction, vue, vue matérialisée, séquence, index, rôle, base, schéma) |
 | `n` sur le dossier « Rôles » / `Suppr` sur un rôle | Nouveau rôle / supprimer le rôle |

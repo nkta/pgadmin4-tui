@@ -6,9 +6,9 @@ Couverture estimée : ~65 % de l'usage courant de pgAdmin4, ~45 % du total.
 Chaque lot = 3 tâches indépendantes (un agent par tâche, un worktree chacune),
 puis fusion, clippy, tests, test TUI, comme pour les lots 1 à 12.
 
-## Lot 13 : création de tous les objets d'un schéma (`n`)
+## Lot 13 : création de tous les objets d'un schéma (`n`) — fait
 
-Aujourd'hui `n` crée seulement base, schéma, table, colonne, rôle.
+Fait : `n` crée aussi vues, vues mat., fonctions et procédures, séquences, index, contraintes, triggers, types, domaines et extensions (src/create_objects.rs).
 
 | Tâche | Contenu |
 |---|---|

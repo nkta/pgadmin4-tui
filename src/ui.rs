@@ -59,6 +59,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.alter_role.is_open() {
         app.alter_role.draw(f, main);
     }
+    if app.create_obj.is_open() {
+        app.create_obj.draw(f, main);
+    }
     if app.servers_panel.is_open() {
         app.servers_panel.draw(f, main);
     }

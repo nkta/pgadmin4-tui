@@ -205,7 +205,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Tree,
         keys: "n",
-        description: "Créer un objet (base, schéma, table, colonne) selon le nœud sélectionné",
+        description: "Créer un objet selon le nœud : base, schéma, table, colonne ; sur un dossier : vue, vue mat., fonction/procédure, séquence, index, contrainte, trigger, type, domaine, extension",
     },
     Shortcut {
         group: HelpGroup::Tree,

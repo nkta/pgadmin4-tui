@@ -485,6 +485,8 @@ pub enum SelectAfter {
     Child { kind: NodeKind, label: String },
     /// Sélectionner une colonne par son nom (le libellé dans l'arbre étant `"nom : type"`).
     Column { name: String },
+    /// Sélectionner un enfant dont le libellé commence par un préfixe (fonction `nom(`, contrainte `nom (`).
+    ChildPrefix { kind: NodeKind, prefix: String },
 }
 
 /// Instructions pour rafraîchir l'arbre et placer la sélection après exécution d'un formulaire.
@@ -519,6 +521,7 @@ impl RefreshPlan {
             let matched = match &self.select_after {
                 SelectAfter::Parent => false,
                 SelectAfter::Child { kind, label } => n.kind == *kind && n.label == *label,
+                SelectAfter::ChildPrefix { kind, prefix } => n.kind == *kind && n.label.starts_with(prefix.as_str()),
                 SelectAfter::Column { name } => {
                     n.kind == NodeKind::Column && extract_column_name(&n.label) == name
                 }

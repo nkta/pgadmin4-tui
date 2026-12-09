@@ -581,6 +581,9 @@ impl App {
     // ---------- Formulaires (création, renommage, suppression) ----------
 
     pub(super) fn on_tree_n(&mut self) {
+        if self.open_create_object_form() {
+            return;
+        }
         let Some(node) = self.nodes.get(self.selected) else {
             return;
         };
