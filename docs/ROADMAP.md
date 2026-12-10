@@ -62,6 +62,13 @@ Fait : édition de l'ERD (`a` table, `c` colonne, `f` relation, `x` supprimer, `
 | B. Qualité — fait | Tests ajoutés à alter_table et alter_role ; 8 gros modules découpés en sous-modules ; 10 000 tables mesurées (bug de limite de lignes corrigé) ; `cargo fmt` appliqué |
 | C. Livraison — fait | Templates intégrés au binaire, `--version`/`--help`, `scripts/release.sh`, `cargo install`, CI GitHub Actions (fmt, clippy, tests, PG 12 à 18) et release sur tag, section Installation |
 
+## Lot 19 — fait : tests de bout en bout
+
+| Tâche | Contenu |
+|---|---|
+| Harnais | `tests/tui/mod.rs` : vrai binaire dans un pseudo-terminal, écran lu par `vt100`, config isolée |
+| Scénarios | 13 tests dans `tests/e2e.rs`, joués sur PG 12 à 18 par la matrice et la CI |
+
 ## Hors périmètre (pas de sens dans un terminal)
 
 - Mode web multi-utilisateurs.

@@ -821,6 +821,16 @@ scripts/pg-matrix.sh down    # supprime les conteneurs
   Il demande les propriétés et la définition de chaque objet, puis ouvre le tableau de bord.
 - Pour un serveur unique : `PGTUI_TEST_PORT=<port> PGTUI_DOCKER_CONTAINER=<conteneur> cargo test -- --ignored --test-threads=1`.
 
+**Tests de bout en bout** (`tests/e2e.rs`)
+
+- Ils lancent le vrai binaire dans un pseudo-terminal (`portable-pty`) et lisent l'écran (`vt100`).
+- Chaque test a son propre dossier de config temporaire : la vraie config n'est jamais touchée.
+- 13 scénarios : `--version`/`--help`, premier lancement, aide `F1`, requête `F5`, collage,
+  propriétés et DDL, édition de cellule, création `n` puis `F4`, export CSV, `keys.toml`,
+  onglets, sortie avec transaction ouverte.
+- Sans serveur, seuls les 4 tests hors base tournent. Les autres tournent avec la matrice.
+- Harnais réutilisable : `tests/tui/mod.rs` (`Tui::start_pg`, `send`, `wait_for`, `open_tree`…).
+
 **Intégration continue** : `.github/workflows/ci.yml` lance format, clippy, tests unitaires,
 puis la matrice PG 12 à 18. Un tag `v*` déclenche `release.yml` (binaires Linux x86_64, Linux arm64, macOS arm64).
 

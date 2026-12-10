@@ -1,0 +1,260 @@
+//! Tests de bout en bout : le vrai binaire tourne dans un pseudo-terminal.
+//!
+//! - Les touches arrivent comme d'un clavier (séquences d'échappement).
+//! - L'écran est reconstitué par un émulateur de terminal (`vt100`).
+//! - Chaque test a son propre dossier de config (`HOME`, `XDG_CONFIG_HOME`).
+//!
+//! Sans PostgreSQL : `cargo test --test e2e`.
+//! Avec PostgreSQL (tests `#[ignore]`) : `cargo test --test e2e -- --ignored --test-threads=1`,
+//! port choisi par `PGTUI_TEST_PORT` (55432 par défaut), base `demo`
+//! de `tests/fixtures/demo.sql`. Les tests créent et suppriment le schéma `e2e`.
+
+mod tui;
+
+use std::process::Command;
+
+use tui::{Tui, key, sql, sql_value};
+
+const BIN: &str = env!("CARGO_BIN_EXE_pgadmin4-tui");
+
+/// Recrée le schéma `e2e` avec une table `e2e.notes` (clé primaire, 2 lignes).
+fn reset_schema() {
+    sql("DROP SCHEMA IF EXISTS e2e CASCADE;
+         CREATE SCHEMA e2e;
+         CREATE TABLE e2e.notes (id int PRIMARY KEY, texte text);
+         INSERT INTO e2e.notes VALUES (1, 'premiere'), (2, 'seconde');");
+}
+
+/// Lance l'application, se connecte et attend la liste des bases.
+fn connected() -> Tui {
+    let mut t = Tui::start_pg();
+    t.wait_for("🖧 pg");
+    t.send(key::ENTER);
+    t.wait_for("PG ");
+    t.wait_for("demo");
+    t
+}
+
+// ---------- Sans PostgreSQL ----------
+
+#[test]
+fn version_et_aide() {
+    let out = Command::new(BIN).arg("--version").output().unwrap();
+    assert!(out.status.success());
+    assert_eq!(
+        String::from_utf8_lossy(&out.stdout).trim(),
+        format!("pgadmin4-tui {}", env!("CARGO_PKG_VERSION"))
+    );
+    let out = Command::new(BIN).arg("--help").output().unwrap();
+    assert!(out.status.success());
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Usage : pgadmin4-tui"));
+}
+
+#[test]
+fn option_inconnue_refusee() {
+    let out = Command::new(BIN).arg("--nimporte").output().unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("Option inconnue : --nimporte"));
+}
+
+#[test]
+fn premier_lancement_cree_la_config_puis_quitte_proprement() {
+    let dir = tui::TempDir::new();
+    let config = dir.path().join("config/pgadmin4-tui/config.toml");
+    let mut t = Tui::start_in(dir);
+    t.wait_for("🖧 local");
+    assert!(config.exists(), "config.toml d'exemple non créé");
+    assert!(std::fs::read_to_string(&config).unwrap().contains("[[servers]]"));
+    t.send("q");
+    assert_eq!(t.wait_exit(), 0);
+    let raw = t.raw();
+    let has = |seq: &[u8]| raw.windows(seq.len()).any(|w| w == seq);
+    assert!(has(b"\x1b[?1049h"), "écran alternatif non activé");
+    assert!(has(b"\x1b[?1049l"), "écran alternatif non rendu au terminal");
+    assert!(has(b"\x1b[?2004l"), "collage entre crochets non désactivé");
+}
+
+#[test]
+fn aide_f1_puis_retour() {
+    let mut t = Tui::start_in(tui::TempDir::new());
+    t.wait_for("🖧 local");
+    t.send(key::F1);
+    t.wait_for("Aide");
+    t.send(key::ESC);
+    t.wait_gone("Aide");
+    t.wait_for("Navigateur");
+}
+
+// ---------- Avec PostgreSQL ----------
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn requete_f5_affiche_le_resultat() {
+    let mut t = connected();
+    t.focus("Requête");
+    t.type_text("select 40 + 2 as reponse");
+    t.send(key::F5);
+    t.wait_for("reponse");
+    t.wait_for("42");
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn collage_dans_l_editeur() {
+    let mut t = connected();
+    t.focus("Requête");
+    t.paste("select 'texte colle' as origine,\n       2 as deux");
+    t.wait_for("2 as deux");
+    t.send(key::F5);
+    t.wait_for("texte colle");
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn arbre_proprietes_et_ddl() {
+    let mut t = connected();
+    t.open_tree(&["demo", "ventes", "Tables", "clients"]);
+    t.send("s");
+    t.wait_for("CREATE TABLE");
+    println!("{:?}", t.selected_tree_line());
+    t.send("p");
+    t.wait_for("Propriété");
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn edition_d_une_cellule() {
+    reset_schema();
+    let mut t = connected();
+    t.open_tree(&["demo", "e2e", "Tables", "notes"]);
+    t.send(key::ENTER);
+    t.wait_for("modifiable");
+    t.wait_for("premiere");
+    t.focus("Résultats");
+    t.send(key::RIGHT);
+    t.send("e");
+    for _ in 0..12 {
+        t.send(key::BACKSPACE);
+    }
+    t.type_text("modifiee");
+    t.send(key::ENTER);
+    t.wait_for("modifiee");
+    assert_eq!(sql_value("SELECT texte FROM e2e.notes WHERE id = 1").as_deref(), Some("modifiee"));
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn creation_de_table_puis_modification_f4() {
+    reset_schema();
+    let mut t = connected();
+    t.open_tree(&["demo", "e2e", "Tables"]);
+    t.send("n");
+    t.wait_for("Nouvelle table");
+    t.type_text("taches");
+    t.send(key::TAB); // commentaire
+    t.send(key::TAB); // nom de colonne
+    t.type_text("id");
+    t.send(key::TAB); // type
+    t.type_text("integer");
+    t.send(key::TAB); // NOT NULL
+    t.send(key::TAB); // PK
+    t.send(" ");
+    t.wait_for("PRIMARY KEY (id)");
+    t.send(key::CTRL_S);
+    t.wait_gone("Nouvelle table");
+    assert_eq!(sql_value("SELECT to_regclass('e2e.taches')::text").as_deref(), Some("e2e.taches"));
+    t.wait_for("▦ taches"); // l'arbre se rafraîchit après la création
+    t.select_tree("taches");
+    t.send(key::F4);
+    t.wait_for("Propriétés de la table · e2e.taches");
+    t.wait_for("Aucun changement");
+    for _ in 0..4 {
+        t.send(key::DOWN); // Propriétaire, Schéma, Tablespace, Commentaire
+    }
+    t.type_text("Liste des taches");
+    t.wait_for("COMMENT ON TABLE e2e.taches");
+    t.send(key::CTRL_S);
+    t.wait_gone("Propriétés de la table");
+    assert_eq!(
+        sql_value("SELECT obj_description('e2e.taches'::regclass)").as_deref(),
+        Some("Liste des taches")
+    );
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn export_csv_des_resultats() {
+    let mut t = connected();
+    t.focus("Requête");
+    t.type_text("select n, 'ligne ' || n as libelle from generate_series(1, 3) n;");
+    // Le « ; » final : Tab après un mot partiel lancerait la complétion.
+    t.send(key::F5);
+    t.wait_for("ligne 3");
+    t.focus("Résultats");
+    t.send("x");
+    t.wait_for(".csv");
+    let file = t.dir.path().join("export.csv");
+    t.send(key::CTRL_U);
+    t.type_text(file.to_str().unwrap());
+    t.send(key::ENTER);
+    t.wait_for("3 ligne");
+    let csv = std::fs::read_to_string(&file).expect("fichier exporté");
+    assert_eq!(csv, "n,libelle\r\n1,ligne 1\r\n2,ligne 2\r\n3,ligne 3\r\n");
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn raccourci_personnalise_keys_toml() {
+    let dir = tui::TempDir::new();
+    std::fs::write(dir.config().join("config.toml"), tui::pg_config()).unwrap();
+    std::fs::write(dir.config().join("keys.toml"), "[raccourcis]\n\"ctrl+e\" = \"f5\"\n").unwrap();
+    let mut t = Tui::start_in(dir);
+    t.wait_for("🖧 pg");
+    t.send(key::ENTER);
+    t.wait_for("demo");
+    t.focus("Requête");
+    t.type_text("select 'via ctrl+e' as raccourci");
+    t.send("\x05"); // Ctrl+E
+    t.wait_for("via ctrl+e");
+    t.wait_for("1 ligne");
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn onglets_independants() {
+    let mut t = connected();
+    t.focus("Requête");
+    t.type_text("select 'onglet un' as o");
+    t.send(key::F5);
+    t.wait_for("onglet un");
+    t.send(key::CTRL_T);
+    t.wait_for("2 ");
+    t.focus("Requête");
+    t.type_text("select 'onglet deux' as o");
+    t.send(key::F5);
+    t.wait_for("onglet deux");
+    t.send("\x1b1"); // Alt+1
+    t.wait_for("onglet un");
+    t.wait_gone("onglet deux");
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn quitter_avec_transaction_ouverte_demande_confirmation() {
+    reset_schema();
+    let mut t = connected();
+    t.focus("Requête");
+    t.send("\x0b"); // Ctrl+K : transaction manuelle
+    t.wait_for("TRANSACTION");
+    t.type_text("insert into e2e.notes values (3, 'non validee')");
+    t.send(key::F5);
+    t.wait_for("INSERT");
+    t.send(key::CTRL_C);
+    t.wait_for("Transaction(s) ouverte(s) — Quitter");
+    t.send("r");
+    // L'éditeur est modifié : seconde confirmation.
+    t.wait_for("Quitter sans enregistrer ?");
+    t.send("o");
+    assert_eq!(t.wait_exit(), 0);
+    assert_eq!(sql_value("SELECT count(*) FROM e2e.notes").as_deref(), Some("2"));
+}

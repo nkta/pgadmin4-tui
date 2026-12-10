@@ -64,7 +64,8 @@ case "$cmd" in
     for v in "${versions[@]}"; do
       echo "=== PostgreSQL $v ==="
       if PGTUI_TEST_PORT="154$v" PGTUI_DOCKER_CONTAINER="pgtui-pg$v" PGTUI_E2E_BIN_DIR="$PWD/scripts/pgbin-docker" cargo test -q -- --ignored --skip perf_ --test-threads=1 2>&1 | tee "target/pg$v.log" | grep -E "^test result|FAILED|panicked"; then :; fi
-      grep -q "test result: ok" "target/pg$v.log" || status=1
+      # Deux binaires de test (intégration + bout en bout) : tous doivent réussir.
+      { grep -q "test result: ok" "target/pg$v.log" && ! grep -qE "test result: FAILED|^error" "target/pg$v.log"; } || status=1
     done
     exit $status ;;
   *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;

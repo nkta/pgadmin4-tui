@@ -35,3 +35,7 @@ toml_edit = "0.25"
 lto = "thin"
 codegen-units = 1
 strip = true
+
+[dev-dependencies]
+portable-pty = "0.9"
+vt100 = "0.18"
