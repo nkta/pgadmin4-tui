@@ -825,9 +825,10 @@ scripts/pg-matrix.sh down    # supprime les conteneurs
 
 - Ils lancent le vrai binaire dans un pseudo-terminal (`portable-pty`) et lisent l'écran (`vt100`).
 - Chaque test a son propre dossier de config temporaire : la vraie config n'est jamais touchée.
-- 13 scénarios : `--version`/`--help`, premier lancement, aide `F1`, requête `F5`, collage,
+- 15 scénarios : `--version`/`--help`, premier lancement, aide `F1`, requête `F5`, collage,
   propriétés et DDL, édition de cellule, création `n` puis `F4`, export CSV, `keys.toml`,
-  onglets, sortie avec transaction ouverte.
+  onglets, sortie avec transaction ouverte, console `psql` (`P`), sauvegarde (`b`) puis restauration (`R`).
+- `psql` et la sauvegarde demandent `PGTUI_E2E_BIN_DIR` (posé par la matrice) ; sans lui, ces deux scénarios sont sautés.
 - Sans serveur, seuls les 4 tests hors base tournent. Les autres tournent avec la matrice.
 - Harnais réutilisable : `tests/tui/mod.rs` (`Tui::start_pg`, `send`, `wait_for`, `open_tree`…).
 

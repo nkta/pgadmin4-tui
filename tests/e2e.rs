@@ -13,7 +13,7 @@ mod tui;
 
 use std::process::Command;
 
-use tui::{Tui, key, sql, sql_value};
+use tui::{Tui, key, pg_bin_dir, sql, sql_value};
 
 const BIN: &str = env!("CARGO_BIN_EXE_pgadmin4-tui");
 
@@ -256,5 +256,68 @@ fn quitter_avec_transaction_ouverte_demande_confirmation() {
     t.wait_for("Quitter sans enregistrer ?");
     t.send("o");
     assert_eq!(t.wait_exit(), 0);
+    assert_eq!(sql_value("SELECT count(*) FROM e2e.notes").as_deref(), Some("2"));
+}
+
+// ---------- Outils externes (pg_dump, pg_restore, psql) ----------
+// Requièrent PGTUI_E2E_BIN_DIR (posé par scripts/pg-matrix.sh) ; sautés sinon.
+
+#[test]
+#[ignore = "PostgreSQL et PGTUI_E2E_BIN_DIR requis"]
+fn console_psql_puis_retour() {
+    if pg_bin_dir().is_none() {
+        eprintln!("PGTUI_E2E_BIN_DIR absent : scénario sauté");
+        return;
+    }
+    let mut t = connected();
+    t.select_tree("demo");
+    t.send("P");
+    // L'interface est suspendue : on est dans psql, sur la base du nœud.
+    t.wait_for("demo=#");
+    t.type_text("SELECT 40 + 2 AS reponse;\r");
+    t.wait_for("42");
+    t.type_text("\\q\r");
+    // Retour à l'interface.
+    t.wait_for("Navigateur");
+    t.send(key::CTRL_C);
+    assert_eq!(t.wait_exit(), 0);
+}
+
+#[test]
+#[ignore = "PostgreSQL et PGTUI_E2E_BIN_DIR requis"]
+fn sauvegarde_puis_restauration() {
+    if pg_bin_dir().is_none() {
+        eprintln!("PGTUI_E2E_BIN_DIR absent : scénario sauté");
+        return;
+    }
+    reset_schema();
+    let mut t = connected();
+    let dump = t.dir.path().join("e2e.sql");
+
+    // Sauvegarde du schéma e2e au format SQL (déduit de l'extension).
+    t.open_tree(&["demo", "e2e"]);
+    t.send("b");
+    t.wait_for("Entrée : lancer");
+    t.send(key::CTRL_U);
+    t.type_text(&dump.display().to_string());
+    t.send(key::ENTER);
+    t.wait_for("Code de sortie : 0");
+    let text = std::fs::read_to_string(&dump).expect("fichier de sauvegarde");
+    assert!(text.contains("CREATE TABLE e2e.notes"), "{text}");
+    assert!(text.contains("premiere"), "{text}");
+    t.send(key::ESC);
+    t.wait_gone("Code de sortie");
+
+    // Le schéma disparaît, puis la restauration le recrée.
+    sql("DROP SCHEMA e2e CASCADE");
+    t.select_tree("demo");
+    t.send("R");
+    t.wait_for("Entrée : confirmer");
+    t.send(key::CTRL_U);
+    t.type_text(&dump.display().to_string());
+    t.send(key::ENTER);
+    t.wait_for("Lancer ?");
+    t.send("o");
+    t.wait_for("Code de sortie : 0");
     assert_eq!(sql_value("SELECT count(*) FROM e2e.notes").as_deref(), Some("2"));
 }

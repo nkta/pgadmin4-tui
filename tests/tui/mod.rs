@@ -96,6 +96,10 @@ impl Tui {
         cmd.env_clear();
         cmd.env("PATH", std::env::var_os("PATH").unwrap_or_default());
         cmd.env("TERM", "xterm-256color");
+        // Relais Docker des outils PostgreSQL (scripts/pgbin-docker).
+        if let Some(c) = std::env::var_os("PGTUI_DOCKER_CONTAINER") {
+            cmd.env("PGTUI_DOCKER_CONTAINER", c);
+        }
         cmd.env("LANG", "C.UTF-8");
         cmd.env("HOME", dir.path());
         cmd.env("XDG_CONFIG_HOME", dir.path().join("config"));
@@ -295,13 +299,23 @@ pub fn tree_label(line: &str) -> &str {
     }
 }
 
+/// Dossier des outils PostgreSQL (`pg_dump`, `psql`…) : `PGTUI_E2E_BIN_DIR`.
+/// Absent : les scénarios qui en ont besoin sont sautés.
+pub fn pg_bin_dir() -> Option<String> {
+    std::env::var("PGTUI_E2E_BIN_DIR").ok().filter(|d| !d.is_empty())
+}
+
 /// Config d'un serveur `pg` vers la base de test.
 pub fn pg_config() -> String {
-    format!(
+    let mut cfg = format!(
         "[[servers]]\nname = \"pg\"\nhost = \"localhost\"\nport = {}\nuser = \"postgres\"\n\
          password = \"postgres\"\ndbname = \"demo\"\n",
         pg_port()
-    )
+    );
+    if let Some(dir) = pg_bin_dir() {
+        cfg.push_str(&format!("pg_bin_dir = {dir:?}\n"));
+    }
+    cfg
 }
 
 /// Exécute du SQL sur la base `demo` (préparation et vérification des tests).
