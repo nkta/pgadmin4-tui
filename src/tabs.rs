@@ -883,9 +883,10 @@ pub fn draw_tab_bar_with_servers(
     manager: &TabManager,
     servers: &[crate::config::Server],
     area: Rect,
-) {
+) -> Vec<(u16, u16, usize)> {
+    let mut hits = Vec::new();
     if area.width == 0 || area.height == 0 {
-        return;
+        return hits;
     }
 
     let parts: Vec<(String, Option<&'static str>)> =
@@ -976,6 +977,8 @@ pub fn draw_tab_bar_with_servers(
         } else {
             spans.push(Span::styled(label.clone(), base_style));
         }
+        let x0 = area.x + used_width as u16;
+        hits.push((x0, x0 + widths[i] as u16, i));
         used_width += widths[i];
     }
 
@@ -990,6 +993,7 @@ pub fn draw_tab_bar_with_servers(
     }
 
     f.render_widget(Paragraph::new(Line::from(spans)), area);
+    hits
 }
 
 /// Dessine la fenêtre de confirmation de fermeture d'onglet (`o` / `n`).

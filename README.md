@@ -136,7 +136,7 @@ ssh_key = "~/.ssh/id_ed25519"
 | Touche | Action |
 |---|---|
 | `F1` | Ouvrir / fermer l'aide intégrée plein écran (positionnée sur le contexte courant, `/` pour filtrer) |
-| `F11` | Préférences (thème, lignes max., délais) |
+| `F11` | Préférences (thème, lignes max., délais, souris) |
 | `F12` | Changer de thème de couleurs (sombre → clair → contraste) |
 | `Tab` | Changer de zone (arbre → requête → résultats) |
 | `→` / `←` | Déplier / replier un nœud (arbre) · déplacer le curseur de cellule (résultats) |
@@ -749,9 +749,26 @@ Exemples : `0 3 * * *`, `*/15 8-18 * * 1-5`, `0 0 L * *` (dernier jour du mois).
 | Lignes max. par résultat | `config.toml` : `max_rows` |
 | Délai des requêtes, en secondes | `config.toml` : `statement_timeout` |
 | Délai des verrous, en secondes | `config.toml` : `lock_timeout` |
+| Souris (activée par défaut) | `config.toml` : `mouse` |
 
 - Les délais s'appliquent aux **nouvelles connexions** (`0` = aucun).
 - `Entrée` enregistre, `Échap` annule (le thème d'origine revient).
+
+## Souris
+
+**Activée par défaut.** Se coupe dans `F11` (ou `mouse = false` dans `config.toml`).
+
+| Geste | Effet |
+|---|---|
+| Clic | Choisit le panneau, le nœud de l'arbre, l'onglet ou la cellule |
+| Clic dans l'éditeur | Place le curseur |
+| Clic sur `▸` / `▾` | Déplie ou replie le nœud |
+| Double-clic dans l'arbre | Comme `Entrée` (déplie, aperçu ou définition) |
+| Double-clic sur une cellule | Ouvre la valeur (comme `v`) |
+| Molette | Défile l'arbre, l'éditeur, la grille, l'aide et les listes |
+
+- Sélectionner du texte du terminal : maintenir `Shift` pendant le glisser.
+- Les formulaires et autres fenêtres restent au clavier pour l'instant.
 
 ## Thèmes de couleurs
 
@@ -825,9 +842,9 @@ scripts/pg-matrix.sh down    # supprime les conteneurs
 
 - Ils lancent le vrai binaire dans un pseudo-terminal (`portable-pty`) et lisent l'écran (`vt100`).
 - Chaque test a son propre dossier de config temporaire : la vraie config n'est jamais touchée.
-- 15 scénarios : `--version`/`--help`, premier lancement, aide `F1`, requête `F5`, collage,
+- 19 scénarios : `--version`/`--help`, premier lancement, aide `F1`, requête `F5`, collage,
   propriétés et DDL, édition de cellule, création `n` puis `F4`, export CSV, `keys.toml`,
-  onglets, sortie avec transaction ouverte, console `psql` (`P`), sauvegarde (`b`) puis restauration (`R`).
+  onglets, sortie avec transaction ouverte, console `psql` (`P`), sauvegarde (`b`) puis restauration (`R`), souris (arbre, éditeur, grille, molette, onglets, option coupée).
 - `psql` et la sauvegarde demandent `PGTUI_E2E_BIN_DIR` (posé par la matrice) ; sans lui, ces deux scénarios sont sautés.
 - Sans serveur, seuls les 4 tests hors base tournent. Les autres tournent avec la matrice.
 - Harnais réutilisable : `tests/tui/mod.rs` (`Tui::start_pg`, `send`, `wait_for`, `open_tree`…).
@@ -878,7 +895,8 @@ recherche d'objets 50 ms, catalogue de complétion 0,2 s, ERD du schéma 0,3 s.
 | `src/explain.rs` | Plan d'exécution PostgreSQL (`F7` / `F8`, parsing JSON, temps exclusifs, panneau arborescent) |
 | `src/history.rs` | Historique des requêtes (persistance JSONL et panneau `F3`) |
 | `src/theme.rs` | Thèmes de couleurs (`theme.toml`, `F12`, table de correspondance appliquée au tampon avant affichage) |
-| `src/prefs.rs` | Écran de préférences `F11` (thème, `max_rows`, `statement_timeout`, `lock_timeout`, écriture `toml_edit`) |
+| `src/prefs.rs` | Écran de préférences `F11` (thème, `max_rows`, `statement_timeout`, `lock_timeout`, souris, écriture `toml_edit`) |
+| `src/mouse.rs` | Souris : carte des zones cliquables remplie au dessin, double-clic ; `src/app/mouse.rs` traduit clics et molette en actions |
 | `src/keymap.rs` | Raccourcis personnalisés (`keys.toml`, traduction touche tapée → touche d'origine) |
 | `src/psql.rs` | Console `psql` (`P`, interface suspendue, connexion par variables `PG*`) |
 | `src/macros.rs` | Macros SQL (`macros.toml`, substitution `$SELECTION$`, `Alt+M`+`1..9` / `Ctrl+Alt+1..9`, modale `Alt+0`) |

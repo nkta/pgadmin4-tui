@@ -69,6 +69,14 @@ Fait : édition de l'ERD (`a` table, `c` colonne, `f` relation, `x` supprimer, `
 | Harnais | `tests/tui/mod.rs` : vrai binaire dans un pseudo-terminal, écran lu par `vt100`, config isolée |
 | Scénarios | 15 tests (dont `psql`, sauvegarde et restauration) dans `tests/e2e.rs`, joués sur PG 12 à 18 par la matrice et la CI |
 
+## Lot 21 — souris, étape 1
+
+| Tâche | Contenu |
+|---|---|
+| Fait | Clic panneaux, arbre (flèche, double-clic), onglets, cellules (double-clic = `v`), curseur de l'éditeur ; molette ; option `F11` / `mouse` ; 5 scénarios de bout en bout |
+| Étape 2 | Formulaires et fenêtres à la souris, clic hors fenêtre pour fermer, séparateurs redimensionnables |
+| Étape 3 | Menu clic droit dans l'arbre, tableau de bord et ERD à la souris |
+
 ## Hors périmètre (pas de sens dans un terminal)
 
 - Mode web multi-utilisateurs.

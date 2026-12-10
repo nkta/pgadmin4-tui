@@ -157,6 +157,60 @@ impl Tui {
         self.send(&format!("\x1b[200~{text}\x1b[201~"));
     }
 
+    /// Clic gauche en (colonne, ligne), comptées à partir de 0 (codage SGR 1006).
+    pub fn click(&mut self, x: u16, y: u16) {
+        self.send(&format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1));
+    }
+
+    /// Double-clic en (colonne, ligne).
+    pub fn double_click(&mut self, x: u16, y: u16) {
+        let press = format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1);
+        self.send(&format!("{press}{press}"));
+    }
+
+    /// Crans de molette en (colonne, ligne) : `n > 0` vers le bas, `n < 0` vers le haut.
+    pub fn wheel(&mut self, x: u16, y: u16, n: i32) {
+        let b = if n > 0 { 65 } else { 64 };
+        for _ in 0..n.unsigned_abs() {
+            self.send(&format!("\x1b[<{b};{};{}M", x + 1, y + 1));
+        }
+    }
+
+    /// Position (colonne, ligne) de la première occurrence de `needle` à l'écran,
+    /// en cellules (un caractère large compte pour deux colonnes).
+    pub fn find(&self, needle: &str) -> Option<(u16, u16)> {
+        let parser = self.parser.lock().unwrap();
+        let s = parser.screen();
+        for row in 0..ROWS {
+            // Texte de la ligne et colonne d'écran de chaque caractère.
+            let mut text = String::new();
+            let mut cols = Vec::new();
+            for col in 0..COLS {
+                let Some(cell) = s.cell(row, col) else { continue };
+                if cell.is_wide_continuation() {
+                    continue;
+                }
+                let c = cell.contents();
+                let c = if c.is_empty() { " " } else { c };
+                for _ in c.chars() {
+                    cols.push(col);
+                }
+                text.push_str(c);
+            }
+            if let Some(i) = text.find(needle) {
+                let idx = text[..i].chars().count();
+                return Some((cols[idx], row));
+            }
+        }
+        None
+    }
+
+    /// Attend `needle` à l'écran et renvoie sa position.
+    pub fn locate(&self, needle: &str) -> (u16, u16) {
+        self.wait_for(needle);
+        self.find(needle).unwrap()
+    }
+
     /// Contenu actuel de l'écran (lignes sans espaces de fin).
     pub fn screen(&self) -> String {
         let parser = self.parser.lock().unwrap();

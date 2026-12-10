@@ -109,7 +109,27 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Global,
         keys: "F11",
-        description: "Préférences : thème, lignes max., délais des requêtes et des verrous",
+        description: "Préférences : thème, lignes max., délais des requêtes et des verrous, souris",
+    },
+    Shortcut {
+        group: HelpGroup::Global,
+        keys: "Souris : clic",
+        description: "Choisir un panneau, un nœud, un onglet, une cellule ; placer le curseur dans l'éditeur",
+    },
+    Shortcut {
+        group: HelpGroup::Global,
+        keys: "Souris : flèche ▸/▾",
+        description: "Déplier ou replier un nœud de l'arbre",
+    },
+    Shortcut {
+        group: HelpGroup::Global,
+        keys: "Souris : double-clic",
+        description: "Arbre : comme Entrée ; grille : voir la valeur de la cellule",
+    },
+    Shortcut {
+        group: HelpGroup::Global,
+        keys: "Souris : molette",
+        description: "Défiler l'arbre, l'éditeur, la grille, l'aide et les listes ; Shift+glisser pour sélectionner du texte",
     },
     Shortcut {
         group: HelpGroup::Global,

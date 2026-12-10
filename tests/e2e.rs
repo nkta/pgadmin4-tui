@@ -72,6 +72,8 @@ fn premier_lancement_cree_la_config_puis_quitte_proprement() {
     assert!(has(b"\x1b[?1049h"), "écran alternatif non activé");
     assert!(has(b"\x1b[?1049l"), "écran alternatif non rendu au terminal");
     assert!(has(b"\x1b[?2004l"), "collage entre crochets non désactivé");
+    assert!(has(b"\x1b[?1000h"), "souris non captée par défaut");
+    assert!(has(b"\x1b[?1000l"), "capture de la souris non rendue au terminal");
 }
 
 #[test]
@@ -320,4 +322,100 @@ fn sauvegarde_puis_restauration() {
     t.send("o");
     t.wait_for("Code de sortie : 0");
     assert_eq!(sql_value("SELECT count(*) FROM e2e.notes").as_deref(), Some("2"));
+}
+
+// ---------- Souris (lot 21) ----------
+
+/// Colonne de la flèche ▸/▾ sur la ligne `row` de l'arbre.
+fn tree_arrow(t: &Tui, row: u16) -> u16 {
+    let line = t.screen().lines().nth(row as usize).unwrap_or_default().to_string();
+    let i = line.chars().take(40).position(|c| c == '▸' || c == '▾');
+    i.unwrap_or_else(|| panic!("pas de flèche ligne {row} : {line:?}")) as u16
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn souris_arbre_double_clic_et_fleche() {
+    reset_schema();
+    let mut t = connected();
+    // Double-clic sur la base : elle se déplie.
+    let (x, y) = t.locate("🛢 demo");
+    t.double_click(x + 3, y);
+    t.wait_for("e2e");
+    // Clic sur la flèche du schéma : il se déplie, puis se replie.
+    let (_, y) = t.locate("◆ e2e");
+    let ax = tree_arrow(&t, y);
+    let below = |s: &str| s.lines().nth(y as usize + 1).unwrap_or_default().to_string();
+    t.click(ax, y);
+    t.wait_until("e2e déplié", |s| below(s).contains("Tables"));
+    t.click(ax, y);
+    t.wait_until("e2e replié", |s| below(s).contains("edit_test"));
+    // Simple clic sur le libellé : sélection sans dépliage.
+    let (x, y) = t.locate("◆ e2e");
+    t.click(x + 2, y);
+    t.wait_until("e2e sélectionné", |_| {
+        t.selected_tree_line().is_some_and(|l| l.ends_with("e2e"))
+    });
+    assert!(below(&t.screen()).contains("edit_test"));
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn souris_editeur_grille_et_molette() {
+    let mut t = connected();
+    // Clic dans l'éditeur : il prend le focus.
+    let (x, y) = t.locate("Requête");
+    t.click(x, y + 1);
+    t.wait_for("┏ Requête");
+    t.type_text("select g, 'val' || g as v from generate_series(1, 80) g");
+    t.send(key::F5);
+    t.wait_for("val1");
+    // Molette sur la grille : la sélection descend (3 lignes par cran), la grille défile.
+    let (gx, gy) = t.locate("val1");
+    for _ in 0..20 {
+        t.wheel(gx, gy, 1);
+    }
+    t.wait_for("val61");
+    // Retour en haut, puis double-clic sur une cellule : la valeur s'ouvre.
+    for _ in 0..30 {
+        t.wheel(gx, gy, -1);
+    }
+    let (x, y) = t.locate("val3");
+    t.double_click(x, y);
+    t.wait_for("Cellule · v · ligne 3");
+    t.send(key::ESC);
+    t.wait_gone("Cellule ·");
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn souris_clic_sur_un_onglet() {
+    let mut t = connected();
+    t.focus("Requête");
+    t.type_text("select 'onglet un' as o");
+    t.send(key::F5);
+    t.wait_for("onglet un");
+    t.send(key::CTRL_T);
+    t.focus("Requête");
+    t.type_text("select 'onglet deux' as o");
+    t.send(key::F5);
+    t.wait_for("onglet deux");
+    // Le premier onglet est à gauche de la barre d'onglets (ligne 0).
+    let (x, y) = t.locate("1 ");
+    t.click(x, y);
+    t.wait_for("onglet un");
+    t.wait_gone("onglet deux");
+}
+
+#[test]
+fn souris_coupee_dans_config() {
+    // `mouse = false` : l'application ne capte pas la souris (pas de séquence 1000/1006).
+    let dir = tui::TempDir::new();
+    std::fs::write(dir.config().join("config.toml"), "mouse = false\n").unwrap();
+    let mut t = Tui::start_in(dir);
+    t.wait_for("Navigateur");
+    let raw = String::from_utf8_lossy(&t.raw()).to_string();
+    assert!(!raw.contains("\x1b[?1000h"), "capture souris active malgré mouse = false");
+    t.send("q");
+    t.wait_exit();
 }

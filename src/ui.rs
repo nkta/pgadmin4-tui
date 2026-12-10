@@ -29,7 +29,8 @@ pub fn draw(f: &mut Frame, app: &mut App) {
         Layout::vertical([Constraint::Percentage(editor_size), Constraint::Min(1)]).areas(rest);
 
     draw_tree(f, app, left);
-    crate::tabs::draw_tab_bar_with_servers(f, &app.tabs, app.servers(), tabbar);
+    app.hit.tabs = crate::tabs::draw_tab_bar_with_servers(f, &app.tabs, app.servers(), tabbar);
+    app.hit.tabbar = tabbar;
     let editor_cursor = draw_editor(f, app, top);
     if app.focus == Focus::Editor {
         crate::editor_tools::draw(f, &app.editor_tools, top);
@@ -159,7 +160,7 @@ fn block(title: String, focused: bool) -> Block<'static> {
         .title(title)
 }
 
-fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
+fn draw_tree(f: &mut Frame, app: &mut App, area: Rect) {
     let items: Vec<ListItem> = app
         .nodes
         .iter()
@@ -236,6 +237,8 @@ fn draw_tree(f: &mut Frame, app: &App, area: Rect) {
         .highlight_style(Style::default().add_modifier(Modifier::REVERSED));
     let mut state = ListState::default().with_selected(Some(app.selected));
     f.render_stateful_widget(list, area, &mut state);
+    app.hit.tree = Block::bordered().inner(area);
+    app.hit.tree_offset = state.offset();
 }
 
 fn draw_editor(f: &mut Frame, app: &mut App, area: Rect) -> Option<(u16, u16)> {
@@ -274,7 +277,11 @@ fn draw_editor(f: &mut Frame, app: &mut App, area: Rect) -> Option<(u16, u16)> {
         .border_style(Style::default().fg(border_color))
         .title(title_line);
     let editor = &mut app.tabs.active_mut().editor;
-    crate::highlight::draw_editor(f, editor, editor_block, area, focused)
+    let cursor = crate::highlight::draw_editor(f, editor, editor_block, area, focused);
+    app.hit.editor = area;
+    app.hit.editor_text = Block::bordered().inner(area);
+    app.hit.editor_scroll = editor.scroll_offset();
+    cursor
 }
 
 fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
@@ -335,6 +342,7 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
         block(format!(" Résultats {counts}"), focus == Focus::Results)
     };
     let mut area_table = outer.inner(area);
+    app.hit.results = area;
     f.render_widget(outer, area);
     if view == View::Dashboard {
         area_table = crate::charts::draw_dashboard_header(
@@ -404,12 +412,19 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
         .bg(Color::Cyan)
         .add_modifier(Modifier::BOLD)
         .remove_modifier(Modifier::REVERSED);
-    let table = Table::new(rows, vis.widths)
+    app.hit.grid = Rect { y: area.y + 1, height: area.height.saturating_sub(1), ..area };
+    app.hit.grid_cols = crate::mouse::table_columns(area, &vis.widths, 2)
+        .into_iter()
+        .zip(cols.iter().copied())
+        .map(|((a, b), c)| (a, b, c))
+        .collect();
+    let table = Table::new(rows, vis.widths.clone())
         .header(header)
         .column_spacing(2)
         .row_highlight_style(Style::default().add_modifier(Modifier::REVERSED))
         .cell_highlight_style(cell_style);
     f.render_stateful_widget(table, area, &mut tab.result_state);
+    app.hit.grid_offset = tab.result_state.offset();
     tab.edit.draw_overlay(f, area);
     tab.grid_view.draw_overlay(f, area, &tab.result);
     app.export.draw_overlay(f, area);

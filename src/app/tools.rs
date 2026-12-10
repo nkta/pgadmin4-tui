@@ -963,6 +963,7 @@ impl App {
             max_rows: self.max_rows,
             statement_timeout_s,
             lock_timeout_s,
+            mouse: self.mouse,
         });
     }
 
@@ -978,6 +979,7 @@ impl App {
             PrefsAction::Save(p) => {
                 self.theme.set_name(p.theme);
                 self.max_rows = p.max_rows;
+                self.mouse = p.mouse;
                 crate::prefs::set_session_timeouts(p.statement_timeout_s, p.lock_timeout_s);
                 self.status = match crate::prefs::save(
                     &p,

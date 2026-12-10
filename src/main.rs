@@ -35,6 +35,7 @@ mod insert;
 mod keymap;
 mod macros;
 mod maintenance;
+mod mouse;
 mod objects;
 mod objects2;
 mod pager;
@@ -109,8 +110,36 @@ fn main() -> Result<()> {
     res
 }
 
+/// Active ou coupe la capture de la souris par l'application.
+fn set_mouse_capture(on: bool) {
+    use ratatui::crossterm::event::{DisableMouseCapture, EnableMouseCapture};
+    let _ = if on {
+        ratatui::crossterm::execute!(std::io::stdout(), EnableMouseCapture)
+    } else {
+        ratatui::crossterm::execute!(std::io::stdout(), DisableMouseCapture)
+    };
+}
+
 fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut app::App) -> Result<()> {
+    // Suit la préférence `mouse` (modifiable en direct depuis F11).
+    let mut captured = false;
+    let res = run_loop(terminal, app, &mut captured);
+    if captured {
+        set_mouse_capture(false);
+    }
+    res
+}
+
+fn run_loop(
+    terminal: &mut ratatui::DefaultTerminal,
+    app: &mut app::App,
+    captured: &mut bool,
+) -> Result<()> {
     while !app.quit {
+        if app.mouse != *captured {
+            set_mouse_capture(app.mouse);
+            *captured = app.mouse;
+        }
         app.tick();
         terminal.draw(|f| ui::draw(f, app))?;
         // Délai court : permet d'animer l'indicateur et de récupérer les résultats.
@@ -118,11 +147,16 @@ fn run(terminal: &mut ratatui::DefaultTerminal, app: &mut app::App) -> Result<()
             match event::read()? {
                 Event::Key(key) if key.kind == KeyEventKind::Press => app.on_key(key),
                 Event::Paste(text) => app.on_paste(text),
+                Event::Mouse(m) => app.on_mouse(m),
                 _ => {}
             }
         }
         if let Some(cmd) = app.external.take() {
             // Suspend l'interface le temps de la commande (console psql), puis la rétablit.
+            if *captured {
+                set_mouse_capture(false);
+                *captured = false; // réactivée au tour suivant
+            }
             let _ = ratatui::crossterm::execute!(
                 std::io::stdout(),
                 ratatui::crossterm::event::DisableBracketedPaste

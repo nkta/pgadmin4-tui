@@ -4,7 +4,8 @@
 //! - thème de couleurs (`theme.toml`, clé `theme`) ;
 //! - nombre maximal de lignes chargées par résultat (`config.toml`, clé `max_rows`) ;
 //! - `statement_timeout` et `lock_timeout` en secondes (`config.toml`), appliqués
-//!   à l'ouverture des nouvelles connexions (`0` = aucun délai).
+//!   à l'ouverture des nouvelles connexions (`0` = aucun délai) ;
+//! - souris captée ou non (`config.toml`, clé `mouse`, activée par défaut).
 //!
 //! L'écriture passe par `toml_edit` : les commentaires et les serveurs sont conservés.
 
@@ -60,6 +61,7 @@ pub struct Prefs {
     pub max_rows: usize,
     pub statement_timeout_s: u64,
     pub lock_timeout_s: u64,
+    pub mouse: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -68,12 +70,25 @@ struct TimeoutsToml {
     statement_timeout: Option<u64>,
     #[serde(default)]
     lock_timeout: Option<u64>,
+    #[serde(default)]
+    mouse: Option<bool>,
 }
 
 /// Lit `statement_timeout` et `lock_timeout` (secondes) dans le texte de `config.toml`.
 pub fn parse_timeouts(toml_text: &str) -> (u64, u64) {
     let t: TimeoutsToml = toml::from_str(toml_text).unwrap_or_default();
     (t.statement_timeout.unwrap_or(0), t.lock_timeout.unwrap_or(0))
+}
+
+/// Lit `mouse` dans le texte de `config.toml` (vrai par défaut).
+pub fn parse_mouse(toml_text: &str) -> bool {
+    let t: TimeoutsToml = toml::from_str(toml_text).unwrap_or_default();
+    t.mouse.unwrap_or(true)
+}
+
+/// Lit `mouse` dans `config.toml` (vrai si absent ou illisible).
+pub fn load_mouse(config_path: &Path) -> bool {
+    parse_mouse(&std::fs::read_to_string(config_path).unwrap_or_default())
 }
 
 /// Charge les délais depuis `config.toml` et les active pour les connexions.
@@ -97,6 +112,11 @@ pub fn update_config_text(text: &str, prefs: &Prefs) -> Result<String> {
     set_int(&mut doc, "max_rows", prefs.max_rows as i64, crate::pager::DEFAULT_MAX_ROWS as i64);
     set_int(&mut doc, "statement_timeout", prefs.statement_timeout_s as i64, 0);
     set_int(&mut doc, "lock_timeout", prefs.lock_timeout_s as i64, 0);
+    if prefs.mouse {
+        doc.remove("mouse");
+    } else {
+        doc["mouse"] = toml_edit::value(false);
+    }
     Ok(doc.to_string())
 }
 
@@ -137,11 +157,12 @@ enum Field {
     MaxRows,
     StatementTimeout,
     LockTimeout,
+    Mouse,
 }
 
 impl Field {
-    const ALL: [Field; 4] =
-        [Field::Theme, Field::MaxRows, Field::StatementTimeout, Field::LockTimeout];
+    const ALL: [Field; 5] =
+        [Field::Theme, Field::MaxRows, Field::StatementTimeout, Field::LockTimeout, Field::Mouse];
 
     fn label(self) -> &'static str {
         match self {
@@ -149,6 +170,7 @@ impl Field {
             Field::MaxRows => "Lignes max. par résultat",
             Field::StatementTimeout => "Délai des requêtes (s)",
             Field::LockTimeout => "Délai des verrous (s)",
+            Field::Mouse => "Souris",
         }
     }
 
@@ -158,6 +180,7 @@ impl Field {
             Field::MaxRows => "au-delà, la grille s'arrête (pagination par 1 000)",
             Field::StatementTimeout => "statement_timeout, 0 = aucun · nouvelles connexions",
             Field::LockTimeout => "lock_timeout, 0 = aucun · nouvelles connexions",
+            Field::Mouse => "Espace pour changer · coupée : sélection de texte du terminal",
         }
     }
 }
@@ -184,6 +207,7 @@ struct State {
     original_theme: ThemeName,
     theme: ThemeName,
     numbers: [String; 3],
+    mouse: bool,
     focus: usize,
     error: Option<String>,
 }
@@ -202,6 +226,7 @@ impl PrefsPanel {
                 prefs.statement_timeout_s.to_string(),
                 prefs.lock_timeout_s.to_string(),
             ],
+            mouse: prefs.mouse,
             focus: 0,
             error: None,
         });
@@ -232,7 +257,10 @@ impl PrefsPanel {
                     all[if key.code == KeyCode::Right { (i + 1) % n } else { (i + n - 1) % n }];
                 return PrefsAction::PreviewTheme(st.theme);
             }
-            KeyCode::Char(c) if c.is_ascii_digit() && field != Field::Theme => {
+            KeyCode::Left | KeyCode::Right | KeyCode::Char(' ') if field == Field::Mouse => {
+                st.mouse = !st.mouse;
+            }
+            KeyCode::Char(c) if c.is_ascii_digit() && Self::is_number(field) => {
                 let s = &mut st.numbers[st.focus - 1];
                 if s == "0" {
                     s.clear();
@@ -242,18 +270,22 @@ impl PrefsPanel {
                 }
                 st.error = None;
             }
-            KeyCode::Backspace if field != Field::Theme => {
+            KeyCode::Backspace if Self::is_number(field) => {
                 st.numbers[st.focus - 1].pop();
                 st.error = None;
             }
             KeyCode::Char('u')
-                if key.modifiers.contains(KeyModifiers::CONTROL) && field != Field::Theme =>
+                if key.modifiers.contains(KeyModifiers::CONTROL) && Self::is_number(field) =>
             {
                 st.numbers[st.focus - 1].clear();
             }
             _ => {}
         }
         PrefsAction::None
+    }
+
+    fn is_number(field: Field) -> bool {
+        matches!(field, Field::MaxRows | Field::StatementTimeout | Field::LockTimeout)
     }
 
     fn submit(&mut self) -> PrefsAction {
@@ -274,7 +306,13 @@ impl PrefsPanel {
             st.error = Some("Les délais doivent être des entiers (secondes).".into());
             return PrefsAction::None;
         };
-        let prefs = Prefs { theme: st.theme, max_rows, statement_timeout_s, lock_timeout_s };
+        let prefs = Prefs {
+            theme: st.theme,
+            max_rows,
+            statement_timeout_s,
+            lock_timeout_s,
+            mouse: st.mouse,
+        };
         self.state = None;
         PrefsAction::Save(prefs)
     }
@@ -282,7 +320,7 @@ impl PrefsPanel {
     pub fn draw(&self, f: &mut Frame, area: Rect) {
         let Some(st) = &self.state else { return };
         let w = 76.min(area.width);
-        let h = 14.min(area.height);
+        let h = 16.min(area.height);
         let popup = Rect {
             x: area.x + (area.width - w) / 2,
             y: area.y + (area.height - h) / 2,
@@ -323,6 +361,15 @@ impl PrefsPanel {
                         [Span::styled(format!(" {} ", t.label()), style), Span::raw(" ")]
                     })
                     .collect::<Vec<_>>(),
+                Field::Mouse => {
+                    let style = if focused {
+                        Style::default().fg(Color::Black).bg(Color::Cyan)
+                    } else {
+                        Style::default().fg(Color::Yellow)
+                    };
+                    let v = if st.mouse { "[x] activée" } else { "[ ] coupée" };
+                    vec![Span::styled(format!(" {v} "), style)]
+                }
                 _ => {
                     let v = &st.numbers[i - 1];
                     let style = if focused {
@@ -377,6 +424,7 @@ mod tests {
             max_rows: 1234,
             statement_timeout_s: 30,
             lock_timeout_s: 0,
+            mouse: true,
         };
         let out = update_config_text(cfg, &prefs).unwrap();
         assert!(
@@ -427,6 +475,7 @@ mod tests {
             max_rows: 200_000,
             statement_timeout_s: 0,
             lock_timeout_s: 0,
+            mouse: true,
         });
         assert_eq!(p.on_key(key(KeyCode::Right)), PrefsAction::PreviewTheme(ThemeName::Clair));
         p.on_key(key(KeyCode::Down));
@@ -447,7 +496,8 @@ mod tests {
                 theme: ThemeName::Clair,
                 max_rows: 50,
                 statement_timeout_s: 15,
-                lock_timeout_s: 0
+                lock_timeout_s: 0,
+                mouse: true
             })
         );
         assert!(!p.is_open());
@@ -456,6 +506,7 @@ mod tests {
             max_rows: 1,
             statement_timeout_s: 0,
             lock_timeout_s: 0,
+            mouse: true,
         });
         p.on_key(key(KeyCode::Left));
         assert_eq!(p.on_key(key(KeyCode::Esc)), PrefsAction::Cancelled(ThemeName::Clair));

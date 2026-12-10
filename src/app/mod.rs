@@ -73,6 +73,7 @@ mod create_objects;
 mod debug;
 mod jobs;
 mod keys;
+mod mouse;
 mod node;
 mod query;
 mod session;
@@ -325,6 +326,10 @@ pub struct App {
     pub help: HelpPanel,
     /// Écran de préférences (F11).
     pub prefs: crate::prefs::PrefsPanel,
+    /// Zones cliquables du dernier dessin (souris).
+    pub hit: crate::mouse::HitMap,
+    /// Souris captée par l'application (préférence F11, clé `mouse`).
+    pub mouse: bool,
     pub viewer: CellViewer,
     pub transactions: TxManager,
     pub pager_prompt: PagerPrompt,
@@ -411,6 +416,8 @@ impl App {
             complete: CompletionState::new(),
             help: HelpPanel::default(),
             prefs: crate::prefs::PrefsPanel::default(),
+            hit: Default::default(),
+            mouse: crate::prefs::load_mouse(&crate::config::path()),
             debugger: None,
             pgagent: None,
             viewer: CellViewer::default(),

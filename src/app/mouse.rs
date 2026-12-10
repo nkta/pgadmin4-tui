@@ -1,0 +1,193 @@
+//! Souris (lot 21, étape 1) : clics et molette traduits en actions existantes.
+//!
+//! - clic : focus du panneau visé ; sélection d'un nœud, d'un onglet, d'une cellule ;
+//!   curseur placé dans l'éditeur ;
+//! - clic sur la flèche ▸/▾ d'un nœud : déplier ou replier ;
+//! - double-clic : arbre comme `Entrée` (déplier ou aperçu) ; grille comme `v` (voir la valeur),
+//!   ou `Entrée` dans une liste de dépendances ou un schema diff ;
+//! - molette : défile l'arbre, l'éditeur, la grille, ou la fenêtre d'aide/liste ouverte.
+//!
+//! Les autres fenêtres (formulaires…) ignorent la souris pour l'instant.
+
+use ratatui::crossterm::event::{
+    KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
+use ratatui_textarea::CursorMove;
+
+use super::*;
+use crate::mouse::{WHEEL_STEP, contains};
+
+impl App {
+    pub fn on_mouse(&mut self, ev: MouseEvent) {
+        if !self.mouse {
+            return;
+        }
+        match ev.kind {
+            MouseEventKind::Down(MouseButton::Left) => self.on_click(ev.column, ev.row),
+            MouseEventKind::ScrollUp => self.on_wheel(ev.column, ev.row, false),
+            MouseEventKind::ScrollDown => self.on_wheel(ev.column, ev.row, true),
+            _ => {}
+        }
+    }
+
+    /// Une fenêtre (modale ou panneau plein écran) est ouverte par-dessus l'écran principal.
+    fn overlay_open(&self) -> bool {
+        let tab = self.tabs.active();
+        self.help.open
+            || self.prefs.is_open()
+            || self.pgagent.is_some()
+            || self.debugger.is_some()
+            || self.paste.is_some()
+            || self.macros.is_open()
+            || self.files.is_open()
+            || self.transactions.is_open()
+            || self.ssh_host_key.is_open()
+            || self.auth.is_open()
+            || self.forms.is_open()
+            || self.alter_is_open()
+            || self.servers_panel.is_open()
+            || self.grant.is_open()
+            || self.import.is_open()
+            || self.maintenance.is_open()
+            || self.schema_diff.is_open()
+            || self.backup.is_open()
+            || self.tabs.is_confirming_close()
+            || self.favorites.open
+            || self.history.open
+            || self.search.open
+            || tab.edit.is_modal()
+            || self.explain.open
+            || self.erd.open
+            || self.sessions.is_open()
+            || self.export.is_modal()
+            || tab.grid_view.is_modal()
+            || self.pager_prompt.is_open()
+            || self.viewer.is_open()
+    }
+
+    /// Fenêtres où la molette a un sens (listes et textes défilants) : ↑/↓.
+    fn overlay_scrolls(&self) -> bool {
+        self.help.open
+            || self.viewer.is_open()
+            || self.history.open
+            || self.favorites.open
+            || self.search.open
+            || self.explain.open
+            || self.sessions.is_open()
+    }
+
+    fn on_click(&mut self, x: u16, y: u16) {
+        if self.overlay_open() {
+            return;
+        }
+        let double = self.hit.is_double_click(x, y);
+        self.complete.close();
+        if contains(self.hit.tree, x, y) {
+            self.click_tree(x, y, double);
+        } else if contains(self.hit.tabbar, x, y) {
+            if let Some(i) = self.hit.tab_at(x)
+                && self.tabs.select_one_based(i + 1)
+            {
+                self.after_tab_switch();
+            }
+        } else if contains(self.hit.editor, x, y) {
+            self.focus = Focus::Editor;
+            if contains(self.hit.editor_text, x, y) {
+                let (top_row, top_col) = self.hit.editor_scroll;
+                let row = top_row + (y - self.hit.editor_text.y);
+                let col = top_col + (x - self.hit.editor_text.x);
+                let editor = &mut self.tabs.active_mut().editor;
+                editor.cancel_selection();
+                editor.move_cursor(CursorMove::Jump(row, col));
+            }
+        } else if contains(self.hit.results, x, y) {
+            self.focus = Focus::Results;
+            self.click_grid(x, y, double);
+        }
+    }
+
+    fn click_tree(&mut self, x: u16, y: u16, double: bool) {
+        self.focus = Focus::Tree;
+        let idx = self.hit.tree_offset + (y - self.hit.tree.y) as usize;
+        let Some(node) = self.nodes.get(idx) else { return };
+        // Flèche ▸/▾ : deux colonnes après l'indentation.
+        let arrow_x = self.hit.tree.x + 2 * node.depth as u16;
+        let on_arrow = !node.kind.is_leaf() && (arrow_x..arrow_x + 2).contains(&x);
+        let expanded = node.expanded;
+        self.selected = idx;
+        if on_arrow {
+            if expanded {
+                self.collapse_or_parent();
+            } else {
+                self.expand();
+            }
+        } else if double {
+            self.press(KeyCode::Enter);
+        }
+    }
+
+    fn click_grid(&mut self, x: u16, y: u16, double: bool) {
+        if !contains(self.hit.grid, x, y) {
+            return;
+        }
+        let row = self.hit.grid_offset + (y - self.hit.grid.y) as usize;
+        let col = self.hit.grid_col_at(x);
+        let tab = self.tabs.active_mut();
+        if row >= tab.grid_view.visible_len(&tab.result) {
+            return;
+        }
+        tab.result_state.select(Some(row));
+        if let Some(c) = col {
+            tab.edit.selected_col = c;
+        }
+        if double && col.is_some() {
+            // Liste de dépendances ou schema diff : `Entrée` navigue ; sinon `v` ouvre la valeur.
+            let tab = self.tabs.active();
+            let navigable = tab.depends.is_some() || tab.schema_diff.is_some();
+            if navigable && self.view == View::Query {
+                self.press(KeyCode::Enter);
+            } else {
+                self.press(KeyCode::Char('v'));
+            }
+        }
+    }
+
+    fn on_wheel(&mut self, x: u16, y: u16, down: bool) {
+        let key = if down { KeyCode::Down } else { KeyCode::Up };
+        if self.overlay_open() {
+            if self.overlay_scrolls() {
+                for _ in 0..WHEEL_STEP {
+                    self.on_key(KeyEvent::new(key, KeyModifiers::NONE));
+                }
+            }
+            return;
+        }
+        self.complete.close();
+        if contains(self.hit.tree, x, y) {
+            let last = self.nodes.len().saturating_sub(1);
+            self.selected = if down {
+                (self.selected + WHEEL_STEP).min(last)
+            } else {
+                self.selected.saturating_sub(WHEEL_STEP)
+            };
+        } else if contains(self.hit.editor, x, y) {
+            let step = WHEEL_STEP as i16;
+            self.tabs.active_mut().editor.scroll((if down { step } else { -step }, 0));
+        } else if contains(self.hit.results, x, y) {
+            let tab = self.tabs.active_mut();
+            let n = tab.grid_view.visible_len(&tab.result);
+            if n == 0 {
+                return;
+            }
+            let sel = tab.result_state.selected().unwrap_or(0);
+            let sel =
+                if down { (sel + WHEEL_STEP).min(n - 1) } else { sel.saturating_sub(WHEEL_STEP) };
+            tab.result_state.select(Some(sel));
+        }
+    }
+
+    /// Envoie une touche au panneau qui a le focus (même chemin que le clavier).
+    fn press(&mut self, code: KeyCode) {
+        self.on_key(KeyEvent::new(code, KeyModifiers::NONE));
+    }
+}
