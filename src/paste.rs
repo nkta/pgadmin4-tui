@@ -16,7 +16,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Cell, Clear, Paragraph, Row, Table};
+use ratatui::widgets::{Block, BorderType, Cell, Paragraph, Row, Table};
 
 use crate::db::Db;
 use crate::edit::{EditTarget, qualified_table};
@@ -272,7 +272,7 @@ fn centered(area: Rect, w: u16, h: u16) -> Rect {
 
 pub fn draw(f: &mut Frame, dlg: &PasteDialog, area: Rect) {
     let popup = centered(area, area.width.saturating_sub(6), 20);
-    f.render_widget(Clear, popup);
+    crate::mouse::popup(f, popup);
     let outer = Block::bordered()
         .border_type(BorderType::Thick)
         .border_style(Style::default().fg(Color::Cyan))

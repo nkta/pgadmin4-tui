@@ -9,7 +9,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
+use ratatui::widgets::{Block, BorderType, Paragraph};
 
 use crate::app::{Focus, View};
 
@@ -125,6 +125,16 @@ pub const SHORTCUTS: &[Shortcut] = &[
         group: HelpGroup::Global,
         keys: "Souris : double-clic",
         description: "Arbre : comme Entrée ; grille : voir la valeur de la cellule",
+    },
+    Shortcut {
+        group: HelpGroup::Global,
+        keys: "Souris : glisser un bord",
+        description: "Bord droit de l'arbre ou bord bas de l'éditeur : redimensionner les panneaux",
+    },
+    Shortcut {
+        group: HelpGroup::Global,
+        keys: "Souris : fenêtres",
+        description: "Clic sur un champ, une case, un choix ou une ligne de liste ; double-clic = Entrée ; clic dehors ferme aide, listes et visionneuse",
     },
     Shortcut {
         group: HelpGroup::Global,
@@ -952,7 +962,7 @@ pub fn draw(f: &mut Frame, help: &mut HelpPanel, area: Rect) {
     if area.width < 10 || area.height < 5 {
         return;
     }
-    f.render_widget(Clear, area);
+    crate::mouse::popup(f, area);
 
     let rows = build_rows(&help.filter);
     let matched_entries = entry_count(&rows);

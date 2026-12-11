@@ -583,7 +583,7 @@ impl ImportPanel {
             width: w,
             height: h,
         };
-        f.render_widget(Clear, popup);
+        crate::mouse::popup(f, popup);
 
         let border_color = if self.error.is_some() {
             Color::Red

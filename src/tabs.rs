@@ -14,7 +14,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, TableState};
+use ratatui::widgets::{Block, BorderType, Paragraph, TableState};
 use ratatui_textarea::TextArea;
 
 use crate::db::QueryResult;
@@ -1005,7 +1005,7 @@ pub fn draw_close_confirm(f: &mut Frame, manager: &TabManager, area: Rect) {
     if popup.width < 6 || popup.height < 3 {
         return;
     }
-    f.render_widget(Clear, popup);
+    crate::mouse::popup(f, popup);
     let block = Block::bordered()
         .border_type(BorderType::Thick)
         .border_style(Style::default().fg(Color::Yellow))

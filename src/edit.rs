@@ -12,7 +12,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
+use ratatui::widgets::{Block, BorderType, Paragraph};
 use ratatui_textarea::{CursorMove, TextArea};
 
 use crate::db::{Db, QueryResult};
@@ -453,7 +453,7 @@ impl GridEdit {
                 if popup.width < 4 || popup.height < 3 {
                     return;
                 }
-                f.render_widget(Clear, popup);
+                crate::mouse::popup(f, popup);
                 let title = if ed.is_null {
                     format!(" Éditer « {} » [NULL] ", ed.col_name)
                 } else {
@@ -491,7 +491,7 @@ impl GridEdit {
                 if popup.width < 4 || popup.height < 3 {
                     return;
                 }
-                f.render_widget(Clear, popup);
+                crate::mouse::popup(f, popup);
                 let block = Block::bordered()
                     .border_type(BorderType::Thick)
                     .border_style(Style::default().fg(Color::Red))

@@ -15,7 +15,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Paragraph, Wrap};
 
 use crate::dashboard::Tab;
 use crate::db::{Db, QueryResult};
@@ -695,7 +695,7 @@ fn draw_confirm(f: &mut Frame, area: Rect, signal: SessionSignal, summary: &Sess
     if popup.width < 12 || popup.height < 6 {
         return;
     }
-    f.render_widget(Clear, popup);
+    crate::mouse::popup(f, popup);
 
     let (title, border_color, question) = match signal {
         SessionSignal::Cancel => (
@@ -747,7 +747,7 @@ fn draw_detail(f: &mut Frame, area: Rect, detail: &SessionDetail, scroll: u16) {
     if popup.width < 20 || popup.height < 10 {
         return;
     }
-    f.render_widget(Clear, popup);
+    crate::mouse::popup(f, popup);
 
     let title = if detail.is_own_session {
         format!(" Détail de la session · PID {} [session TUI] ", detail.pid)

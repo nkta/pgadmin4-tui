@@ -18,7 +18,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Row, Table, TableState, Wrap};
+use ratatui::widgets::{Block, BorderType, Paragraph, Row, Table, TableState, Wrap};
 use serde_json::{Map, Value};
 
 use crate::db::Db;
@@ -1162,7 +1162,7 @@ impl ExplainPanel {
 /// Dessine le panneau du plan d'exécution en surimpression centrée dans `area`.
 pub fn draw(f: &mut Frame, panel: &mut ExplainPanel, area: Rect) {
     let popup = centered_rect(area, 96, 88);
-    f.render_widget(Clear, popup);
+    crate::mouse::popup(f, popup);
 
     let Some(plan) = panel.plan.as_ref() else {
         return;
@@ -1562,7 +1562,7 @@ fn draw_node_detail(
     outer_area: Rect,
 ) {
     let modal = centered_rect(outer_area, 86, 84);
-    f.render_widget(Clear, modal);
+    crate::mouse::popup(f, modal);
 
     let title = format!(" Détail du nœud · {} ", node.display_label());
     let help = " ↑↓/jk/PgUp/PgDn : défiler · Échap / Entrée : retour ";

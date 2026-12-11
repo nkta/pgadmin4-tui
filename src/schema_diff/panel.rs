@@ -290,7 +290,7 @@ impl SchemaDiffModal {
     /// Dessine la modale centrée de sélection de cible Schema Diff.
     pub fn draw(&self, f: &mut Frame, area: Rect) {
         let popup = centered_rect(area, 82, 72);
-        f.render_widget(Clear, popup);
+        crate::mouse::popup(f, popup);
 
         let outer = Block::bordered()
             .border_type(BorderType::Rounded)

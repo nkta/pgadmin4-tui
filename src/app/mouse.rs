@@ -1,4 +1,4 @@
-//! Souris (lot 21, étape 1) : clics et molette traduits en actions existantes.
+//! Souris (lots 21-22) : clics et molette traduits en actions existantes.
 //!
 //! - clic : focus du panneau visé ; sélection d'un nœud, d'un onglet, d'une cellule ;
 //!   curseur placé dans l'éditeur ;
@@ -7,7 +7,13 @@
 //!   ou `Entrée` dans une liste de dépendances ou un schema diff ;
 //! - molette : défile l'arbre, l'éditeur, la grille, ou la fenêtre d'aide/liste ouverte.
 //!
-//! Les autres fenêtres (formulaires…) ignorent la souris pour l'instant.
+//! - glisser le bord droit de l'arbre ou le bord bas de l'éditeur : redimensionne.
+//!
+//! Fenêtres (lot 22) :
+//! - clic sur un champ noté au dessin : `Tab` jusqu'à lui, puis sa touche (case, choix) ;
+//! - clic sur un élément de liste : `↑`/`↓` jusqu'à lui ; double-clic : `Entrée` ;
+//! - clic hors d'une fenêtre légère (aide, listes, visionneuse) : `Échap`.
+//!   Les formulaires restent ouverts, pour ne pas perdre une saisie.
 
 use ratatui::crossterm::event::{
     KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
@@ -15,7 +21,7 @@ use ratatui::crossterm::event::{
 use ratatui_textarea::CursorMove;
 
 use super::*;
-use crate::mouse::{WHEEL_STEP, contains};
+use crate::mouse::{Split, WHEEL_STEP, contains};
 
 impl App {
     pub fn on_mouse(&mut self, ev: MouseEvent) {
@@ -24,6 +30,13 @@ impl App {
         }
         match ev.kind {
             MouseEventKind::Down(MouseButton::Left) => self.on_click(ev.column, ev.row),
+            MouseEventKind::Drag(MouseButton::Left) => {
+                if let Some(split) = self.hit.drag {
+                    let (main, right) = (self.hit.main, self.hit.right);
+                    self.layout.drag(split, main, right, ev.column, ev.row);
+                }
+            }
+            MouseEventKind::Up(MouseButton::Left) => self.hit.drag = None,
             MouseEventKind::ScrollUp => self.on_wheel(ev.column, ev.row, false),
             MouseEventKind::ScrollDown => self.on_wheel(ev.column, ev.row, true),
             _ => {}
@@ -76,13 +89,30 @@ impl App {
             || self.sessions.is_open()
     }
 
+    /// Fenêtres légères (lecture, listes) : un clic à l'extérieur les ferme (`Échap`).
+    fn overlay_light(&self) -> bool {
+        self.help.open
+            || self.viewer.is_open()
+            || self.history.open
+            || self.favorites.open
+            || self.search.open
+            || self.explain.open
+            || self.sessions.is_open()
+            || self.macros.is_open()
+    }
+
     fn on_click(&mut self, x: u16, y: u16) {
+        let double = self.hit.is_double_click(x, y);
         if self.overlay_open() {
+            self.click_overlay(x, y, double);
             return;
         }
-        let double = self.hit.is_double_click(x, y);
         self.complete.close();
-        if contains(self.hit.tree, x, y) {
+        if contains(self.hit.vsplit, x, y) {
+            self.hit.drag = Some(Split::Tree);
+        } else if contains(self.hit.hsplit, x, y) {
+            self.hit.drag = Some(Split::Editor);
+        } else if contains(self.hit.tree, x, y) {
             self.click_tree(x, y, double);
         } else if contains(self.hit.tabbar, x, y) {
             if let Some(i) = self.hit.tab_at(x)
@@ -103,6 +133,35 @@ impl App {
         } else if contains(self.hit.results, x, y) {
             self.focus = Focus::Results;
             self.click_grid(x, y, double);
+        }
+    }
+
+    /// Clic dans une fenêtre ouverte : champ, élément de liste, ou fermeture si à l'extérieur.
+    fn click_overlay(&mut self, x: u16, y: u16, double: bool) {
+        let o = self.hit.overlay.clone();
+        if !o.inside(x, y) {
+            if self.overlay_light() && !o.popups.is_empty() {
+                self.press(KeyCode::Esc);
+            }
+            return;
+        }
+        if let Some(z) = o.field_at(x, y) {
+            for _ in 0..o.tabs_to(z.pos) {
+                self.press(KeyCode::Tab);
+            }
+            if let Some(k) = z.act {
+                for _ in 0..z.times {
+                    self.press(k);
+                }
+            }
+        } else if let (Some(i), Some(l)) = (o.list_row_at(x, y), o.list) {
+            let key = if i > l.selected { KeyCode::Down } else { KeyCode::Up };
+            for _ in 0..i.abs_diff(l.selected) {
+                self.press(key);
+            }
+            if double {
+                self.press(KeyCode::Enter);
+            }
         }
     }
 
@@ -155,7 +214,7 @@ impl App {
     fn on_wheel(&mut self, x: u16, y: u16, down: bool) {
         let key = if down { KeyCode::Down } else { KeyCode::Up };
         if self.overlay_open() {
-            if self.overlay_scrolls() {
+            if self.overlay_scrolls() || self.hit.overlay.list.is_some() {
                 for _ in 0..WHEEL_STEP {
                     self.on_key(KeyEvent::new(key, KeyModifiers::NONE));
                 }

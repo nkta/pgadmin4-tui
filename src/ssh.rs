@@ -31,7 +31,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Paragraph, Wrap};
 use russh::client::{
     self, AuthResult, Config as RusshConfig, Handle, Handler, KeyboardInteractiveAuthResponse,
 };
@@ -574,7 +574,7 @@ pub fn draw_host_key_modal(f: &mut Frame, modal: &HostKeyModal, area: Rect) {
     let y = area.y + (area.height.saturating_sub(h)) / 2;
     let rect = Rect { x, y, width: w, height: h };
 
-    f.render_widget(Clear, rect);
+    crate::mouse::popup(f, rect);
     let block = Block::bordered()
         .border_type(BorderType::Double)
         .border_style(Style::default().fg(Color::Yellow))

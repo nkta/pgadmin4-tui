@@ -330,6 +330,8 @@ pub struct App {
     pub hit: crate::mouse::HitMap,
     /// Souris captée par l'application (préférence F11, clé `mouse`).
     pub mouse: bool,
+    /// Taille des panneaux (séparateurs glissés à la souris).
+    pub layout: crate::mouse::PanelLayout,
     pub viewer: CellViewer,
     pub transactions: TxManager,
     pub pager_prompt: PagerPrompt,
@@ -417,6 +419,7 @@ impl App {
             help: HelpPanel::default(),
             prefs: crate::prefs::PrefsPanel::default(),
             hit: Default::default(),
+            layout: Default::default(),
             mouse: crate::prefs::load_mouse(&crate::config::path()),
             debugger: None,
             pgagent: None,

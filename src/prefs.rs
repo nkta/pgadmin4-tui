@@ -18,7 +18,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
+use ratatui::widgets::{Block, BorderType, Borders, Paragraph};
 use serde::Deserialize;
 
 use crate::theme::ThemeName;
@@ -327,7 +327,7 @@ impl PrefsPanel {
             width: w,
             height: h,
         };
-        f.render_widget(Clear, popup);
+        crate::mouse::popup(f, popup);
         let block = Block::default()
             .borders(Borders::ALL)
             .border_type(BorderType::Thick)
@@ -399,6 +399,35 @@ impl PrefsPanel {
         }
         let [body, help] =
             Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(inner);
+        // Souris : une ligne par champ (plus sa ligne d'aide), valeurs cliquables.
+        crate::mouse::fields(st.focus, Field::ALL.len());
+        let value_x = body.x + 28;
+        for (i, field) in Field::ALL.iter().enumerate() {
+            let y = body.y + 1 + 2 * i as u16;
+            if y + 1 >= body.bottom() {
+                break;
+            }
+            crate::mouse::field(Rect { y, height: 2, ..body }, i, None);
+            match field {
+                Field::Theme => {
+                    let all = ThemeName::ALL;
+                    let cur = all.iter().position(|t| *t == st.theme).unwrap_or(0);
+                    let mut x = value_x;
+                    for (j, t) in all.iter().enumerate() {
+                        let w = t.label().chars().count() as u16 + 2;
+                        let n = (j + all.len() - cur) % all.len();
+                        let r = Rect::new(x, y, w, 1).intersection(body);
+                        crate::mouse::field_n(r, i, Some(KeyCode::Right), n);
+                        x += w + 1;
+                    }
+                }
+                Field::Mouse => {
+                    let r = Rect::new(value_x, y, 14, 1).intersection(body);
+                    crate::mouse::field(r, i, Some(KeyCode::Char(' ')));
+                }
+                _ => {}
+            }
+        }
         f.render_widget(Paragraph::new(lines), body);
         f.render_widget(
             Paragraph::new("↑/↓ champ · ←/→ thème · Entrée enregistrer · Échap annuler")

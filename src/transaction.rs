@@ -45,7 +45,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Paragraph, Wrap};
 
 use crate::db::{Db, QueryResult};
 use crate::tabs::{ConnKey, TabId};
@@ -1040,7 +1040,7 @@ impl TxManager {
         if popup.width < 10 || popup.height < 4 {
             return;
         }
-        f.render_widget(Clear, popup);
+        crate::mouse::popup(f, popup);
         let block = Block::bordered()
             .border_type(BorderType::Thick)
             .border_style(Style::default().fg(border_color))

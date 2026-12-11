@@ -20,7 +20,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
+use ratatui::widgets::{Block, BorderType, Paragraph};
 use ratatui_textarea::{CursorMove, TextArea};
 
 use crate::db::QueryResult;
@@ -257,7 +257,7 @@ impl GridExport {
                 if popup.width < 6 || popup.height < 3 {
                     return;
                 }
-                f.render_widget(Clear, popup);
+                crate::mouse::popup(f, popup);
 
                 let current_path = prompt.input.lines().join("");
                 let title = match ExportFormat::from_path(Path::new(current_path.trim())) {
@@ -313,7 +313,7 @@ impl GridExport {
                 if popup.width < 6 || popup.height < 3 {
                     return;
                 }
-                f.render_widget(Clear, popup);
+                crate::mouse::popup(f, popup);
                 let block = Block::bordered()
                     .border_type(BorderType::Thick)
                     .border_style(Style::default().fg(Color::Yellow))

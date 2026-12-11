@@ -419,3 +419,80 @@ fn souris_coupee_dans_config() {
     t.send("q");
     t.wait_exit();
 }
+
+// ---------- Souris dans les fenêtres (lot 22) ----------
+
+/// Colonne du premier `┓` de la ligne 0 (bord droit de l'arbre).
+fn tree_right_edge(t: &Tui) -> u16 {
+    let line = t.screen().lines().next().unwrap_or_default().to_string();
+    line.chars().position(|c| c == '┓' || c == '┐').expect("bord de l'arbre") as u16
+}
+
+#[test]
+fn souris_redimensionner_l_arbre_et_l_editeur() {
+    let mut t = Tui::start_in(tui::TempDir::new());
+    t.wait_for("🖧 local");
+    let x = tree_right_edge(&t);
+    t.drag(x, 10, x + 20, 10);
+    t.wait_until("arbre élargi", |_| tree_right_edge(&t) >= x + 18);
+    // Bord bas de l'éditeur : ligne du coin `└` sous « Requête ».
+    let (rx, ry) = t.locate("Requête");
+    let bottom = |s: &str| {
+        s.lines().enumerate().skip(ry as usize + 1).find(|(_, l)| l.contains('└')).map(|(i, _)| i)
+    };
+    let y = bottom(&t.screen()).expect("bas de l'éditeur") as u16;
+    t.drag(rx, y, rx, y + 8);
+    t.wait_until("éditeur agrandi", |s| bottom(s).is_some_and(|b| b as u16 >= y + 6));
+}
+
+#[test]
+fn souris_preferences_et_aide() {
+    let mut t = Tui::start_in(tui::TempDir::new());
+    t.wait_for("🖧 local");
+    t.send("\x1b[23~"); // F11
+    t.wait_for("Préférences (F11)");
+    let (x, y) = t.locate("[x] activée");
+    t.click(x + 1, y);
+    t.wait_for("[ ] coupée");
+    t.send(key::ESC);
+    t.wait_gone("Préférences (F11)");
+    // Historique (F3) : un clic hors de la fenêtre la ferme.
+    t.send(key::F3);
+    t.wait_for("Historique des requêtes");
+    t.click(1, tui::ROWS - 1);
+    t.wait_gone("Historique des requêtes");
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn souris_formulaire_nouvelle_table() {
+    reset_schema();
+    let mut t = connected();
+    t.open_tree(&["demo", "e2e", "Tables"]);
+    t.send("n");
+    t.wait_for("Nouvelle table");
+    t.type_text("souris_t");
+    // Clic dans la cellule du nom de colonne, puis dans celle du type.
+    let (x, y) = t.locate("colonne");
+    t.click(x, y);
+    t.type_text("id");
+    let (x, y) = t.locate("bigint, text");
+    t.click(x, y);
+    t.type_text("integer");
+    // Case PK de la première colonne : sous l'en-tête « PK ».
+    let s = t.screen();
+    let (hy, line) = s
+        .lines()
+        .enumerate()
+        .find(|(_, l)| l.contains("NOT NULL") && l.contains("DEFAULT"))
+        .expect("en-tête");
+    let px = line.find(" PK").map(|b| line[..b].chars().count() + 1).expect("PK") as u16;
+    t.click(px, hy as u16 + 1);
+    t.wait_for("PRIMARY KEY (id)");
+    t.send(key::CTRL_S);
+    t.wait_gone("Nouvelle table");
+    assert_eq!(
+        sql_value("SELECT to_regclass('e2e.souris_t')::text").as_deref(),
+        Some("e2e.souris_t")
+    );
+}

@@ -24,7 +24,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, List, ListItem, ListState, Paragraph, Wrap};
 use ratatui_textarea::{CursorMove, TextArea};
 use serde::{Deserialize, Serialize};
 
@@ -588,7 +588,7 @@ pub fn draw(f: &mut Frame, mgr: &mut MacroManager, area: Rect) {
     }
 
     let popup = centered_rect(82, 78, area);
-    f.render_widget(Clear, popup);
+    crate::mouse::popup(f, popup);
 
     let title = if mgr.dirty { " Macros SQL (*) — Alt+0 " } else { " Macros SQL — Alt+0 " };
 
@@ -653,6 +653,8 @@ fn draw_list_mode(f: &mut Frame, mgr: &MacroManager, area: Rect) {
     let mut state = ListState::default();
     state.select(Some(mgr.selected));
     f.render_stateful_widget(list, cols[0], &mut state);
+    let inner = Block::bordered().inner(cols[0]);
+    crate::mouse::list(inner, state.offset(), mgr.selected, mgr.slots.len());
 
     // Volet droit : aperçu SQL coloré de la macro sélectionnée.
     let preview_title = match &mgr.slots[mgr.selected] {

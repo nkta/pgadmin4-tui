@@ -12,7 +12,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Paragraph, Wrap};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
 
 use crate::config::Server;
@@ -621,7 +621,7 @@ impl DebugPanel {
     }
 
     pub fn draw(&mut self, f: &mut Frame, area: Rect) {
-        f.render_widget(Clear, area);
+        crate::mouse::popup(f, area);
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
             .title(format!(" Débogueur · {} ", self.title))

@@ -445,7 +445,7 @@ impl ErdPanel {
 
 /// Dessine la vue plein écran « Diagramme ERD ».
 pub fn draw(f: &mut Frame, panel: &mut ErdPanel, area: Rect) {
-    f.render_widget(Clear, area);
+    crate::mouse::popup(f, area);
 
     let title = match panel.diagram.as_ref() {
         Some(d) => {

@@ -26,7 +26,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Paragraph, Wrap};
 
 use crate::db::{Db, PgNotice, QueryResult};
 use crate::templates::Templates;
@@ -998,7 +998,7 @@ impl MaintenanceState {
         let desired_w = area.width.saturating_sub(4).clamp(52, 88);
         let popup = centered_rect(desired_w, desired_h.max(14), area);
 
-        f.render_widget(Clear, popup);
+        crate::mouse::popup(f, popup);
 
         let title = format!(
             " Maintenance — {} (PostgreSQL {}) ",

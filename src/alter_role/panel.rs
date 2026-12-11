@@ -131,7 +131,7 @@ impl AlterRolePanel {
             PanelState::DropRole(form) => (72, 46, form.title(), Color::LightRed),
         };
         let popup = centered_rect(area, pct_w, pct_h);
-        f.render_widget(Clear, popup);
+        crate::mouse::popup(f, popup);
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
             .title(title)

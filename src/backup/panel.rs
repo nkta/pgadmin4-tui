@@ -1023,7 +1023,7 @@ pub(super) fn draw_backup_form(f: &mut Frame, form: &mut BackupFormState, area: 
     if popup.width < 20 || popup.height < 8 {
         return;
     }
-    f.render_widget(Clear, popup);
+    crate::mouse::popup(f, popup);
 
     let title = format!(" Sauvegarde ({}) — {} ", form.server.name, form.target.display());
     let border_color = if form.error.is_some() || form.confirm_overwrite.is_some() {
@@ -1247,7 +1247,7 @@ pub(super) fn draw_restore_form(f: &mut Frame, form: &mut RestoreFormState, area
     if popup.width < 20 || popup.height < 8 {
         return;
     }
-    f.render_widget(Clear, popup);
+    crate::mouse::popup(f, popup);
 
     let title = format!(" Restauration ({}) — Base « {} » ", form.server.name, form.db);
     let border_color =
@@ -1541,7 +1541,7 @@ pub(super) fn draw_running_panel(f: &mut Frame, view: &mut ProcessView, area: Re
     if popup.width < 16 || popup.height < 8 {
         return;
     }
-    f.render_widget(Clear, popup);
+    crate::mouse::popup(f, popup);
 
     let (title, border_color) = match &view.state {
         RunState::Running { cancelling, .. } => {
@@ -1765,7 +1765,7 @@ pub(super) fn draw_confirm_dialog(f: &mut Frame, parent: Rect, title: &str, line
     if popup.width < 12 || popup.height < 3 {
         return;
     }
-    f.render_widget(Clear, popup);
+    crate::mouse::popup(f, popup);
     let block = Block::bordered()
         .border_type(BorderType::Thick)
         .border_style(Style::default().fg(Color::Yellow))

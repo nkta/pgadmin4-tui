@@ -11,7 +11,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Paragraph, Wrap};
 use ratatui_textarea::TextArea;
 
 use crate::config::Server;
@@ -410,7 +410,7 @@ impl Form {
     }
 
     fn draw(&mut self, f: &mut Frame, area: Rect) {
-        f.render_widget(Clear, area);
+        crate::mouse::popup(f, area);
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
             .title(format!(" {} ", self.title()))
@@ -991,7 +991,7 @@ impl PgAgentPanel {
     // ---------- Affichage ----------
 
     pub fn draw(&mut self, f: &mut Frame, area: Rect) {
-        f.render_widget(Clear, area);
+        crate::mouse::popup(f, area);
         let block = Block::bordered()
             .border_type(BorderType::Rounded)
             .title(format!(" pgAgent · {} · base {} ", self.server_name, self.dbname))
@@ -1418,7 +1418,7 @@ fn trunc(s: &str, n: usize) -> String {
 }
 
 fn draw_runs(f: &mut Frame, area: Rect, run: &Run, steps: &[StepRun], scroll: u16) {
-    f.render_widget(Clear, area);
+    crate::mouse::popup(f, area);
     let b = Block::bordered()
         .border_type(BorderType::Rounded)
         .title(format!(

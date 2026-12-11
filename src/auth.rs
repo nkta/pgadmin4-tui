@@ -26,7 +26,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
+use ratatui::widgets::{Block, BorderType, Paragraph};
 use tokio_postgres::error::SqlState;
 
 use crate::config::Server;
@@ -976,7 +976,7 @@ pub fn draw(f: &mut Frame, auth: &AuthState, area: Rect) {
         return;
     }
 
-    f.render_widget(Clear, popup);
+    crate::mouse::popup(f, popup);
 
     let border_color = if prompt.is_error { Color::Yellow } else { Color::Cyan };
     let block = Block::bordered()

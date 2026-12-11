@@ -22,7 +22,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Paragraph};
+use ratatui::widgets::{Block, BorderType, List, ListItem, ListState, Paragraph};
 use ratatui_textarea::{CursorMove, TextArea};
 
 /// Nombre maximal de suggestions de complétion affichées simultanément dans l'invite.
@@ -745,7 +745,7 @@ fn draw_prompt(f: &mut Frame, prompt: &mut PathPrompt, area: Rect) {
     if popup.width < 8 || popup.height < 3 {
         return;
     }
-    f.render_widget(Clear, popup);
+    crate::mouse::popup(f, popup);
 
     let title = match prompt.kind {
         PromptKind::Open => " Ouvrir un fichier SQL ",
@@ -839,7 +839,7 @@ fn draw_confirm(f: &mut Frame, area: Rect, title: &str, question: String, hint: 
     if popup.width < 8 || popup.height < 3 {
         return;
     }
-    f.render_widget(Clear, popup);
+    crate::mouse::popup(f, popup);
     let block = Block::bordered()
         .border_type(BorderType::Thick)
         .border_style(Style::default().fg(Color::Yellow))

@@ -168,6 +168,13 @@ impl Tui {
         self.send(&format!("{press}{press}"));
     }
 
+    /// Glisser avec le bouton gauche de (x0, y0) à (x1, y1).
+    pub fn drag(&mut self, x0: u16, y0: u16, x1: u16, y1: u16) {
+        self.send(&format!("\x1b[<0;{};{}M", x0 + 1, y0 + 1));
+        self.send(&format!("\x1b[<32;{};{}M", x1 + 1, y1 + 1));
+        self.send(&format!("\x1b[<0;{};{}m", x1 + 1, y1 + 1));
+    }
+
     /// Crans de molette en (colonne, ligne) : `n > 0` vers le bas, `n < 0` vers le haut.
     pub fn wheel(&mut self, x: u16, y: u16, n: i32) {
         let b = if n > 0 { 65 } else { 64 };

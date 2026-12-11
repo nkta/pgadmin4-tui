@@ -15,7 +15,7 @@ use ratatui::{
     layout::{Constraint, Layout, Rect},
     style::{Color, Modifier, Style},
     text::{Line, Span},
-    widgets::{Block, BorderType, Borders, Clear, Paragraph, Wrap},
+    widgets::{Block, BorderType, Borders, Paragraph, Wrap},
 };
 use ratatui_textarea::TextArea;
 
@@ -1869,7 +1869,7 @@ impl CreateForm {
             width: w.min(area.width),
             height: h.min(area.height),
         };
-        f.render_widget(Clear, popup);
+        crate::mouse::popup(f, popup);
         let place = match (&self.alter, &self.ctx.schema, &self.ctx.table) {
             (Some(a), _, _) => a.place.clone(),
             (None, Some(s), Some(t)) if self.kind.needs_table() => format!("{s}.{t}"),
@@ -1915,6 +1915,7 @@ impl CreateForm {
         }
         let label_w = 24usize;
         let mut y = rows[0].y;
+        crate::mouse::fields(focus_pos, vis.len());
         for (pos, &i) in vis.iter().enumerate().skip(start) {
             let fh = heights[pos];
             if y + fh > rows[0].y + rows[0].height {
@@ -1923,6 +1924,23 @@ impl CreateForm {
             let focused = i == self.focus;
             let field = &self.fields[i];
             let r = Rect { x: rows[0].x, y, width: rows[0].width, height: fh };
+            // Souris : la ligne donne le focus ; la valeur d'un choix ou d'une case la change.
+            crate::mouse::field(r, pos, None);
+            let vx = r.x + label_w as u16;
+            match field.kind {
+                FieldKind::Choice => {
+                    let w = field.choices.get(field.choice).map_or(0, |v| v.chars().count()) as u16;
+                    let left = Rect::new(vx, y, 2, 1).intersection(r);
+                    let right = Rect::new(vx + 2, y, w + 2, 1).intersection(r);
+                    crate::mouse::field(left, pos, Some(KeyCode::Left));
+                    crate::mouse::field(right, pos, Some(KeyCode::Right));
+                }
+                FieldKind::Check => {
+                    let b = Rect::new(vx, y, 3, 1).intersection(r);
+                    crate::mouse::field(b, pos, Some(KeyCode::Char(' ')));
+                }
+                _ => {}
+            }
             let marker = if focused { "▸ " } else { "  " };
             let label_style = if focused {
                 Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD)

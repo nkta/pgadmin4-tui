@@ -19,7 +19,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Paragraph, Wrap};
 
 use crate::app::Node;
 use crate::db::Db;
@@ -1134,7 +1134,7 @@ impl GrantPanel {
             return;
         }
 
-        f.render_widget(Clear, popup);
+        crate::mouse::popup(f, popup);
         let outer = Block::bordered()
             .border_type(BorderType::Thick)
             .border_style(Style::default().fg(border_color))

@@ -22,7 +22,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, List, ListItem, ListState, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, List, ListItem, ListState, Paragraph, Wrap};
 use serde::{Deserialize, Serialize};
 
 /// Un favori : un nom et un texte SQL.
@@ -366,7 +366,7 @@ fn centered(area: Rect, pct_w: u16, pct_h: u16) -> Rect {
 
 pub fn draw(f: &mut Frame, fav: &mut Favorites, area: Rect) {
     let popup = centered(area, 80, 80);
-    f.render_widget(Clear, popup);
+    crate::mouse::popup(f, popup);
     let list = fav.filtered();
     let title = if fav.filter.is_empty() {
         format!(" Favoris · {} ", fav.items.len())
@@ -452,7 +452,10 @@ pub fn draw(f: &mut Frame, fav: &mut Favorites, area: Rect) {
         .block(Block::bordered().border_style(Style::default().fg(Color::DarkGray)))
         .highlight_style(Style::default().bg(Color::DarkGray).add_modifier(Modifier::BOLD))
         .highlight_symbol("▶ ");
+    let n = list.len();
     f.render_stateful_widget(widget, left, &mut fav.state);
+    let inner = Block::bordered().inner(left);
+    crate::mouse::list(inner, fav.state.offset(), fav.state.selected().unwrap_or(0), n);
 
     let preview: Vec<Line> = match fav.selected_index() {
         Some(i) => crate::highlight::highlight_sql_lines(&fav.items[i].sql),

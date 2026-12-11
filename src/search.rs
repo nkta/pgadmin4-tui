@@ -12,7 +12,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Row, Table, TableState};
+use ratatui::widgets::{Block, BorderType, Paragraph, Row, Table, TableState};
 
 use crate::app::{Coll, Node, NodeKind};
 use crate::db::{Db, QueryResult};
@@ -1236,7 +1236,7 @@ pub fn draw(f: &mut Frame, search: &mut Search, area: Rect) {
         width: area.width,
         height: panel_h,
     };
-    f.render_widget(Clear, popup);
+    crate::mouse::popup(f, popup);
 
     let suffix = if search.query.trim().is_empty() {
         String::new()
@@ -1329,6 +1329,7 @@ fn draw_results(f: &mut Frame, search: &mut Search, area: Rect) {
     let header = Row::new(["Type", "Schéma", "Nom", "Chemin"])
         .style(Style::default().add_modifier(Modifier::BOLD).fg(Color::Yellow));
 
+    let table_len = search.results.len();
     let rows = search.results.iter().map(|r| {
         let (icon, color) = r.kind.icon_and_color();
         let kind_cell = Line::from(vec![
@@ -1354,7 +1355,11 @@ fn draw_results(f: &mut Frame, search: &mut Search, area: Rect) {
         .header(header)
         .column_spacing(2)
         .row_highlight_style(Style::default().add_modifier(Modifier::REVERSED));
+    let n = table_len;
     f.render_stateful_widget(table, area, &mut search.table_state);
+    let st = &search.table_state;
+    let rows_area = Rect { y: area.y + 1, height: area.height.saturating_sub(1), ..area };
+    crate::mouse::list(rows_area, st.offset(), st.selected().unwrap_or(0), n);
 }
 
 fn draw_prompt(f: &mut Frame, search: &Search, area: Rect) {

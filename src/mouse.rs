@@ -1,11 +1,18 @@
-//! Souris (lot 21) : carte des zones cliquables, remplie à chaque dessin.
+//! Souris (lots 21-22) : carte des zones cliquables, remplie à chaque dessin.
 //!
-//! Le dessin note où se trouvent l'arbre, les onglets, l'éditeur et la grille.
+//! - Le dessin note où se trouvent l'arbre, les onglets, l'éditeur et la grille (`HitMap`).
+//! - Les fenêtres notent leur cadre, leurs champs et leur liste (`Overlay`, registre du
+//!   dessin en cours : `popup`, `fields`, `field`, `list`).
+//!
 //! Un clic est ensuite traduit en l'action clavier équivalente (voir `app/mouse.rs`).
 
+use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
+use ratatui::Frame;
+use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
+use ratatui::widgets::Clear;
 
 /// Délai maximal entre deux clics pour former un double-clic.
 const DOUBLE_CLICK: Duration = Duration::from_millis(400);
@@ -32,7 +39,198 @@ pub struct HitMap {
     pub grid: Rect,
     pub grid_offset: usize,
     pub grid_cols: Vec<(u16, u16, usize)>,
+    /// Séparateurs glissables : bord droit de l'arbre (colonne) et bord bas de l'éditeur (ligne).
+    pub vsplit: Rect,
+    pub hsplit: Rect,
+    /// Zones où se calculent les pourcentages : écran principal et colonne de droite.
+    pub main: Rect,
+    pub right: Rect,
+    /// Séparateur en cours de déplacement.
+    pub drag: Option<Split>,
+    /// Fenêtres dessinées au dernier affichage.
+    pub overlay: Overlay,
     last_click: Option<(Instant, u16, u16)>,
+}
+
+/// Taille des panneaux, en pourcentage (modifiée en glissant les séparateurs).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PanelLayout {
+    /// Largeur de l'arbre.
+    pub tree_pct: u16,
+    /// Hauteur de l'éditeur (vue requête).
+    pub editor_pct: u16,
+}
+
+impl Default for PanelLayout {
+    fn default() -> Self {
+        Self { tree_pct: 25, editor_pct: 35 }
+    }
+}
+
+impl PanelLayout {
+    /// Bornes : chaque panneau garde une taille utilisable.
+    pub const TREE: (u16, u16) = (10, 70);
+    pub const EDITOR: (u16, u16) = (10, 85);
+
+    /// Hauteur de l'éditeur ; plus petite en tableau de bord (proportion d'origine 20/35).
+    pub fn editor_pct(&self, dashboard: bool) -> u16 {
+        if dashboard { (self.editor_pct * 20 / 35).max(Self::EDITOR.0) } else { self.editor_pct }
+    }
+
+    /// Place le séparateur `split` à la position (x, y) de la souris.
+    pub fn drag(&mut self, split: Split, main: Rect, right: Rect, x: u16, y: u16) {
+        match split {
+            Split::Tree if main.width > 0 => {
+                // Le bord droit de l'arbre suit la souris : largeur = x - main.x + 1.
+                let w = (x.saturating_sub(main.x) as u32 + 1) * 100 / main.width as u32;
+                self.tree_pct = (w as u16).clamp(Self::TREE.0, Self::TREE.1);
+            }
+            Split::Editor if right.height > 0 => {
+                let h = (y.saturating_sub(right.y) as u32 + 1) * 100 / right.height as u32;
+                self.editor_pct = (h as u16).clamp(Self::EDITOR.0, Self::EDITOR.1);
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Séparateur glissable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Split {
+    /// Largeur de l'arbre.
+    Tree,
+    /// Hauteur de l'éditeur.
+    Editor,
+}
+
+/// Champ cliquable d'une fenêtre.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FieldZone {
+    pub area: Rect,
+    /// Rang du champ dans l'ordre de `Tab`.
+    pub pos: usize,
+    /// Touche envoyée après avoir donné le focus (case à cocher, choix…), et combien de fois.
+    pub act: Option<KeyCode>,
+    pub times: usize,
+}
+
+/// Liste défilante d'une fenêtre (une ligne par élément).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListZone {
+    pub area: Rect,
+    pub offset: usize,
+    pub selected: usize,
+    pub len: usize,
+}
+
+/// Ce que les fenêtres ont noté pendant le dessin.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Overlay {
+    /// Cadres effacés (fenêtres, menus) : un clic hors de tous est « hors fenêtre ».
+    pub popups: Vec<Rect>,
+    /// Champs de la fenêtre du dessus, rang du champ actif et nombre de champs.
+    pub fields: Vec<FieldZone>,
+    pub focus: usize,
+    pub count: usize,
+    pub list: Option<ListZone>,
+}
+
+impl Overlay {
+    /// Le point est dans au moins une fenêtre.
+    pub fn inside(&self, x: u16, y: u16) -> bool {
+        self.popups.iter().any(|r| contains(*r, x, y))
+    }
+
+    /// Champ sous le point (le dernier noté gagne : la valeur passe avant la ligne entière).
+    pub fn field_at(&self, x: u16, y: u16) -> Option<FieldZone> {
+        self.fields.iter().rev().find(|z| contains(z.area, x, y)).copied()
+    }
+
+    /// Élément de liste sous le point.
+    pub fn list_row_at(&self, x: u16, y: u16) -> Option<usize> {
+        let l = self.list?;
+        if !contains(l.area, x, y) {
+            return None;
+        }
+        let i = l.offset + (y - l.area.y) as usize;
+        (i < l.len).then_some(i)
+    }
+
+    /// Nombre de `Tab` pour passer du champ actif au rang `pos` (ordre circulaire).
+    pub fn tabs_to(&self, pos: usize) -> usize {
+        if self.count == 0 { 0 } else { (pos + self.count - self.focus % self.count) % self.count }
+    }
+}
+
+thread_local! {
+    static OVERLAY: RefCell<Overlay> = RefCell::new(Overlay::default());
+}
+
+/// Début d'un dessin : le registre des fenêtres repart de zéro.
+pub fn begin_frame() {
+    OVERLAY.with(|o| *o.borrow_mut() = Overlay::default());
+}
+
+/// Fin d'un dessin : renvoie ce que les fenêtres ont noté.
+pub fn end_frame() -> Overlay {
+    OVERLAY.with(|o| std::mem::take(&mut *o.borrow_mut()))
+}
+
+/// Efface le cadre d'une fenêtre et le note. Une nouvelle fenêtre par-dessus
+/// remplace les champs et la liste de la précédente.
+pub fn popup(f: &mut Frame, area: Rect) {
+    f.render_widget(Clear, area);
+    OVERLAY.with(|o| {
+        let mut o = o.borrow_mut();
+        o.popups.push(area);
+        o.fields.clear();
+        o.focus = 0;
+        o.count = 0;
+        o.list = None;
+    });
+}
+
+/// Rang du champ actif et nombre total de champs de la fenêtre (ordre de `Tab`).
+pub fn fields(focus: usize, count: usize) {
+    OVERLAY.with(|o| {
+        let mut o = o.borrow_mut();
+        o.focus = focus;
+        o.count = count;
+    });
+}
+
+/// Note un champ : clic = focus, puis `act` s'il y en a une.
+pub fn field(area: Rect, pos: usize, act: Option<KeyCode>) {
+    field_n(area, pos, act, 1);
+}
+
+/// Comme `field`, la touche étant envoyée `times` fois (choisir une valeur précise).
+pub fn field_n(area: Rect, pos: usize, act: Option<KeyCode>, times: usize) {
+    OVERLAY.with(|o| o.borrow_mut().fields.push(FieldZone { area, pos, act, times }));
+}
+
+/// Note le champ suivant dans l'ordre de `Tab` (formulaires dessinés dans cet ordre).
+/// Le rang est le nombre de champs déjà notés ; `focused` marque le champ actif.
+pub fn auto_field(area: Rect, focused: bool, act: Option<KeyCode>) {
+    OVERLAY.with(|o| {
+        let mut o = o.borrow_mut();
+        let pos = o.count;
+        o.count += 1;
+        if focused {
+            o.focus = pos;
+        }
+        o.fields.push(FieldZone { area, pos, act, times: 1 });
+    });
+}
+
+/// Compte `n` champs non affichés (lignes défilées) dans l'ordre de `Tab`.
+pub fn auto_skip(n: usize) {
+    OVERLAY.with(|o| o.borrow_mut().count += n);
+}
+
+/// Note une liste : `area` = lignes des éléments (sans en-tête).
+pub fn list(area: Rect, offset: usize, selected: usize, len: usize) {
+    OVERLAY.with(|o| o.borrow_mut().list = Some(ListZone { area, offset, selected, len }));
 }
 
 impl HitMap {
@@ -105,6 +303,49 @@ mod tests {
     }
 
     #[test]
+    fn glisser_les_separateurs() {
+        let mut l = PanelLayout::default();
+        let main = Rect::new(0, 0, 100, 40);
+        let right = Rect::new(25, 1, 75, 39);
+        l.drag(Split::Tree, main, right, 39, 0);
+        assert_eq!(l.tree_pct, 40);
+        l.drag(Split::Tree, main, right, 0, 0);
+        assert_eq!(l.tree_pct, PanelLayout::TREE.0);
+        l.drag(Split::Editor, main, right, 30, 19);
+        assert_eq!(l.editor_pct, 48);
+        l.drag(Split::Editor, main, right, 30, 39);
+        assert_eq!(l.editor_pct, PanelLayout::EDITOR.1);
+        assert_eq!(PanelLayout::default().editor_pct(true), 20);
+    }
+
+    #[test]
+    fn registre_des_fenetres() {
+        begin_frame();
+        let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(40, 20)).unwrap();
+        term.draw(|f| {
+            popup(f, Rect::new(0, 0, 10, 10));
+            field(Rect::new(1, 1, 8, 1), 0, None);
+            popup(f, Rect::new(20, 5, 10, 10));
+            fields(2, 4);
+            field(Rect::new(21, 6, 8, 1), 0, None);
+            field(Rect::new(25, 6, 4, 1), 0, Some(KeyCode::Char(' ')));
+            list(Rect::new(21, 8, 8, 3), 5, 6, 7);
+        })
+        .unwrap();
+        let o = end_frame();
+        assert_eq!(end_frame(), Overlay::default());
+        assert!(o.inside(2, 2) && o.inside(22, 6) && !o.inside(15, 2));
+        // Les champs de la première fenêtre sont oubliés.
+        assert_eq!(o.field_at(2, 1), None);
+        assert_eq!(o.field_at(22, 6).unwrap().act, None);
+        assert_eq!(o.field_at(26, 6).unwrap().act, Some(KeyCode::Char(' ')));
+        assert_eq!(o.tabs_to(0), 2);
+        assert_eq!(o.tabs_to(3), 1);
+        assert_eq!(o.list_row_at(22, 9), Some(6));
+        assert_eq!(o.list_row_at(22, 10), None);
+    }
+
+    #[test]
     fn recherche_onglet_et_colonne() {
         let h = HitMap {
             tabs: vec![(0, 8, 0), (9, 15, 1)],
@@ -117,5 +358,36 @@ mod tests {
         assert_eq!(h.grid_col_at(21), Some(4));
         assert!(contains(Rect::new(1, 1, 2, 2), 2, 2));
         assert!(!contains(Rect::new(1, 1, 2, 2), 3, 2));
+    }
+
+    #[test]
+    fn registre_auto_et_tabs() {
+        begin_frame();
+        auto_field(Rect::new(0, 0, 10, 1), false, None);
+        auto_skip(3);
+        auto_field(Rect::new(0, 1, 10, 1), true, None);
+        auto_field(Rect::new(0, 2, 10, 1), false, Some(KeyCode::Char(' ')));
+        let o = end_frame();
+        assert_eq!((o.focus, o.count), (4, 6));
+        let z = o.field_at(3, 2).unwrap();
+        assert_eq!(z.pos, 5);
+        assert_eq!(o.tabs_to(z.pos), 1);
+        // Retour au premier champ : tour complet.
+        assert_eq!(o.tabs_to(0), 2);
+    }
+
+    #[test]
+    fn popup_remplace_la_fenetre_precedente() {
+        begin_frame();
+        fields(1, 3);
+        list(Rect::new(0, 0, 5, 5), 0, 0, 5);
+        OVERLAY.with(|o| o.borrow_mut().popups.push(Rect::new(0, 0, 5, 5)));
+        let backend = ratatui::backend::TestBackend::new(20, 10);
+        let mut term = ratatui::Terminal::new(backend).unwrap();
+        term.draw(|f| popup(f, Rect::new(2, 2, 6, 4))).unwrap();
+        let o = end_frame();
+        assert_eq!(o.popups.len(), 2);
+        assert!(o.list.is_none() && o.count == 0);
+        assert!(o.inside(7, 5) && !o.inside(8, 5));
     }
 }

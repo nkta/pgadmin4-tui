@@ -18,15 +18,22 @@ use crate::app::{App, Focus, NodeKind, View};
 use crate::dashboard::Tab;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
+    crate::mouse::begin_frame();
     let [main, status] =
         Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(f.area());
     let [left, right] =
-        Layout::horizontal([Constraint::Percentage(25), Constraint::Min(1)]).areas(main);
+        Layout::horizontal([Constraint::Percentage(app.layout.tree_pct), Constraint::Min(1)])
+            .areas(main);
     // En mode tableau de bord, l'éditeur rétrécit pour laisser la place aux statistiques.
-    let editor_size = if app.view == View::Dashboard { 20 } else { 35 };
+    let editor_size = app.layout.editor_pct(app.view == View::Dashboard);
     let [tabbar, rest] = Layout::vertical([Constraint::Length(1), Constraint::Min(1)]).areas(right);
     let [top, bottom] =
         Layout::vertical([Constraint::Percentage(editor_size), Constraint::Min(1)]).areas(rest);
+    // Séparateurs glissables : bord droit de l'arbre, bord bas de l'éditeur.
+    app.hit.main = main;
+    app.hit.right = rest;
+    app.hit.vsplit = Rect { x: left.right().saturating_sub(1), width: 1, ..left };
+    app.hit.hsplit = Rect { y: top.bottom().saturating_sub(1), height: 1, ..top };
 
     draw_tree(f, app, left);
     app.hit.tabs = crate::tabs::draw_tab_bar_with_servers(f, &app.tabs, app.servers(), tabbar);
@@ -126,6 +133,7 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.prefs.is_open() {
         app.prefs.draw(f, main);
     }
+    app.hit.overlay = crate::mouse::end_frame();
 
     let text = match &app.busy {
         Some(b) => {

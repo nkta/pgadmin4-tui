@@ -14,7 +14,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
+use ratatui::widgets::{Block, BorderType, Paragraph};
 use ratatui_textarea::{CursorMove, TextArea};
 
 use crate::db::Db;
@@ -334,7 +334,7 @@ impl InsertForm {
         if popup.width < 12 || popup.height < 4 {
             return;
         }
-        f.render_widget(Clear, popup);
+        crate::mouse::popup(f, popup);
 
         let inner_height = popup.height.saturating_sub(2) as usize;
         // 1 ligne d'aide en bas si la place le permet.

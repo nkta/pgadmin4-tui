@@ -13,6 +13,7 @@ pub(super) fn draw_labeled_input(
     focused: bool,
     placeholder: &str,
 ) {
+    crate::mouse::auto_field(area, focused, None);
     let [lbl, val] =
         Layout::horizontal([Constraint::Length(label_w), Constraint::Min(1)]).areas(area);
     let marker = if focused { "▸ " } else { "  " };
@@ -38,6 +39,7 @@ pub(super) struct CheckboxRow<'a> {
 }
 
 pub(super) fn draw_checkbox_row(f: &mut Frame, area: Rect, row: &CheckboxRow<'_>) {
+    crate::mouse::auto_field(area, row.focused, Some(KeyCode::Char(' ')));
     let [lbl, val] =
         Layout::horizontal([Constraint::Length(row.label_w), Constraint::Min(1)]).areas(area);
     let marker = if row.focused { "▸ " } else { "  " };
@@ -180,6 +182,8 @@ pub(super) fn draw_create_table(f: &mut Frame, form: &mut CreateTableForm, area:
         );
     } else {
         let end = (form.col_scroll + visible).min(form.columns.len());
+        let subs = ColSubField::ALL.len();
+        crate::mouse::auto_skip(form.col_scroll * subs);
         for (offset, idx) in (form.col_scroll..end).enumerate() {
             let row_rect = Rect::new(rows_area.x, rows_area.y + offset as u16, rows_area.width, 1);
             let cells = Layout::horizontal(col_widths).split(row_rect);
@@ -218,6 +222,11 @@ pub(super) fn draw_create_table(f: &mut Frame, form: &mut CreateTableForm, area:
                 cells[2],
             );
 
+            crate::mouse::auto_field(cells[1], f_name, None);
+            crate::mouse::auto_field(cells[2], f_type, None);
+            crate::mouse::auto_field(cells[3], f_nn, Some(KeyCode::Char(' ')));
+            crate::mouse::auto_field(cells[4], f_pk, Some(KeyCode::Char(' ')));
+            crate::mouse::auto_field(cells[5], f_def, None);
             draw_inline_check(f, cells[3], col.not_null, f_nn);
             draw_inline_check(f, cells[4], col.primary_key, f_pk);
 
@@ -230,6 +239,7 @@ pub(super) fn draw_create_table(f: &mut Frame, form: &mut CreateTableForm, area:
                 cells[5],
             );
         }
+        crate::mouse::auto_skip((form.columns.len() - end) * subs);
     }
 
     if show_sugg

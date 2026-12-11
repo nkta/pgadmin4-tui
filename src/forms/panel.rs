@@ -374,7 +374,7 @@ impl FormPanel {
         if popup.width < 20 || popup.height < 8 {
             return;
         }
-        f.render_widget(Clear, popup);
+        crate::mouse::popup(f, popup);
 
         let outer = Block::bordered()
             .border_type(BorderType::Thick)

@@ -15,7 +15,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Alignment, Constraint, Direction, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Paragraph, Wrap};
 use tokio::runtime::Runtime;
 use tokio::task::AbortHandle;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, Value};
@@ -1517,7 +1517,7 @@ fn draw_server_form(f: &mut Frame, area: Rect, form: &ServerForm) {
     // 16 champs + 1 ligne description sslmode + 1 séparateur SSH + 1 info mdp
     // + 2 lignes statut/test + 2 lignes actions/aide + 2 bordures = 30 lignes max.
     let popup = centered_rect(area, 76, 66, 94, 30);
-    f.render_widget(Clear, popup);
+    crate::mouse::popup(f, popup);
 
     let block = Block::bordered()
         .border_type(BorderType::Thick)
@@ -1740,7 +1740,7 @@ fn draw_server_form(f: &mut Frame, area: Rect, form: &ServerForm) {
 fn draw_delete_confirm(f: &mut Frame, area: Rect, confirm: &DeleteServerConfirm) {
     let height = if confirm.error.is_some() { 11 } else { 9 };
     let popup = centered_rect(area, 64, 56, 78, height);
-    f.render_widget(Clear, popup);
+    crate::mouse::popup(f, popup);
 
     let block = Block::bordered()
         .border_type(BorderType::Thick)

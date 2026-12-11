@@ -19,7 +19,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph};
+use ratatui::widgets::{Block, BorderType, Paragraph};
 
 use crate::erd::{ErdColumn, ErdDiagram, ErdForeignKey, ErdTable};
 use crate::templates::quote_ident;
@@ -957,7 +957,7 @@ pub fn draw_form(f: &mut Frame, form: &ErdForm, area: Rect) {
         width: w,
         height: h,
     };
-    f.render_widget(Clear, popup);
+    crate::mouse::popup(f, popup);
     let block = Block::bordered()
         .border_type(BorderType::Thick)
         .border_style(Style::default().fg(Color::Green))

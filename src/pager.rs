@@ -29,7 +29,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Paragraph, Wrap};
 use serde::Deserialize;
 use tokio_postgres::SimpleQueryMessage;
 
@@ -783,7 +783,7 @@ impl PagerPrompt {
         if popup.width < 10 || popup.height < 4 {
             return;
         }
-        f.render_widget(Clear, popup);
+        crate::mouse::popup(f, popup);
         let title = format!(" {} — résultats partiellement chargés ", prompt.action.title_noun());
         let block = Block::bordered()
             .border_type(BorderType::Thick)

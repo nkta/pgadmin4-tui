@@ -11,7 +11,7 @@ use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, BorderType, Paragraph, Wrap};
 
 use crate::db::QueryResult;
 use crate::export;
@@ -203,7 +203,7 @@ impl CellViewer {
         if popup.width < 12 || popup.height < 5 {
             return;
         }
-        f.render_widget(Clear, popup);
+        crate::mouse::popup(f, popup);
 
         let char_count = state.cell.raw.as_deref().map_or(0, |s| s.chars().count());
         let line_count = if state.cell.format == CellFormat::Null {

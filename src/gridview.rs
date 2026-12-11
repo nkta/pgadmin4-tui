@@ -16,7 +16,7 @@ use ratatui::Frame;
 use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Constraint, Layout, Rect};
 use ratatui::style::{Color, Style};
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, TableState};
+use ratatui::widgets::{Block, BorderType, Paragraph, TableState};
 use ratatui_textarea::{CursorMove, TextArea};
 
 use crate::db::QueryResult;
@@ -389,7 +389,7 @@ impl GridView {
         if popup.width < 6 || popup.height < 3 {
             return;
         }
-        f.render_widget(Clear, popup);
+        crate::mouse::popup(f, popup);
 
         let title = if has_filter {
             format!(" Filtrer les résultats ({vis}/{total} lignes) ")

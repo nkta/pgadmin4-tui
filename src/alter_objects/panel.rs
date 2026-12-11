@@ -423,7 +423,7 @@ impl AlterObjectPanel {
         if popup.width < 24 || popup.height < 10 {
             return;
         }
-        f.render_widget(Clear, popup);
+        crate::mouse::popup(f, popup);
 
         let outer = Block::bordered()
             .border_type(BorderType::Thick)
