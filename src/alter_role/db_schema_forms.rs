@@ -397,7 +397,8 @@ impl DatabaseForm {
             (DbTab::Properties, "1 Propriétés".to_string()),
             (DbTab::Settings, format!("2 Paramètres ({})", self.settings.len())),
         ];
-        draw_tab_bar(f, chunks[0], &tabs, self.tab);
+        let next = self.setting_editor.is_none().then_some(KeyCode::Tab);
+        draw_tab_bar(f, chunks[0], &tabs, self.tab, next);
 
         match self.tab {
             DbTab::Properties => self.draw_props(f, chunks[1]),
@@ -434,6 +435,7 @@ impl DatabaseForm {
     }
 
     pub(super) fn draw_props(&self, f: &mut Frame, area: Rect) {
+        crate::mouse::arrow_nav();
         let fields = self.prop_fields();
         let label_w = 26u16;
         for (i, field) in fields.iter().enumerate() {
@@ -564,6 +566,7 @@ impl DatabaseForm {
                 editor.focus == SettingEditField::Value,
                 "ex. UTC, 64MB",
             );
+            crate::mouse::cycle_with(KeyCode::Down);
             return;
         }
 
@@ -595,6 +598,12 @@ impl DatabaseForm {
             self.setting_scroll = self.setting_cursor + 1 - visible;
         }
         let end = (self.setting_scroll + visible).min(self.settings.len());
+        for (k, idx) in (self.setting_scroll..end).enumerate() {
+            crate::mouse::keys(
+                Rect::new(list_area.x, list_area.y + k as u16, list_area.width, 1),
+                crate::mouse::steps(self.setting_cursor, idx, KeyCode::Up, KeyCode::Down),
+            );
+        }
         let mut lines = Vec::new();
         for (idx, s) in self.settings.iter().enumerate().take(end).skip(self.setting_scroll) {
             let is_cur = idx == self.setting_cursor;

@@ -797,6 +797,16 @@ impl ActiveGrant {
         order
     }
 
+    /// Touches qui donnent le focus à `target` (clic souris), puis `then`.
+    fn click_keys(&self, target: GrantFocus, then: &[KeyCode]) -> Vec<KeyCode> {
+        let order = self.focus_order();
+        let from = order.iter().position(|&f| f == self.focus).unwrap_or(0);
+        let Some(to) = order.iter().position(|&f| f == target) else { return vec![] };
+        let mut keys = vec![KeyCode::Tab; (to + order.len() - from) % order.len()];
+        keys.extend_from_slice(then);
+        keys
+    }
+
     fn step_focus(&mut self, forward: bool) {
         let order = self.focus_order();
         let pos = order.iter().position(|&f| f == self.focus).unwrap_or(0);
@@ -1296,6 +1306,21 @@ fn draw_mode_row(f: &mut Frame, form: &ActiveGrant, area: Rect) {
             revoke_style,
         ),
     ]);
+    crate::mouse::keys(area, form.click_keys(GrantFocus::Mode, &[]));
+    let mut x = area.x;
+    for (i, span) in line.spans.iter().enumerate() {
+        let w = span.width() as u16;
+        let key = match i {
+            1 => Some(KeyCode::Char('g')),
+            3 => Some(KeyCode::Char('r')),
+            _ => None,
+        };
+        if let Some(k) = key {
+            let r = Rect::new(x, area.y, w, 1).intersection(area);
+            crate::mouse::keys(r, form.click_keys(GrantFocus::Mode, &[k]));
+        }
+        x = x.saturating_add(w);
+    }
     f.render_widget(Paragraph::new(line), area);
 }
 
@@ -1312,6 +1337,7 @@ fn draw_scope_row(f: &mut Frame, form: &ActiveGrant, area: Rect) {
         Span::styled(format!(" ◀ {} ▶ ", form.schema_scope.label()), val_style),
         Span::styled("  (←/→ pour changer)", Style::default().fg(Color::DarkGray)),
     ]);
+    crate::mouse::keys(area, form.click_keys(GrantFocus::SchemaScope, &[KeyCode::Right]));
     f.render_widget(Paragraph::new(line), area);
 }
 
@@ -1329,6 +1355,7 @@ fn draw_for_role_row(f: &mut Frame, form: &ActiveGrant, area: Rect) {
         Span::styled(format!(" ◀ {text} ▶ "), val_style),
         Span::styled("  (FOR ROLE, ←/→ · Suppr = courant)", Style::default().fg(Color::DarkGray)),
     ]);
+    crate::mouse::keys(area, form.click_keys(GrantFocus::ForRole, &[KeyCode::Right]));
     f.render_widget(Paragraph::new(line), area);
 }
 
@@ -1351,6 +1378,8 @@ fn draw_grantee_section(f: &mut Frame, form: &mut ActiveGrant, filter_area: Rect
         )),
         inp,
     );
+
+    crate::mouse::keys(filter_area, form.click_keys(GrantFocus::Grantee, &[]));
 
     // Liste défilable des rôles filtrés.
     let visible = list_area.height as usize;
@@ -1380,6 +1409,9 @@ fn draw_grantee_section(f: &mut Frame, form: &mut ActiveGrant, filter_area: Rect
     for (offset, choice) in filtered.iter().skip(scroll).take(visible).enumerate() {
         let idx = scroll + offset;
         let is_sel = idx == sel;
+        let steps = crate::mouse::steps(sel, idx, KeyCode::Up, KeyCode::Down);
+        let row = Rect::new(list_area.x, list_area.y + offset as u16, list_area.width, 1);
+        crate::mouse::keys(row, form.click_keys(GrantFocus::Grantee, &steps));
         let icon = match &choice.grantee {
             Grantee::Public => "🌐 ",
             Grantee::Role(_) if choice.can_login => "👤 ",
@@ -1455,6 +1487,7 @@ fn draw_privileges_section(f: &mut Frame, form: &ActiveGrant, area: Rect) {
         ),
         Span::styled("  (Espace : cocher · a : tout)", Style::default().fg(Color::DarkGray)),
     ]);
+    crate::mouse::keys(header_area, form.click_keys(GrantFocus::Privileges, &[]));
     f.render_widget(Paragraph::new(header), header_area);
 
     let show_acl = form.acl_applies_to_current_scope();
@@ -1488,6 +1521,10 @@ fn draw_privileges_section(f: &mut Frame, form: &ActiveGrant, area: Rect) {
             let Some(&(name, checked)) = form.privileges.get(idx) else {
                 continue;
             };
+            let mut then =
+                crate::mouse::steps(form.priv_cursor, idx, KeyCode::Left, KeyCode::Right);
+            then.push(KeyCode::Char(' '));
+            crate::mouse::keys(cells[col_idx], form.click_keys(GrantFocus::Privileges, &then));
             let is_cur = focused && form.priv_cursor == idx;
             let box_str = if checked { "[x]" } else { "[ ]" };
             let box_style = if is_cur {
@@ -1561,6 +1598,7 @@ fn draw_grant_option_row(f: &mut Frame, form: &ActiveGrant, area: Rect) {
         Span::styled(box_str, box_style),
         Span::styled(format!(" {note}"), Style::default().fg(Color::DarkGray)),
     ]);
+    crate::mouse::keys(area, form.click_keys(GrantFocus::WithGrantOption, &[KeyCode::Char(' ')]));
     f.render_widget(Paragraph::new(line), area);
 }
 
@@ -1594,6 +1632,7 @@ fn draw_cascade_row(f: &mut Frame, form: &ActiveGrant, area: Rect) {
         Span::styled(box_str, box_style),
         Span::styled(format!(" {note}"), note_style),
     ]);
+    crate::mouse::keys(area, form.click_keys(GrantFocus::Cascade, &[KeyCode::Char(' ')]));
     f.render_widget(Paragraph::new(line), area);
 }
 

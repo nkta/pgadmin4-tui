@@ -176,6 +176,27 @@ impl ImportPanel {
         order
     }
 
+    /// Touches qui donnent le focus à `target` (clic souris).
+    pub(super) fn focus_keys(&self, target: ImportFocus) -> Vec<KeyCode> {
+        let order = self.focus_order();
+        let Some(to) = order.iter().position(|&f| f == target) else { return vec![] };
+        let mut from = order.iter().position(|&f| f == self.focus).unwrap_or(0);
+        let mut keys = vec![];
+        if from == to {
+            return keys;
+        }
+        // Dans le chemin, Tab complète : on ferme la complétion puis on descend.
+        if self.focus == ImportFocus::Path {
+            if !self.candidates.is_empty() {
+                keys.push(KeyCode::Esc);
+            }
+            keys.push(KeyCode::Down);
+            from = (from + 1) % order.len();
+        }
+        keys.extend(vec![KeyCode::Tab; (to + order.len() - from) % order.len()]);
+        keys
+    }
+
     pub(super) fn move_focus(&mut self, forward: bool) {
         let order = self.focus_order();
         let pos = order.iter().position(|&f| f == self.focus).unwrap_or(0);
@@ -661,6 +682,9 @@ impl ImportPanel {
             .borders(Borders::ALL)
             .border_style(Style::default().fg(border_color));
         let line = Line::from(self.path_input.render_spans(focused, "/chemin/fichier.csv", false));
+        if !self.submitting {
+            crate::mouse::keys(area, self.focus_keys(ImportFocus::Path));
+        }
         f.render_widget(Paragraph::new(line).block(block), area);
     }
 
@@ -694,6 +718,15 @@ impl ImportPanel {
             })
             .collect();
 
+        if self.focus == ImportFocus::Path && !self.submitting {
+            for i in start..(start + max_vis).min(self.candidates.len()) {
+                let y = area.y + 1 + (i - start) as u16;
+                let mut keys =
+                    crate::mouse::steps(self.candidate_idx, i, KeyCode::Up, KeyCode::Down);
+                keys.push(KeyCode::Enter);
+                crate::mouse::keys(Rect::new(area.x + 1, y, area.width.saturating_sub(2), 1), keys);
+            }
+        }
         let title = format!(" Complétion ({}) ", self.candidates.len());
         let block = Block::default()
             .title(Span::styled(title, Style::default().fg(Color::Cyan)))
@@ -851,6 +884,52 @@ impl ImportPanel {
         enc_spans.push(Span::styled("  (Ctrl+T : cycle)", Style::default().fg(Color::DarkGray)));
         lines.push(Line::from(enc_spans));
 
+        if !self.submitting {
+            let inner = block.inner(area);
+            let rows = [
+                ImportFocus::Format,
+                ImportFocus::Header,
+                ImportFocus::Delimiter,
+                ImportFocus::Quote,
+                ImportFocus::Escape,
+                ImportFocus::NullStr,
+                ImportFocus::Encoding,
+            ];
+            for (i, target) in rows.into_iter().enumerate() {
+                if i as u16 >= inner.height {
+                    break;
+                }
+                let row = Rect::new(inner.x, inner.y + i as u16, inner.width, 1);
+                let mut keys = self.focus_keys(target);
+                if self.focus != target && !self.focus_order().contains(&target) {
+                    continue;
+                }
+                // Format : chaque option ; en-tête : bascule.
+                match target {
+                    ImportFocus::Format => {
+                        crate::mouse::keys(row, keys.clone());
+                        let cur = ImportFormat::ALL
+                            .iter()
+                            .position(|&f| f == self.options.format)
+                            .unwrap_or(0);
+                        let n = ImportFormat::ALL.len();
+                        let mut x = inner.x + lines[0].spans[0].width() as u16;
+                        for (j, span) in lines[0].spans.iter().skip(1).enumerate() {
+                            let w = span.width() as u16;
+                            let mut k = keys.clone();
+                            k.extend(vec![KeyCode::Right; (j + n - cur) % n]);
+                            crate::mouse::keys(Rect::new(x, row.y, w, 1).intersection(row), k);
+                            x = x.saturating_add(w);
+                        }
+                    }
+                    ImportFocus::Header => {
+                        keys.push(KeyCode::Char(' '));
+                        crate::mouse::keys(row, keys);
+                    }
+                    _ => crate::mouse::keys(row, keys),
+                }
+            }
+        }
         f.render_widget(Paragraph::new(lines).block(block), area);
     }
 
@@ -932,6 +1011,17 @@ impl ImportPanel {
                 .collect()
         };
 
+        if !self.submitting {
+            let base = self.focus_keys(ImportFocus::Columns);
+            let cursor = self.col_cursor;
+            for i in self.col_scroll..(self.col_scroll + vis).min(self.columns.len()) {
+                let mut keys = base.clone();
+                keys.extend(crate::mouse::steps(cursor, i, KeyCode::Up, KeyCode::Down));
+                keys.push(KeyCode::Char(' '));
+                let y = inner.y + (i - self.col_scroll) as u16;
+                crate::mouse::keys(Rect::new(inner.x, y, inner.width, 1), keys);
+            }
+        }
         f.render_widget(Paragraph::new(lines).block(block), area);
     }
 

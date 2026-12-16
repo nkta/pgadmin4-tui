@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use ratatui::Frame;
 use ratatui::crossterm::event::KeyCode;
 use ratatui::layout::{Constraint, Flex, Layout, Rect};
+use ratatui::text::Line;
 use ratatui::widgets::Clear;
 
 /// Délai maximal entre deux clics pour former un double-clic.
@@ -133,6 +134,19 @@ pub struct Overlay {
     pub focus: usize,
     pub count: usize,
     pub list: Option<ListZone>,
+    /// Zones qui envoient une suite de touches précise (fenêtres sans ordre de `Tab`).
+    pub keys: Vec<KeyZone>,
+    /// Champs parcourus avec ↑/↓ (sans boucle) au lieu de `Tab`.
+    pub arrows: bool,
+    /// Touche qui passe au champ suivant (en boucle) si ce n'est pas `Tab`.
+    pub cycle_key: Option<KeyCode>,
+}
+
+/// Zone cliquable qui rejoue une suite de touches calculée au dessin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyZone {
+    pub area: Rect,
+    pub keys: Vec<KeyCode>,
 }
 
 impl Overlay {
@@ -146,6 +160,11 @@ impl Overlay {
         self.fields.iter().rev().find(|z| contains(z.area, x, y)).copied()
     }
 
+    /// Zone à touches sous le point (la dernière notée gagne).
+    pub fn keys_at(&self, x: u16, y: u16) -> Option<&KeyZone> {
+        self.keys.iter().rev().find(|z| contains(z.area, x, y))
+    }
+
     /// Élément de liste sous le point.
     pub fn list_row_at(&self, x: u16, y: u16) -> Option<usize> {
         let l = self.list?;
@@ -157,6 +176,15 @@ impl Overlay {
     }
 
     /// Nombre de `Tab` pour passer du champ actif au rang `pos` (ordre circulaire).
+    /// Touches qui amènent le focus sur le champ `pos`.
+    pub fn focus_keys(&self, pos: usize) -> Vec<KeyCode> {
+        if self.arrows {
+            steps(self.focus, pos, KeyCode::Up, KeyCode::Down)
+        } else {
+            vec![self.cycle_key.unwrap_or(KeyCode::Tab); self.tabs_to(pos)]
+        }
+    }
+
     pub fn tabs_to(&self, pos: usize) -> usize {
         if self.count == 0 { 0 } else { (pos + self.count - self.focus % self.count) % self.count }
     }
@@ -187,7 +215,20 @@ pub fn popup(f: &mut Frame, area: Rect) {
         o.focus = 0;
         o.count = 0;
         o.list = None;
+        o.keys.clear();
+        o.arrows = false;
+        o.cycle_key = None;
     });
+}
+
+/// Les champs de la fenêtre courante se parcourent en boucle avec `key` (au lieu de `Tab`).
+pub fn cycle_with(key: KeyCode) {
+    OVERLAY.with(|o| o.borrow_mut().cycle_key = Some(key));
+}
+
+/// Les champs de la fenêtre courante se parcourent avec ↑/↓ (pas avec `Tab`).
+pub fn arrow_nav() {
+    OVERLAY.with(|o| o.borrow_mut().arrows = true);
 }
 
 /// Rang du champ actif et nombre total de champs de la fenêtre (ordre de `Tab`).
@@ -221,6 +262,47 @@ pub fn auto_field(area: Rect, focused: bool, act: Option<KeyCode>) {
         }
         o.fields.push(FieldZone { area, pos, act, times: 1 });
     });
+}
+
+/// Zone de plus pour le dernier champ noté par `auto_field` (case, option d'un choix…).
+pub fn auto_extra(area: Rect, act: Option<KeyCode>, times: usize) {
+    OVERLAY.with(|o| {
+        let mut o = o.borrow_mut();
+        let pos = o.count.saturating_sub(1);
+        o.fields.push(FieldZone { area, pos, act, times });
+    });
+}
+
+/// Options d'un choix dessiné sur une ligne : `line` est la ligne affichée dans `area`,
+/// `options` les indices de ses spans qui sont des options, `current` l'option choisie.
+/// Un clic sur l'option j envoie `next` autant de fois qu'il faut pour l'atteindre.
+pub fn auto_choices(area: Rect, line: &Line, options: &[usize], current: usize, next: KeyCode) {
+    let n = options.len();
+    if n == 0 {
+        return;
+    }
+    let mut x = area.x;
+    let mut starts = Vec::with_capacity(line.spans.len());
+    for span in &line.spans {
+        let w = span.width() as u16;
+        starts.push((x, w));
+        x = x.saturating_add(w);
+    }
+    for (j, &si) in options.iter().enumerate() {
+        let Some(&(sx, w)) = starts.get(si) else { continue };
+        let r = Rect::new(sx, area.y, w, 1).intersection(area);
+        auto_extra(r, Some(next), (j + n - current % n) % n);
+    }
+}
+
+/// Note une zone qui rejoue `keys` quand on clique dedans.
+pub fn keys(area: Rect, keys: Vec<KeyCode>) {
+    OVERLAY.with(|o| o.borrow_mut().keys.push(KeyZone { area, keys }));
+}
+
+/// Touches pour aller de `from` à `to` avec `up` / `down`.
+pub fn steps(from: usize, to: usize, up: KeyCode, down: KeyCode) -> Vec<KeyCode> {
+    vec![if to < from { up } else { down }; from.abs_diff(to)]
 }
 
 /// Compte `n` champs non affichés (lignes défilées) dans l'ordre de `Tab`.
@@ -374,6 +456,45 @@ mod tests {
         assert_eq!(o.tabs_to(z.pos), 1);
         // Retour au premier champ : tour complet.
         assert_eq!(o.tabs_to(0), 2);
+    }
+
+    #[test]
+    fn choix_sur_une_ligne_et_touches_de_focus() {
+        use ratatui::text::Span;
+        begin_frame();
+        // Ligne « ▸ Format : [A] [B] [C] » : l'option B est choisie.
+        let line = Line::from(vec![
+            Span::raw("▸ "),
+            Span::raw("Format : "),
+            Span::raw(" A "),
+            Span::raw(" "),
+            Span::raw(" B "),
+            Span::raw(" "),
+            Span::raw(" C "),
+        ]);
+        let area = Rect::new(10, 4, 40, 1);
+        auto_field(area, false, None);
+        auto_choices(area, &line, &[2, 4, 6], 1, KeyCode::Right);
+        auto_field(Rect::new(10, 5, 40, 1), true, None);
+        keys(Rect::new(10, 6, 5, 1), vec![KeyCode::Char('/')]);
+        arrow_nav();
+        let o = end_frame();
+        // « C » commence après « ▸ Format :  A   B  » (2 + 9 + 3 + 1 + 3 + 1 = 19).
+        let z = o.field_at(10 + 19, 4).unwrap();
+        assert_eq!((z.pos, z.act, z.times), (0, Some(KeyCode::Right), 1));
+        // « A » : deux pas en boucle depuis « B ».
+        assert_eq!(o.field_at(10 + 11, 4).unwrap().times, 2);
+        // Navigation ↑/↓ : un pas vers le haut pour le champ 0.
+        assert_eq!(o.focus_keys(0), vec![KeyCode::Up]);
+        assert_eq!(o.keys_at(11, 6).unwrap().keys, vec![KeyCode::Char('/')]);
+        assert_eq!(steps(3, 1, KeyCode::Up, KeyCode::Down), vec![KeyCode::Up; 2]);
+
+        // Boucle avec ↓ au lieu de Tab.
+        begin_frame();
+        fields(2, 3);
+        cycle_with(KeyCode::Down);
+        let o = end_frame();
+        assert_eq!(o.focus_keys(1), vec![KeyCode::Down; 2]);
     }
 
     #[test]

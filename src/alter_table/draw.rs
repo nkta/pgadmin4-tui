@@ -7,6 +7,11 @@ use super::*;
 pub(super) fn draw_table_tabs(f: &mut Frame, form: &AlterTableForm, area: Rect) {
     let active_cols = form.columns.iter().filter(|c| !c.deleted).count();
     let active_cons = form.constraints.iter().filter(|c| !c.deleted).count();
+    let n = 4;
+    let cur = [TableTab::General, TableTab::Columns, TableTab::Constraints, TableTab::Sql]
+        .iter()
+        .position(|t| *t == form.tab)
+        .unwrap_or(0);
     let labels = [
         (TableTab::General, "[Alt+1] Général".to_string()),
         (TableTab::Columns, format!("[Alt+2] Colonnes ({active_cols})")),
@@ -23,13 +28,50 @@ pub(super) fn draw_table_tabs(f: &mut Frame, form: &AlterTableForm, area: Rect) 
         } else {
             Style::default().fg(Color::Gray)
         };
+        tab_click(area, &spans, &lbl, i, cur, n);
         spans.push(Span::styled(format!(" {lbl} "), style));
     }
     f.render_widget(Paragraph::new(Line::from(spans)), area);
 }
 
+/// Clic sur l'onglet `i` : `F6` autant de fois qu'il faut depuis l'onglet `cur` (cycle de `n`).
+fn tab_click(area: Rect, before: &[Span], lbl: &str, i: usize, cur: usize, n: usize) {
+    if i == cur {
+        return;
+    }
+    let x = area.x + before.iter().map(|s| s.width() as u16).sum::<u16>();
+    let w = lbl.chars().count() as u16 + 2;
+    crate::mouse::keys(
+        Rect::new(x, area.y, w, 1).intersection(area),
+        vec![KeyCode::F(6); (i + n - cur) % n],
+    );
+}
+
+/// Liste d'un onglet « liste + éditeur » : la liste est le champ 0 du cycle de `Tab`,
+/// les `n_fields` champs de l'éditeur suivent. Un clic sur une ligne y ramène le focus
+/// (`Tab` depuis le champ `focus`) puis déplace la sélection.
+#[allow(clippy::too_many_arguments)]
+fn list_click(
+    box_area: Rect,
+    rows: Rect,
+    scroll: usize,
+    len: usize,
+    selected: usize,
+    focus: Option<usize>,
+    n_fields: usize,
+) {
+    crate::mouse::auto_field(box_area, focus.is_none(), None);
+    let to_list = focus.map_or(0, |p| n_fields.saturating_sub(p));
+    for (k, idx) in (scroll..len).take(rows.height as usize).enumerate() {
+        let mut keys = vec![KeyCode::Tab; to_list];
+        keys.extend(crate::mouse::steps(selected, idx, KeyCode::Up, KeyCode::Down));
+        crate::mouse::keys(Rect::new(rows.x, rows.y + k as u16, rows.width, 1), keys);
+    }
+}
+
 pub(super) fn draw_column_tabs(f: &mut Frame, form: &AlterColumnForm, area: Rect) {
     let labels = [(SingleColTab::General, "[Alt+1] Général"), (SingleColTab::Sql, "[Alt+2] SQL")];
+    let (n, cur) = (2, usize::from(form.tab == SingleColTab::Sql));
     let mut spans = vec![Span::raw(" ")];
     for (i, (tab, lbl)) in labels.into_iter().enumerate() {
         if i > 0 {
@@ -40,6 +82,7 @@ pub(super) fn draw_column_tabs(f: &mut Frame, form: &AlterColumnForm, area: Rect
         } else {
             Style::default().fg(Color::Gray)
         };
+        tab_click(area, &spans, lbl, i, cur, n);
         spans.push(Span::styled(format!(" {lbl} "), style));
     }
     f.render_widget(Paragraph::new(Line::from(spans)), area);
@@ -250,6 +293,20 @@ pub(super) fn draw_table_columns(f: &mut Frame, form: &mut AlterTableForm, area:
             )));
         }
         f.render_widget(Paragraph::new(lines), rows_area);
+        let fields = form.columns.get(form.col_selected).map(|c| c.fields()).unwrap_or_default();
+        let focus = match form.col_focus {
+            ColTabFocus::List => None,
+            ColTabFocus::Field(fl) => fields.iter().position(|x| *x == fl),
+        };
+        list_click(
+            list_box_area,
+            rows_area,
+            form.col_scroll,
+            form.columns.len(),
+            form.col_selected,
+            focus,
+            fields.len(),
+        );
     }
 
     // Éditeur de la colonne sélectionnée
@@ -445,6 +502,25 @@ pub(super) fn draw_table_constraints(f: &mut Frame, form: &mut AlterTableForm, a
         )));
     }
     f.render_widget(Paragraph::new(lines), list_inner);
+    let fields = form
+        .constraints
+        .get(form.con_selected)
+        .filter(|c| c.original.is_none() && !c.deleted)
+        .map(|c| c.editable_fields())
+        .unwrap_or_default();
+    let focus = match form.con_focus {
+        ConTabFocus::List => None,
+        ConTabFocus::Field(fl) => fields.iter().position(|x| *x == fl),
+    };
+    list_click(
+        list_box_area,
+        list_inner,
+        form.con_scroll,
+        form.constraints.len(),
+        form.con_selected,
+        focus,
+        fields.len(),
+    );
 
     // Zone détail / édition de la contrainte sélectionnée
     let edit_focused = matches!(form.con_focus, ConTabFocus::Field(_));
@@ -764,6 +840,7 @@ pub(super) fn draw_labeled_input(
         Style::default().fg(Color::Gray)
     };
     f.render_widget(Paragraph::new(format!("{marker}{mod_dot}{label} :")).style(lbl_style), lbl);
+    crate::mouse::auto_field(area, focused, None);
     f.render_widget(
         Paragraph::new(input.render_line(val.width as usize, focused, placeholder)),
         val,
@@ -794,6 +871,7 @@ pub(super) fn draw_checkbox_row(
     };
     f.render_widget(Paragraph::new(format!("{marker}{mod_dot}{label} :")).style(lbl_style), lbl);
 
+    crate::mouse::auto_field(area, focused, Some(KeyCode::Char(' ')));
     let box_str = if checked { "[x]" } else { "[ ]" };
     let box_style = if focused {
         Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
@@ -835,6 +913,7 @@ pub(super) fn draw_selector_row(
     };
     f.render_widget(Paragraph::new(format!("{marker}{mod_dot}{label} :")).style(lbl_style), lbl);
 
+    crate::mouse::auto_field(area, focused, Some(KeyCode::Right));
     let val_style = if focused {
         Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
     } else {

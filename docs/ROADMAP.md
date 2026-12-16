@@ -75,7 +75,7 @@ Fait : édition de l'ERD (`a` table, `c` colonne, `f` relation, `x` supprimer, `
 |---|---|
 | Fait | Clic panneaux, arbre (flèche, double-clic), onglets, cellules (double-clic = `v`), curseur de l'éditeur ; molette ; option `F11` / `mouse` ; 5 scénarios de bout en bout |
 | Étape 2 (lot 22, fait) | Séparateurs glissables ; champs cliquables (préférences, création d'objets, formulaires table/colonne/schéma/base/suppression) ; listes cliquables (historique, favoris, recherche, macros) ; clic dehors ferme les fenêtres légères ; 3 scénarios de bout en bout |
-| Reste | Formulaires `F4` (alter_*), droits, maintenance, sauvegarde, import à la souris |
+| Fin de l'étape 2 (lot 23, fait) | Formulaires `F4` (table, colonne, vue, fonction, séquence, index, rôle, base, schéma), droits, maintenance, sauvegarde/restauration, import ; 5 scénarios de bout en bout |
 | Étape 3 | Menu clic droit dans l'arbre, tableau de bord et ERD à la souris |
 
 ## Hors périmètre (pas de sens dans un terminal)

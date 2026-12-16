@@ -134,7 +134,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Global,
         keys: "Souris : fenêtres",
-        description: "Clic sur un champ, une case, un choix ou une ligne de liste ; double-clic = Entrée ; clic dehors ferme aide, listes et visionneuse",
+        description: "Clic sur un champ, une case, un choix, un onglet ou une ligne de liste (F4, droits, maintenance, sauvegarde, import…) ; double-clic = Entrée ; clic dehors ferme aide, listes et visionneuse",
     },
     Shortcut {
         group: HelpGroup::Global,

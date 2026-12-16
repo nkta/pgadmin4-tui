@@ -496,3 +496,121 @@ fn souris_formulaire_nouvelle_table() {
         Some("e2e.souris_t")
     );
 }
+
+// ---------- Souris dans les autres fenêtres (lot 23) ----------
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn souris_f4_table_onglets_et_champs() {
+    reset_schema();
+    let mut t = connected();
+    t.open_tree(&["demo", "e2e", "Tables", "notes"]);
+    t.send(key::F4);
+    t.wait_for("Propriétés de la table · e2e.notes");
+    // Onglets : Colonnes, Contraintes, puis retour à Général.
+    let (x, y) = t.locate("Colonnes (");
+    t.click(x + 2, y);
+    t.wait_for("Édition de la colonne sélectionnée");
+    let (x, y) = t.locate("Contraintes (");
+    t.click(x + 2, y);
+    t.wait_for("Détail / Nouvelle contrainte");
+    let (x, y) = t.locate("Général");
+    t.click(x, y);
+    t.wait_for("Nom de la table");
+    // Clic sur le champ Commentaire, saisie, exécution.
+    let (x, y) = t.locate("Commentaire :");
+    t.click(x, y);
+    t.type_text("via la souris");
+    t.wait_for("COMMENT ON TABLE e2e.notes");
+    t.send(key::CTRL_S);
+    t.wait_gone("Propriétés de la table");
+    assert_eq!(
+        sql_value("SELECT obj_description('e2e.notes'::regclass)").as_deref(),
+        Some("via la souris")
+    );
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn souris_sauvegarde_options() {
+    reset_schema();
+    let mut t = connected();
+    t.open_tree(&["demo", "e2e"]);
+    t.send("b");
+    t.wait_for("Entrée : lancer");
+    // Option de format puis case à cocher : l'aperçu de la commande suit.
+    let (x, y) = t.locate("Plain (.sql)");
+    t.click(x + 1, y);
+    t.wait_for("--format=p ");
+    let (x, y) = t.locate("Sans propriétaire");
+    t.click(x, y);
+    t.wait_for("--no-owner");
+    t.send(key::ESC);
+    t.wait_gone("Entrée : lancer");
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn souris_f4_role_privileges() {
+    sql("DROP ROLE IF EXISTS e2e_souris; CREATE ROLE e2e_souris NOLOGIN");
+    let mut t = connected();
+    t.open_tree(&["Rôles", "e2e_souris"]);
+    t.send(key::F4);
+    t.wait_for("Ctrl+S : exécuter");
+    let (x, y) = t.locate("2 Privilèges");
+    t.click(x, y);
+    t.wait_for("CREATEDB");
+    let (x, y) = t.locate("CREATEDB    ");
+    t.click(x, y);
+    t.wait_for("ALTER ROLE e2e_souris");
+    t.send(key::CTRL_S);
+    t.wait_gone("Ctrl+S : exécuter");
+    assert_eq!(
+        sql_value("SELECT rolcreatedb::text FROM pg_roles WHERE rolname = 'e2e_souris'").as_deref(),
+        Some("true")
+    );
+    sql("DROP ROLE e2e_souris");
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn souris_maintenance_operation_et_option() {
+    reset_schema();
+    let mut t = connected();
+    t.open_tree(&["demo", "e2e", "Tables", "notes"]);
+    t.send("M");
+    t.wait_for("VACUUM (VERBOSE) e2e.notes");
+    // Case FULL, puis l'opération REINDEX.
+    let (x, y) = t.locate("[ ] FULL");
+    t.click(x + 1, y);
+    t.wait_for("VACUUM (VERBOSE, FULL) e2e.notes");
+    let (x, y) = t.locate("REINDEX");
+    t.click(x, y);
+    t.wait_for("REINDEX (VERBOSE) TABLE e2e.notes");
+    t.send(key::ESC);
+    t.wait_gone("REINDEX (VERBOSE) TABLE");
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn souris_droits_grant() {
+    reset_schema();
+    let mut t = connected();
+    t.open_tree(&["demo", "e2e", "Tables", "notes"]);
+    t.send("G");
+    t.wait_for("Bénéficiaire");
+    // Bénéficiaire, puis deux cases dans la grille des privilèges.
+    let (x, y) = t.locate("grant_role_a");
+    t.click(x, y);
+    let (x, y) = t.locate("[ ] INSERT");
+    t.click(x + 1, y);
+    let (x, y) = t.locate("[ ] DELETE");
+    t.click(x + 1, y);
+    t.wait_for("GRANT INSERT, DELETE ON TABLE e2e.notes TO grant_role_a;");
+    // Mode REVOKE.
+    let (x, y) = t.locate("( ) REVOKE");
+    t.click(x, y);
+    t.wait_for("(●) REVOKE");
+    t.send(key::ESC);
+    t.wait_gone("Bénéficiaire");
+}

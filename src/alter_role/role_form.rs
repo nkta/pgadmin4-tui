@@ -703,7 +703,8 @@ impl RoleForm {
             (RoleTab::Memberships, format!("3 Membre de ({})", self.selected_memberships.len())),
             (RoleTab::Settings, format!("4 Paramètres ({})", self.settings.len())),
         ];
-        draw_tab_bar(f, chunks[0], &tab_specs, self.tab);
+        let next = self.setting_editor.is_none().then_some(KeyCode::Tab);
+        draw_tab_bar(f, chunks[0], &tab_specs, self.tab, next);
 
         // Contenu de l'onglet actif
         match self.tab {
@@ -749,6 +750,7 @@ impl RoleForm {
     }
 
     pub(super) fn draw_general(&self, f: &mut Frame, area: Rect) {
+        crate::mouse::arrow_nav();
         let fields = self.general_fields();
         let label_w = 24u16;
         for (i, field) in fields.iter().enumerate() {
@@ -850,6 +852,7 @@ impl RoleForm {
             ("INHERIT     ", self.inherit, "Hérite des privilèges des rôles membres"),
             ("REPLICATION ", self.replication, "Peut initier une réplication en flux / sauvegarde"),
         ];
+        crate::mouse::arrow_nav();
         if self.version_num >= PG_VERSION_9_5 {
             items.push((
                 "BYPASSRLS   ",
@@ -892,6 +895,9 @@ impl RoleForm {
             "taper pour filtrer, ↓ pour la liste",
         );
 
+        if !self.member_filter_focused {
+            crate::mouse::keys(parts[0], vec![KeyCode::Char('/')]);
+        }
         let filtered = self.filtered_roles();
         let hdr = format!(
             "  Rôles ({} affiché(s), {} sélectionné(s)) — [x] membre · [A] WITH ADMIN OPTION",
@@ -918,6 +924,15 @@ impl RoleForm {
         }
 
         let end = (self.member_scroll + visible).min(filtered.len());
+        for (k, idx) in (self.member_scroll..end).enumerate() {
+            // Ligne : sélection ; case [ ] / [x] / [A] : sélection puis Espace.
+            let mut keys = if self.member_filter_focused { vec![KeyCode::Down] } else { vec![] };
+            keys.extend(crate::mouse::steps(self.member_cursor, idx, KeyCode::Up, KeyCode::Down));
+            let y = list_area.y + k as u16;
+            crate::mouse::keys(Rect::new(list_area.x, y, list_area.width, 1), keys.clone());
+            keys.push(KeyCode::Char(' '));
+            crate::mouse::keys(Rect::new(list_area.x + 2, y, 3, 1).intersection(list_area), keys);
+        }
         let mut lines = Vec::new();
         for (idx, role) in filtered.iter().enumerate().take(end).skip(self.member_scroll) {
             let is_cur = !self.member_filter_focused && idx == self.member_cursor;
@@ -1007,6 +1022,11 @@ impl RoleForm {
                 editor.focus == SettingEditField::Database,
                 "(vide = toutes les bases)",
             );
+            crate::mouse::cycle_with(KeyCode::Down);
+            if !editor.with_database {
+                let focus = usize::from(editor.focus == SettingEditField::Value);
+                crate::mouse::fields(focus, 2);
+            }
             return;
         }
 
@@ -1038,6 +1058,12 @@ impl RoleForm {
             self.setting_scroll = self.setting_cursor + 1 - visible;
         }
         let end = (self.setting_scroll + visible).min(self.settings.len());
+        for (k, idx) in (self.setting_scroll..end).enumerate() {
+            crate::mouse::keys(
+                Rect::new(list_area.x, list_area.y + k as u16, list_area.width, 1),
+                crate::mouse::steps(self.setting_cursor, idx, KeyCode::Up, KeyCode::Down),
+            );
+        }
         let mut lines = Vec::new();
         for (idx, s) in self.settings.iter().enumerate().take(end).skip(self.setting_scroll) {
             let is_cur = idx == self.setting_cursor;

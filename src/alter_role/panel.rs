@@ -172,11 +172,25 @@ pub(super) fn draw_tab_bar<T: Copy + PartialEq>(
     area: Rect,
     tabs: &[(T, String)],
     active: T,
+    next: Option<KeyCode>,
 ) {
+    let cur = tabs.iter().position(|(id, _)| *id == active).unwrap_or(0);
+    let n = tabs.len();
     let mut spans = vec![Span::raw(" ")];
     for (i, (id, label)) in tabs.iter().enumerate() {
         if i > 0 {
             spans.push(Span::raw(" "));
+        }
+        if let Some(k) = next
+            && i != cur
+        {
+            // Clic sur un onglet : `next` autant de fois qu'il faut.
+            let x = area.x + spans.iter().map(|s| s.width() as u16).sum::<u16>();
+            let w = label.chars().count() as u16 + 2;
+            crate::mouse::keys(
+                Rect::new(x, area.y, w, 1).intersection(area),
+                vec![k; (i + n - cur) % n],
+            );
         }
         let style = if *id == active {
             Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
@@ -205,6 +219,7 @@ pub(super) fn draw_labeled_input(
     };
     let prefix = if focused { "▸ " } else { "  " };
     f.render_widget(Paragraph::new(format!("{prefix}{label}")).style(label_style), parts[0]);
+    crate::mouse::auto_field(area, focused, None);
     f.render_widget(
         Paragraph::new(input.render_line(parts[1].width as usize, focused, placeholder)),
         parts[1],
@@ -241,6 +256,7 @@ pub(super) fn draw_labeled_masked_input(
     };
     let prefix = if focused { "▸ " } else { "  " };
     f.render_widget(Paragraph::new(format!("{prefix}{label}")).style(label_style), parts[0]);
+    crate::mouse::auto_field(area, focused, None);
     f.render_widget(
         Paragraph::new(render_masked_input_line(
             input,
@@ -269,6 +285,7 @@ pub(super) fn draw_labeled_checkbox(
     };
     let prefix = if focused { "▸ " } else { "  " };
     f.render_widget(Paragraph::new(format!("{prefix}{label}")).style(label_style), parts[0]);
+    crate::mouse::auto_field(area, focused, Some(KeyCode::Char(' ')));
     let box_str = if checked { "[x]" } else { "[ ]" };
     let box_style = if focused {
         Style::default()

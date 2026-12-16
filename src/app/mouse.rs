@@ -145,9 +145,13 @@ impl App {
             }
             return;
         }
-        if let Some(z) = o.field_at(x, y) {
-            for _ in 0..o.tabs_to(z.pos) {
-                self.press(KeyCode::Tab);
+        if let Some(z) = o.keys_at(x, y) {
+            for &k in &z.keys {
+                self.press(k);
+            }
+        } else if let Some(z) = o.field_at(x, y) {
+            for k in o.focus_keys(z.pos) {
+                self.press(k);
             }
             if let Some(k) = z.act {
                 for _ in 0..z.times {

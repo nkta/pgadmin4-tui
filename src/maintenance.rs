@@ -1043,7 +1043,10 @@ fn draw_operation_section(f: &mut Frame, form: &ActiveMaintenance, area: Rect) {
     };
 
     let mut spans = vec![Span::styled(format!("{marker}Opération : "), label_style)];
-    for &op in form.target.available_ops() {
+    let ops = form.target.available_ops();
+    let cur = ops.iter().position(|&o| o == form.opts.op).unwrap_or(0);
+    let mut x = area.x + spans[0].width() as u16;
+    for (i, &op) in ops.iter().enumerate() {
         let selected = op == form.opts.op;
         let style = if selected && focused {
             Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
@@ -1054,6 +1057,13 @@ fn draw_operation_section(f: &mut Frame, form: &ActiveMaintenance, area: Rect) {
         };
         let text =
             if selected { format!(" [{}] ", op.label()) } else { format!("  {}  ", op.label()) };
+        let w = text.chars().count() as u16;
+        if area.height > 0 {
+            let mut keys = if focused { vec![] } else { vec![KeyCode::Tab] };
+            keys.extend(vec![KeyCode::Right; (i + ops.len() - cur) % ops.len().max(1)]);
+            crate::mouse::keys(Rect::new(x, area.y, w, 1).intersection(area), keys);
+        }
+        x = x.saturating_add(w);
         spans.push(Span::styled(text, style));
     }
 
@@ -1094,6 +1104,21 @@ fn draw_options_section(
     ]));
 
     for (idx, &field) in fields.iter().enumerate() {
+        let y = area.y + 1 + idx as u16;
+        if y < area.y + area.height {
+            // Aller sur la ligne, puis cocher / faire défiler la valeur.
+            let mut keys = if focused {
+                crate::mouse::steps(form.opt_cursor, idx, KeyCode::Up, KeyCode::Down)
+            } else {
+                let mut k = vec![KeyCode::Down];
+                k.extend(vec![KeyCode::Down; idx]);
+                k
+            };
+            if !field.is_text_input() && form.disabled_reason(field).is_none() {
+                keys.push(KeyCode::Right);
+            }
+            crate::mouse::keys(Rect::new(area.x, y, area.width, 1), keys);
+        }
         let is_cur = focused && form.opt_cursor == idx;
         let disabled = form.disabled_reason(field);
         lines.push(render_option_line(form, field, is_cur, disabled));

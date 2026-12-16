@@ -769,13 +769,20 @@ Exemples : `0 3 * * *`, `*/15 8-18 * * 1-5`, `0 0 L * *` (dernier jour du mois).
 | Glisser le bord droit de l'arbre | Change la largeur de l'arbre |
 | Glisser le bord bas de l'éditeur | Change la hauteur de l'éditeur |
 | Clic sur un champ de formulaire | Le rend actif ; sur une case ou un choix, change la valeur |
+| Clic sur un onglet de formulaire | Ouvre l'onglet (`F4`, rôle, base) |
 | Clic sur une ligne de liste | La sélectionne ; double-clic = `Entrée` |
 | Clic hors d'une fenêtre | Ferme l'aide, l'historique, les favoris, la recherche, la visionneuse |
 
 - Sélectionner du texte du terminal : maintenir `Shift` pendant le glisser.
 - Les formulaires ne se ferment pas sur un clic dehors : la saisie n'est jamais perdue.
-- Formulaires cliquables : préférences, création d'objets (`n`), nouvelle table, colonne, schéma, base, suppression.
-  Les autres fenêtres restent au clavier.
+- Fenêtres cliquables :
+  - préférences (`F11`), création d'objets (`n`), nouvelle table, colonne, schéma, base, suppression ;
+  - propriétés `F4` : table (onglets, colonnes, contraintes), colonne, vue, vue matérialisée, fonction, séquence, index, rôle, base, schéma ;
+  - droits (`G`) : mode, bénéficiaire, cases des privilèges ;
+  - maintenance (`M`) : opération et options ;
+  - sauvegarde (`b`) et restauration (`R`) : chemin, format, options ;
+  - import CSV : chemin, fichiers proposés, options, colonnes.
+- Restent au clavier : débogueur (`B`), pgAgent (`J`), ERD, tableau de bord.
 
 ## Thèmes de couleurs
 
@@ -851,7 +858,7 @@ scripts/pg-matrix.sh down    # supprime les conteneurs
 - Chaque test a son propre dossier de config temporaire : la vraie config n'est jamais touchée.
 - 22 scénarios : `--version`/`--help`, premier lancement, aide `F1`, requête `F5`, collage,
   propriétés et DDL, édition de cellule, création `n` puis `F4`, export CSV, `keys.toml`,
-  onglets, sortie avec transaction ouverte, console `psql` (`P`), sauvegarde (`b`) puis restauration (`R`), souris (arbre, éditeur, grille, molette, onglets, option coupée, séparateurs, préférences, historique, formulaire de table).
+  onglets, sortie avec transaction ouverte, console `psql` (`P`), sauvegarde (`b`) puis restauration (`R`), souris (arbre, éditeur, grille, molette, onglets, option coupée, séparateurs, préférences, historique, formulaire de table, `F4` table et rôle, sauvegarde, maintenance, droits).
 - `psql` et la sauvegarde demandent `PGTUI_E2E_BIN_DIR` (posé par la matrice) ; sans lui, ces deux scénarios sont sautés.
 - Sans serveur, seuls les 4 tests hors base tournent. Les autres tournent avec la matrice.
 - Harnais réutilisable : `tests/tui/mod.rs` (`Tui::start_pg`, `send`, `wait_for`, `open_tree`…).

@@ -1096,6 +1096,8 @@ pub(super) fn draw_backup_form(f: &mut Frame, form: &mut BackupFormState, area: 
         height: 1,
     };
     f.render_widget(&form.path_input, input_rect);
+    crate::mouse::auto_field(chunks[1], path_focused, None);
+    crate::mouse::auto_extra(input_rect, None, 0);
 
     // 3: Format
     let fmt_focused = form.focused == BackupField::Format && form.confirm_overwrite.is_none();
@@ -1140,7 +1142,21 @@ pub(super) fn draw_backup_form(f: &mut Frame, form: &mut BackupFormState, area: 
         fmt_spans.push(Span::styled(format!(" {} ", fmt.short_label()), style));
         fmt_spans.push(Span::raw(" "));
     }
-    f.render_widget(Paragraph::new(Line::from(fmt_spans)), chunks[3]);
+    let current = if form.target.is_server() {
+        DumpallScope::ALL.iter().position(|&s| s == form.options.dumpall_scope)
+    } else {
+        DumpFormat::ALL.iter().position(|&s| s == form.options.format)
+    };
+    let line = Line::from(fmt_spans);
+    crate::mouse::auto_field(chunks[3], fmt_focused, None);
+    crate::mouse::auto_choices(
+        chunks[3],
+        &line,
+        &[2, 4, 6, 8],
+        current.unwrap_or(0),
+        KeyCode::Right,
+    );
+    f.render_widget(Paragraph::new(line), chunks[3]);
 
     // 5-9: Options cochables
     let plain = form.options.format == DumpFormat::Plain;
@@ -1329,6 +1345,8 @@ pub(super) fn draw_restore_form(f: &mut Frame, form: &mut RestoreFormState, area
         height: 1,
     };
     f.render_widget(&form.path_input, input_rect);
+    crate::mouse::auto_field(chunks[1], path_focused, None);
+    crate::mouse::auto_extra(input_rect, None, 0);
 
     let fmt_focused = form.focused == RestoreField::Format && !has_confirm;
     let mut fmt_spans = vec![
@@ -1358,7 +1376,17 @@ pub(super) fn draw_restore_form(f: &mut Frame, form: &mut RestoreFormState, area
             Style::default().fg(Color::Yellow),
         ));
     }
-    f.render_widget(Paragraph::new(Line::from(fmt_spans)), chunks[3]);
+    let line = Line::from(fmt_spans);
+    let current = RestoreFormat::ALL.iter().position(|&s| s == form.options.format);
+    crate::mouse::auto_field(chunks[3], fmt_focused, None);
+    crate::mouse::auto_choices(
+        chunks[3],
+        &line,
+        &[2, 4, 6, 8, 10],
+        current.unwrap_or(0),
+        KeyCode::Right,
+    );
+    f.render_widget(Paragraph::new(line), chunks[3]);
 
     let is_plain = form.is_plain_sql();
     draw_checkbox(
@@ -1468,7 +1496,17 @@ pub(super) fn draw_restore_form(f: &mut Frame, form: &mut RestoreFormState, area
                 Style::default().fg(Color::DarkGray),
             ));
         }
-        f.render_widget(Paragraph::new(Line::from(spans)), row(12));
+        let line = Line::from(spans);
+        if !is_plain {
+            let current = RESTORE_JOBS.iter().position(|&j| j == o.jobs.max(1)).unwrap_or(0);
+            let opts: Vec<usize> = (0..RESTORE_JOBS.len()).map(|i| 2 + 2 * i).collect();
+            crate::mouse::auto_field(row(12), jobs_focused, None);
+            crate::mouse::auto_choices(row(12), &line, &opts, current, KeyCode::Right);
+        }
+        f.render_widget(Paragraph::new(line), row(12));
+    } else {
+        // Champs atteignables au clavier mais non affichés (fenêtre trop basse).
+        crate::mouse::auto_skip(if is_plain { 1 } else { 5 });
     }
 
     let preview_path = form.path_input.lines().join("");
@@ -1732,6 +1770,9 @@ pub(super) fn draw_checkbox(
     enabled: bool,
     label: &str,
 ) {
+    if enabled {
+        crate::mouse::auto_field(area, focused, Some(KeyCode::Char(' ')));
+    }
     let prefix = if focused { "▸ " } else { "  " };
     let mark = if checked { "[x] " } else { "[ ] " };
     let mark_style = if !enabled {

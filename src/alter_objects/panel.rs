@@ -561,6 +561,12 @@ pub(super) fn draw_tabs_bar(f: &mut Frame, area: Rect, tabs: &[(&str, bool)]) {
         } else {
             Style::default().fg(Color::Gray).bg(Color::DarkGray)
         };
+        let w = label.chars().count() as u16 + 2;
+        let x = area.x + spans.iter().map(|s| s.width() as u16).sum::<u16>();
+        if !*active {
+            // Deux onglets : F6 passe à l'autre.
+            crate::mouse::keys(Rect::new(x, area.y, w, 1).intersection(area), vec![KeyCode::F(6)]);
+        }
         spans.push(Span::styled(format!(" {label} "), style));
     }
     spans.push(Span::styled("   (Alt+1 / Alt+2 ou F6)", Style::default().fg(Color::DarkGray)));
@@ -585,6 +591,7 @@ pub(super) fn draw_labeled_input(
         Style::default().fg(Color::Gray)
     };
     f.render_widget(Paragraph::new(format!("{marker}{label}")).style(lbl_style), lbl);
+    crate::mouse::auto_field(area, focused, None);
     f.render_widget(
         Paragraph::new(input.render_line(val.width as usize, focused, placeholder)),
         val,
@@ -610,6 +617,7 @@ pub(super) fn draw_checkbox_row(
     };
     f.render_widget(Paragraph::new(format!("{marker}{label}")).style(lbl_style), lbl);
 
+    crate::mouse::auto_field(area, focused, Some(KeyCode::Char(' ')));
     let box_str = if checked { "[x]" } else { "[ ]" };
     let box_style = if focused {
         Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
@@ -646,6 +654,7 @@ pub(super) fn draw_enum_row(
     };
     f.render_widget(Paragraph::new(format!("{marker}{label}")).style(lbl_style), lbl);
 
+    crate::mouse::auto_field(area, focused, Some(KeyCode::Right));
     let val_style = if focused {
         Style::default().fg(Color::Black).bg(Color::Cyan).add_modifier(Modifier::BOLD)
     } else {
@@ -706,6 +715,7 @@ pub(super) fn draw_textarea_box(
     let cursor_style =
         if focused { Style::default().add_modifier(Modifier::REVERSED) } else { Style::default() };
     ta.set_cursor_style(cursor_style);
+    crate::mouse::auto_field(area, focused, None);
     ta.set_block(Block::bordered().border_style(border_style).title(Span::styled(
         format!(" {title} "),
         if focused {
@@ -1238,6 +1248,7 @@ pub(super) fn draw_sequence_form(
 
     let total = SeqField::ALL.len();
     let end = (form.scroll + visible).min(total);
+    crate::mouse::auto_skip(form.scroll);
     for (offset, idx) in (form.scroll..end).enumerate() {
         let row_rect =
             Rect::new(fields_area.x, fields_area.y + offset as u16, fields_area.width, 1);
@@ -1342,6 +1353,7 @@ pub(super) fn draw_sequence_form(
             ),
         }
     }
+    crate::mouse::auto_skip(total - end);
 
     if let (Some(s_area), Some((prefix, list, cur))) = (sugg_area, sugg) {
         draw_suggestions_bar(f, s_area, prefix, list, &cur);
