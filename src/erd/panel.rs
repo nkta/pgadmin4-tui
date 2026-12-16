@@ -45,6 +45,8 @@ pub struct ErdPanel {
     pub editor: crate::erd_edit::ErdEditor,
     /// Échap déjà pressé une fois alors que des modifications existent.
     pub(super) confirm_close: bool,
+    /// Zone du canevas au dernier dessin (clics souris).
+    pub canvas_area: Rect,
 }
 
 impl ErdPanel {
@@ -108,6 +110,37 @@ impl ErdPanel {
         self.canvas = Some(canvas);
         self.clamp_scroll();
         self.ensure_selected_visible();
+    }
+
+    /// Table (position dans `tab_order`) sous la cellule d'écran (x, y), s'il y en a une.
+    pub fn table_at(&self, x: u16, y: u16) -> Option<usize> {
+        let a = self.canvas_area;
+        if !crate::mouse::contains(a, x, y) {
+            return None;
+        }
+        let layout = self.layout.as_ref()?;
+        let cx = self.scroll_x + (x - a.x) as usize;
+        let cy = self.scroll_y + (y - a.y) as usize;
+        layout.tab_order.iter().position(|&tidx| {
+            layout
+                .box_for(tidx)
+                .is_some_and(|b| cx >= b.x && cx < b.right() && cy >= b.y && cy < b.bottom())
+        })
+    }
+
+    /// Sélectionne la table à la position `pos` de `tab_order` (clic souris).
+    pub fn select_pos(&mut self, pos: usize) {
+        if self.selected_pos != Some(pos) {
+            self.selected_pos = Some(pos);
+            self.rerender_canvas();
+        }
+    }
+
+    /// Défile le canevas (molette) : `dy` lignes, bornées à la taille du diagramme.
+    pub fn scroll_by(&mut self, dy: isize) {
+        let max =
+            self.layout.as_ref().map_or(0, |l| l.height.saturating_sub(self.last_view_h.max(1)));
+        self.scroll_y = (self.scroll_y as isize + dy).clamp(0, max as isize) as usize;
     }
 
     pub(super) fn rerender_canvas(&mut self) {
@@ -478,6 +511,7 @@ pub fn draw(f: &mut Frame, panel: &mut ErdPanel, area: Rect) {
             .split(inner);
 
     let canvas_area = chunks[0];
+    panel.canvas_area = canvas_area;
     let info_area = chunks[1];
     let help_area = chunks[2];
 

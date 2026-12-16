@@ -138,6 +138,11 @@ pub const SHORTCUTS: &[Shortcut] = &[
     },
     Shortcut {
         group: HelpGroup::Global,
+        keys: "Souris : clic droit · Maj+F10",
+        description: "Menu contextuel des actions (arbre, session du tableau de bord, table de l'ERD)",
+    },
+    Shortcut {
+        group: HelpGroup::Global,
         keys: "Souris : molette",
         description: "Défiler l'arbre, l'éditeur, la grille, l'aide et les listes ; Shift+glisser pour sélectionner du texte",
     },

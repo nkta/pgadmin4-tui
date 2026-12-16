@@ -67,7 +67,7 @@ Fait : édition de l'ERD (`a` table, `c` colonne, `f` relation, `x` supprimer, `
 | Tâche | Contenu |
 |---|---|
 | Harnais | `tests/tui/mod.rs` : vrai binaire dans un pseudo-terminal, écran lu par `vt100`, config isolée |
-| Scénarios | 20 tests (dont `psql`, sauvegarde et restauration) dans `tests/e2e.rs`, joués sur PG 12 à 18 par la matrice et la CI |
+| Scénarios | 23 tests (dont `psql`, sauvegarde et restauration) dans `tests/e2e.rs`, joués sur PG 12 à 18 par la matrice et la CI |
 
 ## Lot 21 — souris, étape 1
 
@@ -76,7 +76,7 @@ Fait : édition de l'ERD (`a` table, `c` colonne, `f` relation, `x` supprimer, `
 | Fait | Clic panneaux, arbre (flèche, double-clic), onglets, cellules (double-clic = `v`), curseur de l'éditeur ; molette ; option `F11` / `mouse` ; 5 scénarios de bout en bout |
 | Étape 2 (lot 22, fait) | Séparateurs glissables ; champs cliquables (préférences, création d'objets, formulaires table/colonne/schéma/base/suppression) ; listes cliquables (historique, favoris, recherche, macros) ; clic dehors ferme les fenêtres légères ; 3 scénarios de bout en bout |
 | Fin de l'étape 2 (lot 23, fait) | Formulaires `F4` (table, colonne, vue, fonction, séquence, index, rôle, base, schéma), droits, maintenance, sauvegarde/restauration, import ; 5 scénarios de bout en bout |
-| Étape 3 | Menu clic droit dans l'arbre, tableau de bord et ERD à la souris |
+| Étape 3 (lot 24, fait) | Menu clic droit (arbre, tableau de bord, ERD), Maj+F10 ; ERD et tableau de bord à la souris |
 
 ## Hors périmètre (pas de sens dans un terminal)
 

@@ -29,7 +29,11 @@ impl App {
             return;
         }
         match ev.kind {
+            MouseEventKind::Down(MouseButton::Left) if self.menu.is_some() => {
+                self.click_menu(ev.column, ev.row)
+            }
             MouseEventKind::Down(MouseButton::Left) => self.on_click(ev.column, ev.row),
+            MouseEventKind::Down(MouseButton::Right) => self.on_right_click(ev.column, ev.row),
             MouseEventKind::Drag(MouseButton::Left) => {
                 if let Some(split) = self.hit.drag {
                     let (main, right) = (self.hit.main, self.hit.right);
@@ -44,7 +48,12 @@ impl App {
     }
 
     /// Une fenêtre (modale ou panneau plein écran) est ouverte par-dessus l'écran principal.
-    fn overlay_open(&self) -> bool {
+    pub(super) fn overlay_open(&self) -> bool {
+        self.erd.open || self.menu.is_some() || self.overlay_open_besides_erd()
+    }
+
+    /// Une fenêtre autre que l'ERD (et que le menu contextuel) est ouverte.
+    pub(super) fn overlay_open_besides_erd(&self) -> bool {
         let tab = self.tabs.active();
         self.help.open
             || self.prefs.is_open()
@@ -70,7 +79,7 @@ impl App {
             || self.search.open
             || tab.edit.is_modal()
             || self.explain.open
-            || self.erd.open
+            || self.erd.editor.form.is_some()
             || self.sessions.is_open()
             || self.export.is_modal()
             || tab.grid_view.is_modal()
@@ -103,6 +112,16 @@ impl App {
 
     fn on_click(&mut self, x: u16, y: u16) {
         let double = self.hit.is_double_click(x, y);
+        if self.erd.open && !self.overlay_open_besides_erd() {
+            // Clic sur une table : sélection ; double-clic : la montrer dans l'arbre.
+            if let Some(pos) = self.erd.table_at(x, y) {
+                self.erd.select_pos(pos);
+                if double {
+                    self.press(KeyCode::Enter);
+                }
+            }
+            return;
+        }
         if self.overlay_open() {
             self.click_overlay(x, y, double);
             return;
@@ -132,7 +151,14 @@ impl App {
             }
         } else if contains(self.hit.results, x, y) {
             self.focus = Focus::Results;
-            self.click_grid(x, y, double);
+            let tab = (y == self.hit.results.y)
+                .then(|| self.hit.dash_tabs.iter().find(|(a, b, _)| (*a..*b).contains(&x)))
+                .flatten()
+                .map(|t| t.2);
+            match tab {
+                Some(i) => self.press(KeyCode::Char(char::from(b'1' + i as u8))),
+                None => self.click_grid(x, y, double),
+            }
         }
     }
 
@@ -207,7 +233,9 @@ impl App {
             // Liste de dépendances ou schema diff : `Entrée` navigue ; sinon `v` ouvre la valeur.
             let tab = self.tabs.active();
             let navigable = tab.depends.is_some() || tab.schema_diff.is_some();
-            if navigable && self.view == View::Query {
+            let session = self.view == View::Dashboard
+                && self.dashboard.tab == crate::dashboard::Tab::Activity;
+            if (navigable && self.view == View::Query) || session {
                 self.press(KeyCode::Enter);
             } else {
                 self.press(KeyCode::Char('v'));
@@ -217,6 +245,14 @@ impl App {
 
     fn on_wheel(&mut self, x: u16, y: u16, down: bool) {
         let key = if down { KeyCode::Down } else { KeyCode::Up };
+        if self.menu.is_some() {
+            return;
+        }
+        if self.erd.open && !self.overlay_open_besides_erd() {
+            let step = WHEEL_STEP as isize;
+            self.erd.scroll_by(if down { step } else { -step });
+            return;
+        }
         if self.overlay_open() {
             if self.overlay_scrolls() || self.hit.overlay.list.is_some() {
                 for _ in 0..WHEEL_STEP {

@@ -133,6 +133,9 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     if app.prefs.is_open() {
         app.prefs.draw(f, main);
     }
+    if let Some(m) = &mut app.menu {
+        m.draw(f, f.area());
+    }
     app.hit.overlay = crate::mouse::end_frame();
 
     let text = match &app.busy {
@@ -335,9 +338,14 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
             Some(badge) => format!(" Tableau de bord ({badge}) "),
             None => " Tableau de bord ".into(),
         };
+        let mut x = area.x + 1 + title_prefix.chars().count() as u16;
         let mut spans = vec![Span::raw(title_prefix)];
+        app.hit.dash_tabs.clear();
         for (i, dtab) in Tab::ALL.iter().enumerate() {
             let label = format!(" {} {} ", i + 1, dtab.title());
+            let w = label.chars().count() as u16;
+            app.hit.dash_tabs.push((x, x + w, i));
+            x += w;
             spans.push(if *dtab == dashboard_tab {
                 Span::styled(label, Style::default().fg(Color::Black).bg(Color::Cyan))
             } else {
@@ -347,6 +355,7 @@ fn draw_results(f: &mut Frame, app: &mut App, area: Rect) {
         spans.push(Span::raw(format!(" {counts}")));
         block(String::new(), focus == Focus::Results).title(Line::from(spans))
     } else {
+        app.hit.dash_tabs.clear();
         block(format!(" Résultats {counts}"), focus == Focus::Results)
     };
     let mut area_table = outer.inner(area);

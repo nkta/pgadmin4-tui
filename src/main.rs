@@ -8,6 +8,7 @@ mod backup;
 mod charts;
 mod complete;
 mod config;
+mod context_menu;
 mod create_objects;
 mod dashboard;
 mod db;

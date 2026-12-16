@@ -31,6 +31,7 @@ pub mod key {
     pub const F3: &str = "\x1bOR";
     pub const F4: &str = "\x1bOS";
     pub const F5: &str = "\x1b[15~";
+    pub const SHIFT_F10: &str = "\x1b[21;2~";
     pub const CTRL_S: &str = "\x13";
     pub const CTRL_T: &str = "\x14";
     pub const CTRL_U: &str = "\x15";
@@ -160,6 +161,11 @@ impl Tui {
     /// Clic gauche en (colonne, ligne), comptées à partir de 0 (codage SGR 1006).
     pub fn click(&mut self, x: u16, y: u16) {
         self.send(&format!("\x1b[<0;{};{}M\x1b[<0;{};{}m", x + 1, y + 1, x + 1, y + 1));
+    }
+
+    /// Clic droit en (colonne, ligne).
+    pub fn right_click(&mut self, x: u16, y: u16) {
+        self.send(&format!("\x1b[<2;{};{}M\x1b[<2;{};{}m", x + 1, y + 1, x + 1, y + 1));
     }
 
     /// Double-clic en (colonne, ligne).

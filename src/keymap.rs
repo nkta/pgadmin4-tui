@@ -32,7 +32,7 @@ pub struct KeySpec {
 impl KeySpec {
     /// Forme normalisée d'un événement clavier : pour un caractère, Maj est déjà portée par
     /// le caractère lui-même (`A`), on l'ignore donc.
-    fn from_event(key: &KeyEvent) -> Self {
+    pub(crate) fn from_event(key: &KeyEvent) -> Self {
         let mut mods =
             key.modifiers & (KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SHIFT);
         let code = match key.code {

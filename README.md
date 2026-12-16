@@ -782,7 +782,12 @@ Exemples : `0 3 * * *`, `*/15 8-18 * * 1-5`, `0 0 L * *` (dernier jour du mois).
   - maintenance (`M`) : opération et options ;
   - sauvegarde (`b`) et restauration (`R`) : chemin, format, options ;
   - import CSV : chemin, fichiers proposés, options, colonnes.
-- Restent au clavier : débogueur (`B`), pgAgent (`J`), ERD, tableau de bord.
+  - ERD (`r`) : clic = sélectionner une table, double-clic = `Entrée`, molette = défiler ;
+  - tableau de bord : clic sur un onglet du titre, double-clic sur une session = détail.
+- Clic droit : menu contextuel des actions de l'élément (arbre, session du tableau de bord, table de l'ERD).
+  - Au clavier : `Maj+F10` ou la touche Menu. `↑`/`↓` puis `Entrée`, ou la lettre de l'action ; `Échap` ferme.
+  - Chaque entrée lance la touche d'origine affichée à droite.
+- Restent au clavier : débogueur (`B`), pgAgent (`J`).
 
 ## Thèmes de couleurs
 

@@ -614,3 +614,67 @@ fn souris_droits_grant() {
     t.send(key::ESC);
     t.wait_gone("Bénéficiaire");
 }
+
+// ---------- Souris, étape 3 (lot 24) ----------
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn souris_menu_contextuel_arbre() {
+    reset_schema();
+    let mut t = connected();
+    t.open_tree(&["demo", "e2e", "Tables", "notes"]);
+    // Clic droit sur la table : menu de ses actions ; un clic lance le DDL.
+    let (x, y) = t.locate("▦ notes");
+    t.right_click(x + 2, y);
+    t.wait_for("Script SQL (DDL)");
+    let (x, y) = t.locate("Script SQL (DDL)");
+    t.click(x, y);
+    t.wait_for("CREATE TABLE");
+    t.wait_gone("Script SQL (DDL)");
+    // Au clavier : Maj+F10 ouvre le menu de l'élément sélectionné, Échap le ferme.
+    t.focus("Navigateur");
+    t.send(key::SHIFT_F10);
+    t.wait_for("Colonnes en détail");
+    t.send(key::ESC);
+    t.wait_gone("Colonnes en détail");
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn souris_erd_selection_et_menu() {
+    reset_schema();
+    sql("CREATE TABLE e2e.auteurs (id int PRIMARY KEY, nom text);");
+    let mut t = connected();
+    t.open_tree(&["demo", "e2e"]);
+    t.send("r");
+    t.wait_for("Diagramme ERD");
+    // Clic droit sur une table : elle est sélectionnée, le menu porte son nom.
+    let (x, y) = t.locate("auteurs");
+    t.right_click(x, y);
+    t.wait_for("e2e.auteurs ");
+    let (x, y) = t.locate("Export Mermaid");
+    t.click(x, y);
+    t.wait_for("erDiagram");
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn souris_tableau_de_bord() {
+    let mut t = connected();
+    t.select_tree("demo");
+    t.send("d");
+    t.wait_for("Tableau de bord");
+    // Clic sur l'onglet « Configuration » du titre.
+    let (x, y) = t.locate(" 4 Configuration ");
+    t.click(x + 2, y);
+    t.wait_for("autovacuum_naptime");
+    let (x, y) = t.locate(" 1 Activité ");
+    t.click(x + 2, y);
+    t.wait_gone("autovacuum_naptime");
+    // Clic droit sur une session : menu des actions de session.
+    let (x, y) = t.locate("pgadmin4-tui  ");
+    t.right_click(x, y);
+    t.wait_for("Détail de la session");
+    t.send(key::ESC);
+    t.wait_gone("Détail de la session");
+}

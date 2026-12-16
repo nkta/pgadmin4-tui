@@ -40,6 +40,8 @@ pub struct HitMap {
     pub grid: Rect,
     pub grid_offset: usize,
     pub grid_cols: Vec<(u16, u16, usize)>,
+    /// Onglets du tableau de bord dans le titre des résultats : (x début, x fin, indice).
+    pub dash_tabs: Vec<(u16, u16, usize)>,
     /// Séparateurs glissables : bord droit de l'arbre (colonne) et bord bas de l'éditeur (ligne).
     pub vsplit: Rect,
     pub hsplit: Rect,

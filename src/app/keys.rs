@@ -14,6 +14,13 @@ impl App {
             self.request_quit(true);
             return;
         }
+        if self.menu.is_some() {
+            self.on_menu_key(key);
+            return;
+        }
+        if menu::is_menu_key(&key) && self.open_menu_by_key() {
+            return;
+        }
         if self.help.open {
             self.help.on_key(key);
             return;

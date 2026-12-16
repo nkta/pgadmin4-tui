@@ -73,6 +73,7 @@ mod create_objects;
 mod debug;
 mod jobs;
 mod keys;
+mod menu;
 mod mouse;
 mod node;
 mod query;
@@ -285,6 +286,8 @@ pub struct App {
     /// (sa fermeture annule une attente côté serveur).
     pub debugger: Option<crate::debug_panel::DebugPanel>,
     pub pgagent: Option<crate::pgagent_panel::PgAgentPanel>,
+    /// Menu contextuel (clic droit, Maj+F10).
+    pub menu: Option<crate::context_menu::ContextMenu>,
     rt: Runtime,
     tx: Sender<Done>,
     rx: Receiver<Done>,
@@ -423,6 +426,7 @@ impl App {
             mouse: crate::prefs::load_mouse(&crate::config::path()),
             debugger: None,
             pgagent: None,
+            menu: None,
             viewer: CellViewer::default(),
             transactions: TxManager::new(),
             pager_prompt: PagerPrompt::default(),
