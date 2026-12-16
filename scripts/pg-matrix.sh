@@ -63,6 +63,9 @@ case "$cmd" in
     status=0
     for v in "${versions[@]}"; do
       echo "=== PostgreSQL $v ==="
+      # Tunnel SSH : le bastion doit joindre le conteneur de cette version.
+      docker start pgtui-ssh-bastion >/dev/null 2>&1 || true
+      docker network connect pgtui-ssh-net "pgtui-pg$v" >/dev/null 2>&1 || true
       if PGTUI_TEST_PORT="154$v" PGTUI_DOCKER_CONTAINER="pgtui-pg$v" PGTUI_E2E_BIN_DIR="$PWD/scripts/pgbin-docker" cargo test -q -- --ignored --skip perf_ --test-threads=1 2>&1 | tee "target/pg$v.log" | grep -E "^test result|FAILED|panicked"; then :; fi
       # Deux binaires de test (intégration + bout en bout) : tous doivent réussir.
       { grep -q "test result: ok" "target/pg$v.log" && ! grep -qE "test result: FAILED|^error" "target/pg$v.log"; } || status=1

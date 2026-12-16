@@ -1553,7 +1553,7 @@ mod tests {
         let server = Server {
             group: None,
             name: "test-ssh".into(),
-            host: "pgtui-test".into(),
+            host: crate::testenv::container(),
             port: 5432,
             user: "postgres".into(),
             password: Some("postgres".into()),

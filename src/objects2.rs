@@ -1467,18 +1467,19 @@ mod tests {
         use crate::depends::{DependsTarget, fetch as fetch_depends};
         use crate::search::{ObjectKind, fetch_objects};
 
-        let cfg: Config = toml::from_str(
+        let cfg: Config = toml::from_str(&format!(
             r#"
             [[servers]]
             name = "test"
             host = "127.0.0.1"
-            port = 55432
+            port = {}
             user = "postgres"
             password = "postgres"
             dbname = "demo"
             sslmode = "disable"
             "#,
-        )
+            crate::testenv::port()
+        ))
         .expect("parse server config");
         let srv = &cfg.servers[0];
         let conn = Db::connect(srv, "demo").await.expect("connexion demo");

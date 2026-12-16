@@ -1596,7 +1596,9 @@ db.prod:5432:app:admin:prod_pw
         use crate::app::App;
         use crate::config::Config;
 
-        let config = Config { servers: vec![sample_server(None)] };
+        let mut srv = sample_server(None);
+        srv.port = crate::testenv::port();
+        let config = Config { servers: vec![srv] };
         let mut app = App::new(config).unwrap();
 
         // Déplier le serveur -> pas de mot de passe -> la modale doit s'ouvrir.

@@ -67,7 +67,7 @@ Fait : édition de l'ERD (`a` table, `c` colonne, `f` relation, `x` supprimer, `
 | Tâche | Contenu |
 |---|---|
 | Harnais | `tests/tui/mod.rs` : vrai binaire dans un pseudo-terminal, écran lu par `vt100`, config isolée |
-| Scénarios | 15 tests (dont `psql`, sauvegarde et restauration) dans `tests/e2e.rs`, joués sur PG 12 à 18 par la matrice et la CI |
+| Scénarios | 20 tests (dont `psql`, sauvegarde et restauration) dans `tests/e2e.rs`, joués sur PG 12 à 18 par la matrice et la CI |
 
 ## Lot 21 — souris, étape 1
 

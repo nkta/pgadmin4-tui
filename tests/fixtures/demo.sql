@@ -554,3 +554,22 @@ COMMENT ON EVENT TRIGGER trg_tree_test_ddl IS 'Trigger d''événement de test';
 
 \connect postgres
 CREATE EXTENSION IF NOT EXISTS pgagent;
+
+-- Objets du test objects2::integration_tree_objects2_demo (collation, recherche plein texte,
+-- publication, souscription).
+CREATE SCHEMA tree_test2;
+CREATE TABLE tree_test2.articles (id integer PRIMARY KEY, titre text);
+CREATE COLLATION tree_test2.fr_ci (provider = icu, locale = 'fr-u-ks-level2', deterministic = false);
+CREATE TEXT SEARCH DICTIONARY tree_test2.dict_fr_simple (TEMPLATE = simple, STOPWORDS = french);
+CREATE TEXT SEARCH CONFIGURATION tree_test2.cfg_fr_test (COPY = pg_catalog.simple);
+ALTER TEXT SEARCH CONFIGURATION tree_test2.cfg_fr_test
+    ALTER MAPPING FOR asciiword, word WITH tree_test2.dict_fr_simple;
+CREATE TEXT SEARCH PARSER tree_test2.prs_default_test
+    (START = prsd_start, GETTOKEN = prsd_nexttoken, END = prsd_end, LEXTYPES = prsd_lextype,
+     HEADLINE = prsd_headline);
+CREATE TEXT SEARCH TEMPLATE tree_test2.tmpl_simple_test (INIT = dsimple_init, LEXIZE = dsimple_lexize);
+CREATE PUBLICATION pub_tree_test2 FOR TABLE tree_test2.articles WITH (publish = 'insert, update');
+CREATE SUBSCRIPTION sub_tree_test2
+    CONNECTION 'host=127.0.0.1 dbname=demo user=postgres password=secret_sub_test2'
+    PUBLICATION pub_tree_test2
+    WITH (connect = false, enabled = false, create_slot = false, slot_name = NONE);
