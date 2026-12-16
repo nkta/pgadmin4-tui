@@ -667,10 +667,10 @@ fn souris_tableau_de_bord() {
     // Clic sur l'onglet « Configuration » du titre.
     let (x, y) = t.locate(" 4 Configuration ");
     t.click(x + 2, y);
-    t.wait_for("autovacuum_naptime");
+    t.wait_for("category");
     let (x, y) = t.locate(" 1 Activité ");
     t.click(x + 2, y);
-    t.wait_gone("autovacuum_naptime");
+    t.wait_gone("category");
     // Clic droit sur une session : menu des actions de session.
     let (x, y) = t.locate("pgadmin4-tui  ");
     t.right_click(x, y);
