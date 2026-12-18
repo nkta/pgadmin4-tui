@@ -725,7 +725,7 @@ impl App {
                     } else if let Some(c) = existing_tgt {
                         (c, None)
                     } else {
-                        let endpoint = if tgt_server.has_ssh() {
+                        let endpoint = if tgt_server.has_tunnel() {
                             let port = tunnels
                                 .ensure_tunnel(
                                     target.server_idx,

@@ -225,7 +225,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Tree,
         keys: "A",
-        description: "Ajouter un serveur dans config.toml (avec options TLS et tunnel SSH)",
+        description: "Ajouter un serveur dans config.toml (TLS, tunnel SSH ou AWS SSM, password_command)",
     },
     Shortcut {
         group: HelpGroup::Tree,
@@ -235,7 +235,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Tree,
         keys: "X",
-        description: "Déconnecter le serveur sélectionné (connexions PostgreSQL et tunnel SSH)",
+        description: "Déconnecter le serveur sélectionné (connexions PostgreSQL et tunnel SSH ou SSM)",
     },
     Shortcut {
         group: HelpGroup::Tree,

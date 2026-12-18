@@ -31,6 +31,11 @@ tokio-postgres-rustls = { version = "0.14", features = ["aws-lc-rs"] }
 toml = "1.2.3"
 toml_edit = "0.25"
 
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# prctl(PR_SET_PDEATHSIG) : le tunnel SSM (`aws`) s'arrête si l'application meurt.
+libc = "0.2"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1

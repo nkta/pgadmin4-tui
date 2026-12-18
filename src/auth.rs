@@ -395,6 +395,7 @@ pub fn save_pgpass_entry(
 pub enum PasswordSource {
     Session,
     Config,
+    Command,
     Pgpass,
     Env,
 }
@@ -420,8 +421,9 @@ impl fmt::Debug for ResolvedPassword {
 /// Résout le mot de passe pour `(server, dbname)` selon la priorité :
 /// 0) mot de passe saisi en mémoire pendant la session,
 /// 1) `password` dans `config.toml`,
-/// 2) `~/.pgpass` (ou `PGPASSFILE`),
-/// 3) `PGPASSWORD`.
+/// 2) `password_command` (sortie d'une commande, ex. jeton IAM RDS),
+/// 3) `~/.pgpass` (ou `PGPASSFILE`),
+/// 4) `PGPASSWORD`.
 pub fn resolve_password(
     server: &Server,
     dbname: &str,
@@ -463,6 +465,18 @@ pub fn resolve_password_with(
     }
 
     let mut pgpass_warning = None;
+    if let Some(cmd) = server.password_command() {
+        match crate::passcmd::password(cmd) {
+            Ok(pw) => {
+                return ResolvedPassword {
+                    password: Some(pw),
+                    source: Some(PasswordSource::Command),
+                    pgpass_warning: None,
+                };
+            }
+            Err(e) => pgpass_warning = Some(e),
+        }
+    }
     if let Some(path) = pgpass_file {
         match lookup_pgpass_file(path, &server.host, server.port, dbname, &server.user) {
             PgpassLookup::Found(pw) => {
@@ -473,10 +487,10 @@ pub fn resolve_password_with(
                 };
             }
             PgpassLookup::InsecurePermissions => {
-                pgpass_warning = Some(format!(
+                pgpass_warning = pgpass_warning.or(Some(format!(
                     "{} ignoré : permissions trop permissives (0600 requis).",
                     pgpass_display_label()
-                ));
+                )));
             }
             PgpassLookup::NotFound => {}
         }
@@ -1141,6 +1155,10 @@ mod tests {
             ssh_key: None,
             ssh_password: None,
             ssh_key_passphrase: None,
+            password_command: None,
+            ssm_target: None,
+            ssm_region: None,
+            ssm_profile: None,
         }
     }
 
@@ -1396,6 +1414,17 @@ db.prod:5432:app:admin:prod_pw
         );
         assert_eq!(r0.password.as_deref(), Some("from_session"));
         assert_eq!(r0.source, Some(PasswordSource::Session));
+
+        // Commande de mot de passe : après Config, avant .pgpass ; en échec, on passe à la suite.
+        let mut srv_cmd = sample_server(None);
+        srv_cmd.password_command = Some("printf 'from_cmd\\n'".into());
+        let rc = resolve_password_with(&srv_cmd, "demo", None, Some(&path), Some("from_env"));
+        assert_eq!(rc.password.as_deref(), Some("from_cmd"));
+        assert_eq!(rc.source, Some(PasswordSource::Command));
+        srv_cmd.password_command = Some("exit 3".into());
+        let rf = resolve_password_with(&srv_cmd, "demo", None, None, Some("from_env"));
+        assert_eq!(rf.source, Some(PasswordSource::Env));
+        assert!(rf.pgpass_warning.is_some_and(|w| w.contains("password_command")));
 
         // 1) Config > Pgpass > Env
         let r1 = resolve_password_with(&srv_with_pw, "demo", None, Some(&path), Some("from_env"));

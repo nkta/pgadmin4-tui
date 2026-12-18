@@ -67,7 +67,7 @@ Fait : édition de l'ERD (`a` table, `c` colonne, `f` relation, `x` supprimer, `
 | Tâche | Contenu |
 |---|---|
 | Harnais | `tests/tui/mod.rs` : vrai binaire dans un pseudo-terminal, écran lu par `vt100`, config isolée |
-| Scénarios | 25 tests (dont `psql`, sauvegarde et restauration) dans `tests/e2e.rs`, joués sur PG 12 à 18 par la matrice et la CI |
+| Scénarios | 26 tests (dont `psql`, sauvegarde et restauration) dans `tests/e2e.rs`, joués sur PG 12 à 18 par la matrice et la CI |
 
 ## Lot 21 — souris, étape 1
 
@@ -78,6 +78,14 @@ Fait : édition de l'ERD (`a` table, `c` colonne, `f` relation, `x` supprimer, `
 | Fin de l'étape 2 (lot 23, fait) | Formulaires `F4` (table, colonne, vue, fonction, séquence, index, rôle, base, schéma), droits, maintenance, sauvegarde/restauration, import ; 5 scénarios de bout en bout |
 | Étape 3 (lot 24, fait) | Menu clic droit (arbre, tableau de bord, ERD), Maj+F10 ; ERD et tableau de bord à la souris |
 | Étape 4 (lot 25, fait) | Débogueur `B` et pgAgent `J` à la souris ; barres d'aide cliquables |
+
+## Lot 26 — fait : AWS
+
+| Tâche | Contenu |
+|---|---|
+| `password_command` | Mot de passe fourni par une commande (jeton IAM RDS, Secrets Manager), cache 10 min, oublié si refusé |
+| `ssm_target` | Tunnel AWS SSM lancé et fermé par l'application (`ssm_region`, `ssm_profile`) |
+| Tests | Unitaires (commande, tunnel factice) + 1 scénario de bout en bout avec un faux `aws` |
 
 ## Hors périmètre (pas de sens dans un terminal)
 

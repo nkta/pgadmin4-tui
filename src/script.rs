@@ -2219,6 +2219,10 @@ SELECT 2;";
             ssh_key: None,
             ssh_password: None,
             ssh_key_passphrase: None,
+            password_command: None,
+            ssm_target: None,
+            ssm_region: None,
+            ssm_profile: None,
         };
 
         rt.block_on(async {

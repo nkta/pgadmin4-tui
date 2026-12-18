@@ -63,10 +63,14 @@ pub enum ServerField {
     SshPort,
     SshUser,
     SshKey,
+    PasswordCommand,
+    SsmTarget,
+    SsmRegion,
+    SsmProfile,
 }
 
 impl ServerField {
-    const ALL: [ServerField; 17] = [
+    const ALL: [ServerField; 21] = [
         ServerField::Name,
         ServerField::Group,
         ServerField::Host,
@@ -84,6 +88,10 @@ impl ServerField {
         ServerField::SshPort,
         ServerField::SshUser,
         ServerField::SshKey,
+        ServerField::SsmTarget,
+        ServerField::SsmRegion,
+        ServerField::SsmProfile,
+        ServerField::PasswordCommand,
     ];
 
     fn index(self) -> usize {
@@ -119,6 +127,10 @@ impl ServerField {
             ServerField::SshPort => "Port SSH",
             ServerField::SshUser => "Utilisateur SSH",
             ServerField::SshKey => "Clé privée SSH",
+            ServerField::PasswordCommand => "Commande mot de passe",
+            ServerField::SsmTarget => "Instance SSM",
+            ServerField::SsmRegion => "Région AWS",
+            ServerField::SsmProfile => "Profil AWS",
         }
     }
 
@@ -141,6 +153,10 @@ impl ServerField {
             ServerField::SshPort => "22 (défaut)",
             ServerField::SshUser => "optionnel (défaut : $USER ou utilisateur PG)",
             ServerField::SshKey => "optionnel, ex. ~/.ssh/id_ed25519",
+            ServerField::PasswordCommand => "optionnel, ex. aws rds generate-db-auth-token …",
+            ServerField::SsmTarget => "optionnel, ex. i-0123456789abcdef0 (à la place de SSH)",
+            ServerField::SsmRegion => "optionnel, ex. eu-west-3",
+            ServerField::SsmProfile => "optionnel, profil de ~/.aws/config",
         }
     }
 }
@@ -165,6 +181,10 @@ pub struct ServerDraft {
     pub ssh_port: String,
     pub ssh_user: String,
     pub ssh_key: String,
+    pub password_command: String,
+    pub ssm_target: String,
+    pub ssm_region: String,
+    pub ssm_profile: String,
 }
 
 /// Valide les champs du formulaire et construit un `Server` prêt à être enregistré.
@@ -244,6 +264,15 @@ pub fn validate_server_draft(
     if ssh_host.is_none() && (ssh_user.is_some() || ssh_key.is_some()) {
         return Err("Renseigne l'hôte SSH pour utiliser un utilisateur ou une clé SSH.".into());
     }
+    let ssm_target = opt_str(&draft.ssm_target);
+    let ssm_region = opt_str(&draft.ssm_region);
+    let ssm_profile = opt_str(&draft.ssm_profile);
+    if ssm_target.is_none() && (ssm_region.is_some() || ssm_profile.is_some()) {
+        return Err("Renseigne l'instance SSM pour utiliser une région ou un profil AWS.".into());
+    }
+    if ssm_target.is_some() && ssh_host.is_some() {
+        return Err("Choisis un seul tunnel : hôte SSH ou instance SSM.".into());
+    }
 
     Ok(Server {
         group: opt_str(&draft.group),
@@ -266,6 +295,10 @@ pub fn validate_server_draft(
         ssh_key,
         ssh_password: None,
         ssh_key_passphrase: None,
+        password_command: opt_str(&draft.password_command),
+        ssm_target,
+        ssm_region,
+        ssm_profile,
     })
 }
 
@@ -301,6 +334,10 @@ pub fn connection_changed(old: &Server, new: &Server) -> bool {
         || old.ssh_port != new.ssh_port
         || old.ssh_user != new.ssh_user
         || old.ssh_key != new.ssh_key
+        || old.password_command != new.password_command
+        || old.ssm_target != new.ssm_target
+        || old.ssm_region != new.ssm_region
+        || old.ssm_profile != new.ssm_profile
 }
 
 /// Indique si l'identité réseau (hôte/port/utilisateur ou bastion SSH) a changé.
@@ -311,6 +348,7 @@ pub fn endpoint_changed(old: &Server, new: &Server) -> bool {
         || old.ssh_host != new.ssh_host
         || old.ssh_port != new.ssh_port
         || old.ssh_user != new.ssh_user
+        || old.ssm_target != new.ssm_target
 }
 
 // ---------- Édition TOML (toml_edit) et persistance ----------
@@ -384,6 +422,10 @@ fn build_server_table(server: &Server, with_leading_blank: bool) -> Table {
     }
     set_optional_str(&mut table, "ssh_user", server.ssh_user.as_deref());
     set_optional_path(&mut table, "ssh_key", server.ssh_key.as_deref());
+    set_optional_str(&mut table, "ssm_target", server.ssm_target.as_deref());
+    set_optional_str(&mut table, "ssm_region", server.ssm_region.as_deref());
+    set_optional_str(&mut table, "ssm_profile", server.ssm_profile.as_deref());
+    set_optional_str(&mut table, "password_command", server.password_command.as_deref());
     table
 }
 
@@ -413,6 +455,10 @@ fn apply_server_to_table(table: &mut Table, server: &Server) {
     }
     set_optional_str(table, "ssh_user", server.ssh_user.as_deref());
     set_optional_path(table, "ssh_key", server.ssh_key.as_deref());
+    set_optional_str(table, "ssm_target", server.ssm_target.as_deref());
+    set_optional_str(table, "ssm_region", server.ssm_region.as_deref());
+    set_optional_str(table, "ssm_profile", server.ssm_profile.as_deref());
+    set_optional_str(table, "password_command", server.password_command.as_deref());
     // Remarque : on ne touche jamais aux clés historiques `password`, `ssh_password`
     // ou `ssh_key_passphrase`, ni aux clés personnalisées inconnues.
 }
@@ -820,6 +866,10 @@ struct ServerForm {
     ssh_port: FieldInput,
     ssh_user: FieldInput,
     ssh_key: FieldInput,
+    password_command: FieldInput,
+    ssm_target: FieldInput,
+    ssm_region: FieldInput,
+    ssm_profile: FieldInput,
     existing_names: Vec<String>,
     existing_password: Option<String>,
     existing_ssh_password: Option<String>,
@@ -855,6 +905,10 @@ impl ServerForm {
             ssh_port: FieldInput::new(""),
             ssh_user: FieldInput::new(""),
             ssh_key: FieldInput::new(""),
+            password_command: FieldInput::new(""),
+            ssm_target: FieldInput::new(""),
+            ssm_region: FieldInput::new(""),
+            ssm_profile: FieldInput::new(""),
             existing_names,
             existing_password: None,
             existing_ssh_password: None,
@@ -905,6 +959,10 @@ impl ServerForm {
             ssh_port: FieldInput::new(ssh_port_str.as_str()),
             ssh_user: FieldInput::new(server.ssh_user.as_deref().unwrap_or("")),
             ssh_key: path_input(&server.ssh_key),
+            password_command: FieldInput::new(server.password_command.as_deref().unwrap_or("")),
+            ssm_target: FieldInput::new(server.ssm_target.as_deref().unwrap_or("")),
+            ssm_region: FieldInput::new(server.ssm_region.as_deref().unwrap_or("")),
+            ssm_profile: FieldInput::new(server.ssm_profile.as_deref().unwrap_or("")),
             existing_names,
             existing_password: server.password.clone(),
             existing_ssh_password: server.ssh_password.clone(),
@@ -973,6 +1031,10 @@ impl ServerForm {
             ssh_port: self.ssh_port.value(),
             ssh_user: self.ssh_user.value(),
             ssh_key: self.ssh_key.value(),
+            password_command: self.password_command.value(),
+            ssm_target: self.ssm_target.value(),
+            ssm_region: self.ssm_region.value(),
+            ssm_profile: self.ssm_profile.value(),
         }
     }
 
@@ -1006,6 +1068,10 @@ impl ServerForm {
             ServerField::SshPort => Some(&self.ssh_port),
             ServerField::SshUser => Some(&self.ssh_user),
             ServerField::SshKey => Some(&self.ssh_key),
+            ServerField::PasswordCommand => Some(&self.password_command),
+            ServerField::SsmTarget => Some(&self.ssm_target),
+            ServerField::SsmRegion => Some(&self.ssm_region),
+            ServerField::SsmProfile => Some(&self.ssm_profile),
         }
     }
 
@@ -1027,6 +1093,10 @@ impl ServerForm {
             ServerField::SshPort => Some(&mut self.ssh_port),
             ServerField::SshUser => Some(&mut self.ssh_user),
             ServerField::SshKey => Some(&mut self.ssh_key),
+            ServerField::PasswordCommand => Some(&mut self.password_command),
+            ServerField::SsmTarget => Some(&mut self.ssm_target),
+            ServerField::SsmRegion => Some(&mut self.ssm_region),
+            ServerField::SsmProfile => Some(&mut self.ssm_profile),
         }
     }
 
@@ -1338,9 +1408,9 @@ impl ServerPanel {
         let test_id = self.next_test_id;
         self.next_test_id = self.next_test_id.wrapping_add(1);
         let tx = self.test_tx.clone();
-        let target = if let Some(ssh_label) = candidate.ssh_summary() {
+        let target = if let Some(label) = candidate.tunnel_summary() {
             format!(
-                "{}@{}:{}/{} (via SSH {ssh_label})",
+                "{}@{}:{}/{} (via {label})",
                 candidate.user, candidate.host, candidate.port, candidate.dbname
             )
         } else {
@@ -1349,7 +1419,9 @@ impl ServerPanel {
 
         let handle = rt.spawn(async move {
             let started = Instant::now();
-            let result = if candidate.has_ssh() {
+            let result = if candidate.has_ssh() && candidate.has_ssm() {
+                Err("ssh_host et ssm_target ne peuvent pas être utilisés ensemble.".to_string())
+            } else if candidate.has_ssh() {
                 match ssh::open_tunnel(
                     &candidate,
                     session_ssh_pw.as_deref(),
@@ -1401,6 +1473,32 @@ impl ServerPanel {
                         "Passphrase requise pour la clé SSH {key_path} (modale à la connexion)."
                     )),
                     Err(SshError::Other(e)) => Err(format!("Tunnel SSH : {e:#}")),
+                }
+            } else if candidate.has_ssm() {
+                match crate::ssm::SsmTunnel::open(&candidate).await {
+                    Ok(tunnel) => {
+                        let pg_res = Db::connect_with_endpoint(
+                            &candidate,
+                            &candidate.dbname,
+                            session_pw.as_deref(),
+                            Some(("127.0.0.1", tunnel.local_port())),
+                        )
+                        .await;
+                        tunnel.close().await;
+                        match pg_res {
+                            Ok(db) => {
+                                let ver = format_pg_version(db.version_num);
+                                let tls = if db.ssl { "TLS" } else { "non chiffré" };
+                                let ms = started.elapsed().as_millis();
+                                Ok(format!(
+                                    "Connexion réussie via SSM {} · PostgreSQL {ver} · {tls} ({ms} ms)",
+                                    tunnel.spec.target
+                                ))
+                            }
+                            Err(e) => Err(format_test_error(&e)),
+                        }
+                    }
+                    Err(e) => Err(format!("Tunnel SSM : {e:#}")),
                 }
             } else {
                 match Db::connect_with_password(&candidate, &candidate.dbname, session_pw.as_deref())
@@ -1516,7 +1614,7 @@ fn centered_rect(area: Rect, width_pct: u16, min_width: u16, max_width: u16, hei
 fn draw_server_form(f: &mut Frame, area: Rect, form: &ServerForm) {
     // 16 champs + 1 ligne description sslmode + 1 séparateur SSH + 1 info mdp
     // + 2 lignes statut/test + 2 lignes actions/aide + 2 bordures = 30 lignes max.
-    let popup = centered_rect(area, 76, 66, 94, 30);
+    let popup = centered_rect(area, 76, 66, 94, 36);
     crate::mouse::popup(f, popup);
 
     let block = Block::bordered()
@@ -1556,11 +1654,20 @@ fn draw_server_form(f: &mut Frame, area: Rect, form: &ServerForm) {
     let mut focused_line_idx: usize = 0;
 
     for field in ServerField::ALL {
-        if field == ServerField::SshHost {
-            lines.push(Line::from(Span::styled(
-                "  ── Tunnel SSH (optionnel) ──────────────────────────────────────",
-                Style::default().fg(Color::DarkGray),
-            )));
+        let section = match field {
+            ServerField::SshHost => {
+                Some("  ── Tunnel SSH (optionnel) ──────────────────────────────────────")
+            }
+            ServerField::SsmTarget => {
+                Some("  ── Tunnel AWS SSM (optionnel, à la place de SSH) ───────────────")
+            }
+            ServerField::PasswordCommand => {
+                Some("  ── Mot de passe par commande (optionnel) ───────────────────────")
+            }
+            _ => None,
+        };
+        if let Some(title) = section {
+            lines.push(Line::from(Span::styled(title, Style::default().fg(Color::DarkGray))));
         }
         let focused = form.focus == field;
         if focused {
@@ -1831,7 +1938,33 @@ mod tests {
             ssh_port: String::new(),
             ssh_user: String::new(),
             ssh_key: String::new(),
+            password_command: String::new(),
+            ssm_target: String::new(),
+            ssm_region: String::new(),
+            ssm_profile: String::new(),
         }
+    }
+
+    #[test]
+    fn validate_tunnel_ssm_et_password_command() {
+        let mut d = sample_draft();
+        d.ssm_target = " i-0abc ".into();
+        d.ssm_region = "eu-west-3".into();
+        d.password_command = " aws rds generate-db-auth-token ".into();
+        let srv = validate_server_draft(&d, &[], None, None).unwrap();
+        assert_eq!(srv.ssm_target.as_deref(), Some("i-0abc"));
+        assert_eq!(srv.ssm_region.as_deref(), Some("eu-west-3"));
+        assert_eq!(srv.password_command.as_deref(), Some("aws rds generate-db-auth-token"));
+        assert!(srv.has_ssm() && srv.has_tunnel() && !srv.has_ssh());
+        assert_eq!(srv.tunnel_summary().as_deref(), Some("SSM i-0abc"));
+
+        // Les deux tunnels à la fois : refusé.
+        d.ssh_host = "bastion".into();
+        assert!(validate_server_draft(&d, &[], None, None).unwrap_err().contains("un seul tunnel"));
+        // Région sans instance : refusé.
+        d.ssh_host.clear();
+        d.ssm_target.clear();
+        assert!(validate_server_draft(&d, &[], None, None).unwrap_err().contains("instance SSM"));
     }
 
     #[test]
@@ -1964,6 +2097,10 @@ dbname = "demo"
             ssh_key: None,
             ssh_password: None,
             ssh_key_passphrase: None,
+            password_command: None,
+            ssm_target: None,
+            ssm_region: None,
+            ssm_profile: None,
         };
 
         let out = add_server_in_toml(src, &added).unwrap();
@@ -2034,6 +2171,10 @@ user = "postgres"
             ssh_key: None,
             ssh_password: None,
             ssh_key_passphrase: None,
+            password_command: None,
+            ssm_target: None,
+            ssm_region: None,
+            ssm_profile: None,
         };
 
         let out = update_server_in_toml(src, 1, &updated).unwrap();
@@ -2124,6 +2265,10 @@ user = "u2"
             ssh_key: None,
             ssh_password: None,
             ssh_key_passphrase: None,
+            password_command: None,
+            ssm_target: None,
+            ssm_region: None,
+            ssm_profile: None,
         };
         let out = add_server_in_toml(src, &srv).unwrap();
         assert!(out.contains("# Fichier vide commenté"));
@@ -2168,6 +2313,10 @@ user = "u2"
             ssh_key: None,
             ssh_password: None,
             ssh_key_passphrase: None,
+            password_command: None,
+            ssm_target: None,
+            ssm_region: None,
+            ssm_profile: None,
         };
 
         save_add_server(&cfg, &srv).unwrap();
@@ -2654,6 +2803,10 @@ user = "uc"
             ssh_key: None,
             ssh_password: None,
             ssh_key_passphrase: None,
+            password_command: None,
+            ssm_target: None,
+            ssm_region: None,
+            ssm_profile: None,
         };
 
         let mut panel = ServerPanel::new();

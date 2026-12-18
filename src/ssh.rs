@@ -1126,7 +1126,49 @@ pub async fn open_tunnel_with_known_hosts(
 
 // ---------- Pool thread-safe de tunnels par serveur ----------
 
-type ServerSlot = Arc<AsyncMutex<Option<Arc<SshTunnel>>>>;
+/// Tunnel ouvert pour un serveur : SSH (bastion) ou AWS SSM.
+enum ActiveTunnel {
+    Ssh(SshTunnel),
+    Ssm(crate::ssm::SsmTunnel),
+}
+
+impl ActiveTunnel {
+    fn local_port(&self) -> u16 {
+        match self {
+            ActiveTunnel::Ssh(t) => t.local_port(),
+            ActiveTunnel::Ssm(t) => t.local_port(),
+        }
+    }
+
+    fn is_alive(&self) -> bool {
+        match self {
+            ActiveTunnel::Ssh(t) => t.is_alive(),
+            ActiveTunnel::Ssm(t) => t.is_alive(),
+        }
+    }
+
+    /// Le tunnel correspond toujours à la configuration du serveur.
+    fn matches(&self, server: &Server) -> bool {
+        match self {
+            ActiveTunnel::Ssh(t) => {
+                !server.has_ssm() && TunnelSpec::from_server(server).is_ok_and(|w| w == t.spec)
+            }
+            ActiveTunnel::Ssm(t) => {
+                !server.has_ssh()
+                    && crate::ssm::SsmSpec::from_server(server).is_ok_and(|w| w == t.spec)
+            }
+        }
+    }
+
+    async fn close(&self) {
+        match self {
+            ActiveTunnel::Ssh(t) => t.close().await,
+            ActiveTunnel::Ssm(t) => t.close().await,
+        }
+    }
+}
+
+type ServerSlot = Arc<AsyncMutex<Option<Arc<ActiveTunnel>>>>;
 
 /// Gestionnaire partagé des tunnels SSH actifs (un tunnel réutilisé par serveur).
 #[derive(Clone, Default)]
@@ -1163,12 +1205,17 @@ impl TunnelPool {
         session_ssh_password: Option<&str>,
         session_key_passphrase: Option<&str>,
     ) -> Result<u16, SshError> {
-        let wanted = TunnelSpec::from_server(server)?;
+        if server.has_ssh() && server.has_ssm() {
+            return Err(SshError::Other(anyhow!(
+                "« {} » : ssh_host et ssm_target ne peuvent pas être utilisés ensemble",
+                server.name
+            )));
+        }
         let slot = self.slot_for(server_idx);
         let mut guard = slot.lock().await;
 
         if let Some(existing) = guard.as_ref() {
-            if existing.is_alive() && existing.spec == wanted {
+            if existing.is_alive() && existing.matches(server) {
                 let port = existing.local_port();
                 if let Ok(mut p) = self.ports.lock() {
                     p.insert(server_idx, port);
@@ -1182,19 +1229,23 @@ impl TunnelPool {
             }
         }
 
-        let kh_path = default_known_hosts_path().ok_or_else(|| {
-            SshError::Other(anyhow!("impossible de déterminer le dossier personnel (~)"))
-        })?;
-        let tunnel = Arc::new(
-            open_tunnel_with_known_hosts(
-                server_idx,
-                server,
-                session_ssh_password,
-                session_key_passphrase,
-                &kh_path,
-            )
-            .await?,
-        );
+        let tunnel = if server.has_ssm() {
+            Arc::new(ActiveTunnel::Ssm(crate::ssm::SsmTunnel::open(server).await?))
+        } else {
+            let kh_path = default_known_hosts_path().ok_or_else(|| {
+                SshError::Other(anyhow!("impossible de déterminer le dossier personnel (~)"))
+            })?;
+            Arc::new(ActiveTunnel::Ssh(
+                open_tunnel_with_known_hosts(
+                    server_idx,
+                    server,
+                    session_ssh_password,
+                    session_key_passphrase,
+                    &kh_path,
+                )
+                .await?,
+            ))
+        };
         let port = tunnel.local_port();
         *guard = Some(tunnel);
         if let Ok(mut p) = self.ports.lock() {
@@ -1492,6 +1543,10 @@ mod tests {
             ssh_key: Some(PathBuf::from("~/.ssh/id_ed25519")),
             ssh_password: None,
             ssh_key_passphrase: None,
+            password_command: None,
+            ssm_target: None,
+            ssm_region: None,
+            ssm_profile: None,
         };
         let mut app = App::new(Config { servers: vec![srv] }).unwrap();
         app.tabs.active_mut().target = Some((0, "demo".into()));
@@ -1573,6 +1628,10 @@ mod tests {
                 std::env::var("PGTUI_SSH_PASSWORD").unwrap_or_else(|_| "pgtui-ssh-pass".into()),
             ),
             ssh_key_passphrase: None,
+            password_command: None,
+            ssm_target: None,
+            ssm_region: None,
+            ssm_profile: None,
         };
 
         // 1. Premier essai : hôte inconnu -> doit demander confirmation avec empreinte SHA256.

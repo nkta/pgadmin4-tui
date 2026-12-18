@@ -87,6 +87,10 @@ impl App {
             let server = &self.servers[srv_idx];
             let status_msg = match retry.kind {
                 AuthRetryKind::Postgres(failure) => {
+                    // Mot de passe refusé : un jeton en cache (ex. IAM expiré) sera redemandé.
+                    if let Some(cmd) = server.password_command() {
+                        crate::passcmd::forget(cmd);
+                    }
                     let warning = crate::auth::pgpass_warning_for(server, &done.key.1);
                     self.auth.open_prompt(srv_idx, server, &failure, warning);
                     format!(
@@ -923,7 +927,7 @@ impl App {
             let (conn, new_conn) = match existing {
                 Some(c) => (c, None),
                 None => {
-                    let endpoint = if server.has_ssh() {
+                    let endpoint = if server.has_tunnel() {
                         match tunnels
                             .ensure_tunnel(
                                 srv,

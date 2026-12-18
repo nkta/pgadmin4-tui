@@ -101,6 +101,10 @@ fn sample_server() -> Server {
         ssh_key: None,
         ssh_password: None,
         ssh_key_passphrase: None,
+        password_command: None,
+        ssm_target: None,
+        ssm_region: None,
+        ssm_profile: None,
     }
 }
 
@@ -659,6 +663,10 @@ fn integration_postgres_backup_and_restore_all_formats() {
         ssh_key: None,
         ssh_password: None,
         ssh_key_passphrase: None,
+        password_command: None,
+        ssm_target: None,
+        ssm_region: None,
+        ssm_profile: None,
     };
 
     let rt = Runtime::new().unwrap();

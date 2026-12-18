@@ -35,6 +35,12 @@ dbname = "postgres"
 # ssh_key = "~/.ssh/id_ed25519"             # clé privée SSH (~ accepté) ; agent SSH essayé en premier
 # ssh_key_passphrase = "..."                # déconseillé : préférer ssh-agent ou la saisie à la connexion
 # ssh_password = "..."                      # déconseillé : sinon demandé à la connexion
+# Mot de passe fourni par une commande (jeton IAM RDS, Secrets Manager, gestionnaire de mots de passe…) :
+# password_command = "aws rds generate-db-auth-token --hostname mabase.xxxx.rds.amazonaws.com --port 5432 --username app --region eu-west-3"
+# Tunnel AWS SSM (sans bastion SSH ; demande l'AWS CLI et le session-manager-plugin) :
+# ssm_target = "i-0123456789abcdef0"        # instance EC2 joignable par SSM (active le tunnel)
+# ssm_region = "eu-west-3"                  # facultatif : sinon région du profil AWS
+# ssm_profile = "prod"                      # facultatif : profil AWS (~/.aws/config)
 "#;
 
 #[derive(Debug, Clone, Deserialize)]
@@ -82,6 +88,18 @@ pub struct Server {
     /// Passphrase de la clé privée SSH (déconseillé ; sinon demandée via la modale).
     #[serde(default)]
     pub ssh_key_passphrase: Option<String>,
+    /// Commande shell qui écrit le mot de passe sur sa sortie (première ligne), ex. jeton IAM RDS.
+    #[serde(default)]
+    pub password_command: Option<String>,
+    /// Instance cible d'un tunnel AWS SSM (`aws ssm start-session`), à la place d'un tunnel SSH.
+    #[serde(default)]
+    pub ssm_target: Option<String>,
+    /// Région AWS du tunnel SSM (facultatif).
+    #[serde(default)]
+    pub ssm_region: Option<String>,
+    /// Profil AWS du tunnel SSM (facultatif).
+    #[serde(default)]
+    pub ssm_profile: Option<String>,
 }
 
 impl Server {
@@ -93,6 +111,33 @@ impl Server {
     /// Indique si ce serveur passe par un tunnel SSH.
     pub fn has_ssh(&self) -> bool {
         self.ssh_host.as_deref().is_some_and(|h| !h.trim().is_empty())
+    }
+
+    /// Indique si ce serveur passe par un tunnel AWS SSM.
+    pub fn has_ssm(&self) -> bool {
+        self.ssm_target.as_deref().is_some_and(|t| !t.trim().is_empty())
+    }
+
+    /// Indique si ce serveur passe par un tunnel (SSH ou SSM) : connexion via `127.0.0.1`.
+    pub fn has_tunnel(&self) -> bool {
+        self.has_ssh() || self.has_ssm()
+    }
+
+    /// Résumé du tunnel pour l'affichage : « SSH user@hôte » ou « SSM i-… ».
+    pub fn tunnel_summary(&self) -> Option<String> {
+        if let Some(s) = self.ssh_summary() {
+            return Some(format!("SSH {s}"));
+        }
+        self.ssm_target
+            .as_deref()
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .map(|t| format!("SSM {t}"))
+    }
+
+    /// Commande de mot de passe renseignée (non vide).
+    pub fn password_command(&self) -> Option<&str> {
+        self.password_command.as_deref().map(str::trim).filter(|c| !c.is_empty())
     }
 
     /// Utilisateur SSH effectif : `ssh_user`, sinon `$USER`/`$USERNAME`, sinon `self.user`.

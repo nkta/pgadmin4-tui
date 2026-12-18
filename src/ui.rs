@@ -257,8 +257,8 @@ fn draw_editor(f: &mut Frame, app: &mut App, area: Rect) -> Option<(u16, u16)> {
     let file_part = crate::files::editor_file_label(&tab.file, tab.is_modified());
     let active_server = app.current().and_then(|(srv, _)| app.servers().get(*srv));
     let ssh_part = active_server
-        .and_then(|s| s.ssh_summary())
-        .map(|s| format!(" · via SSH {s}"))
+        .and_then(|s| s.tunnel_summary())
+        .map(|s| format!(" · via {s}"))
         .unwrap_or_default();
     let title = match (app.current(), app.current_conn_info()) {
         (Some((srv, db)), Some((v, ssl))) => {

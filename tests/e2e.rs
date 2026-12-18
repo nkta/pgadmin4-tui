@@ -778,3 +778,78 @@ fn souris_pgagent() {
     t.wait_gone("→ détail");
     sql_in("postgres", &clean);
 }
+
+/// Tunnel AWS SSM et `password_command` : un faux `aws` relaie le port local vers PostgreSQL,
+/// le mot de passe vient d'une commande (aucun `password` dans la config).
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn tunnel_ssm_et_password_command() {
+    let dir = TempDir::new();
+    let fake = dir.path().join("aws");
+    std::fs::write(
+        &fake,
+        r#"#!/usr/bin/env python3
+import re, socket, sys, threading
+args = " ".join(sys.argv[1:])
+open(sys.argv[0] + ".args", "w").write(args)
+host = re.search(r"host=([^,\s]+)", args).group(1)
+port = int(re.search(r"portNumber=(\d+)", args).group(1))
+local = int(re.search(r"localPortNumber=(\d+)", args).group(1))
+def pipe(a, b):
+    try:
+        while (d := a.recv(65536)):
+            b.sendall(d)
+    except OSError:
+        pass
+    finally:
+        try: b.shutdown(socket.SHUT_WR)
+        except OSError: pass
+srv = socket.socket()
+srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+srv.bind(("127.0.0.1", local))
+srv.listen()
+print("Waiting for connections...", flush=True)
+while True:
+    c, _ = srv.accept()
+    u = socket.create_connection((host, port))
+    threading.Thread(target=pipe, args=(c, u), daemon=True).start()
+    threading.Thread(target=pipe, args=(u, c), daemon=True).start()
+"#,
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let cfg = pg_config().replace("password = \"postgres\"\n", "")
+        + "ssm_target = \"i-0e2e\"\nssm_region = \"eu-west-3\"\n\
+           password_command = \"printf 'postgres\\\\n'\"\n";
+    std::fs::write(dir.config().join("config.toml"), cfg).unwrap();
+    let fake_s = fake.to_string_lossy().to_string();
+    let mut t = Tui::start_in_env(dir, &[("PGTUI_AWS_BIN", &fake_s)]);
+    t.wait_for("🖧 pg");
+    t.send(key::ENTER);
+    t.wait_for("élément(s)");
+    t.wait_for("via SSM i-0e2e");
+    let args = std::fs::read_to_string(format!("{fake_s}.args")).unwrap();
+    assert!(args.contains("--target i-0e2e"), "{args}");
+    assert!(args.contains("--region eu-west-3"), "{args}");
+    // Déconnexion (X) sur le serveur : le tunnel se ferme.
+    t.select_tree("pg");
+    t.send("X");
+    t.wait_for("tunnel fermé");
+    // Reconnexion puis application tuée (SIGKILL) : le faux `aws` ne doit pas survivre.
+    t.send(key::ENTER);
+    t.wait_for("élément(s)");
+    let alive = || {
+        Command::new("pgrep").args(["-f", &fake_s]).output().is_ok_and(|o| o.status.success())
+    };
+    assert!(alive(), "le tunnel devait tourner");
+    drop(t);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while alive() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    assert!(!alive(), "le processus aws a survécu à l'application");
+}

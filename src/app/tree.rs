@@ -293,7 +293,7 @@ impl App {
         }
         let name = self.server_name(srv).to_string();
         self.status = if had_tunnel {
-            format!("Serveur « {name} » déconnecté (tunnel SSH fermé).")
+            format!("Serveur « {name} » déconnecté (tunnel fermé).")
         } else {
             format!("Serveur « {name} » déconnecté.")
         };

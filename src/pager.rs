@@ -1459,6 +1459,10 @@ mod tests {
             ssh_key: None,
             ssh_password: None,
             ssh_key_passphrase: None,
+            password_command: None,
+            ssm_target: None,
+            ssm_region: None,
+            ssm_profile: None,
         };
 
         // Crée le schéma `page_test` et une table de 25 000 lignes dans `demo` (laissée en place).

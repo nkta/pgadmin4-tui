@@ -70,11 +70,12 @@ Il n'est pas nécessaire d'écrire les mots de passe en clair dans `config.toml`
 
 1. **Mot de passe de la session** (déjà saisi dans la fenêtre modale pour ce serveur) ;
 2. **`password` dans `config.toml`** (conservé pour compatibilité) ;
-3. **Fichier `~/.pgpass`** (ou chemin indiqué par la variable d'environnement `PGPASSFILE`), au format exact de libpq :
+3. **`password_command`** : commande shell dont la première ligne de sortie est le mot de passe (jeton IAM RDS, AWS Secrets Manager, `pass`, `op`…). Résultat gardé en mémoire 10 minutes (un jeton IAM vit 15 minutes), relancé si le serveur refuse le mot de passe ; délai maximal 30 s. En cas d'échec, le message s'affiche dans la fenêtre de mot de passe ;
+4. **Fichier `~/.pgpass`** (ou chemin indiqué par la variable d'environnement `PGPASSFILE`), au format exact de libpq :
    - Format : `hostname:port:database:username:password` (première ligne correspondante retenue, commentaires `#`, jokers `*`, échappements `\:` et `\\` dans tous les champs).
    - Sécurité sous Unix : comme libpq, le fichier est **ignoré** s'il est accessible au groupe ou aux autres (droits `0600` ou `0400` requis).
-4. **Variable d'environnement `PGPASSWORD`** ;
-5. **Invite interactive** : si aucune source ne fournit de mot de passe (ou si l'authentification échoue avec un mot de passe invalide), une fenêtre modale « *Mot de passe pour user@host:port* » s'ouvre avec saisie masquée (`●`).
+5. **Variable d'environnement `PGPASSWORD`** ;
+6. **Invite interactive** : si aucune source ne fournit de mot de passe (ou si l'authentification échoue avec un mot de passe invalide), une fenêtre modale « *Mot de passe pour user@host:port* » s'ouvre avec saisie masquée (`●`).
    - Le mot de passe saisi est conservé **uniquement en mémoire** pour toute la durée de la session (réutilisé pour les autres bases du même serveur) et n'est jamais écrit sur disque par défaut.
    - Une case optionnelle **`[ ] Enregistrer dans ~/.pgpass (0600)`** (`Tab` + `Espace` ou `Ctrl+S`), décochée par défaut, permet — uniquement si l'utilisateur la coche explicitement et une fois la connexion réussie — d'enregistrer l'entrée `host:port:*:user:password` dans `~/.pgpass` (ou `$PGPASSFILE`) avec les permissions Unix `0600`.
 
@@ -130,6 +131,39 @@ ssh_key = "~/.ssh/id_ed25519"
   - Hôte inconnu : une fenêtre modale affiche le type de clé et l'empreinte `SHA256:…` ; valider (`o` / `Entrée`) enregistre l'hôte dans `~/.ssh/known_hosts` et poursuit la connexion, `n` / `Échap` l'annule.
 - **Portée du tunnel** : un seul tunnel local (`127.0.0.1:<port éphémère>`) est ouvert par serveur et réutilisé par **toutes** ses connexions (onglets partagés et transactions dédiées, connexions utilitaires, annulation `Canceller`, tableau de bord, Schema Diff, ainsi que `pg_dump` / `pg_restore` / `psql` via `PGHOST`/`PGPORT` locaux).
 - **Visibilité et cycle de vie** : le titre de l'éditeur affiche `via SSH utilisateur@hôte` ; le tunnel est fermé proprement sur déconnexion (`X` sur le serveur dans l'arbre), modification/suppression du serveur ou fermeture de l'application. Les champs SSH sont aussi éditables depuis les formulaires `A` / `E` (test `Ctrl+T` inclus).
+
+## AWS : RDS, IAM et tunnel SSM
+
+| Besoin | Réglage |
+|---|---|
+| TLS vérifié | `sslmode = "verify-full"`, `sslrootcert` = bundle CA RDS |
+| Jeton IAM | `password_command = "aws rds generate-db-auth-token …"` |
+| Secrets Manager | `password_command = "aws secretsmanager get-secret-value … --query SecretString --output text"` |
+| Bastion EC2 en SSH | `ssh_host`, `ssh_user`, `ssh_key` (voir ci-dessus) |
+| Tunnel SSM sans SSH | `ssm_target` (+ `ssm_region`, `ssm_profile`) |
+
+```toml
+[[servers]]
+name = "rds-prod"
+host = "mabase.xxxx.eu-west-3.rds.amazonaws.com"   # hôte vu depuis l'instance SSM
+port = 5432
+user = "app"
+dbname = "app"
+sslmode = "verify-full"
+sslrootcert = "~/.aws/global-bundle.pem"
+password_command = "aws rds generate-db-auth-token --hostname mabase.xxxx.eu-west-3.rds.amazonaws.com --port 5432 --username app --region eu-west-3"
+ssm_target = "i-0123456789abcdef0"
+ssm_region = "eu-west-3"
+ssm_profile = "prod"
+```
+
+- Le tunnel SSM lance `aws ssm start-session --document-name AWS-StartPortForwardingSessionToRemoteHost` vers `host:port`, sur un port local libre. Il faut l'AWS CLI et le `session-manager-plugin`.
+- Comme pour SSH, un seul tunnel par serveur, partagé par toutes ses connexions et par `pg_dump` / `pg_restore` / `psql`. Le titre de l'éditeur affiche `via SSM i-…`.
+- TLS garde le vrai nom d'hôte : `verify-full` marche à travers le tunnel.
+- Le tunnel se ferme avec `X`, à la modification du serveur ou à la sortie. Sous Linux, il s'arrête aussi si l'application est tuée.
+- `ssh_host` et `ssm_target` ne vont pas ensemble.
+- Ces champs sont dans les formulaires `A` / `E` (test `Ctrl+T` inclus).
+- `PGTUI_AWS_BIN` remplace la commande `aws` (chemin non standard).
 
 ## Touches
 

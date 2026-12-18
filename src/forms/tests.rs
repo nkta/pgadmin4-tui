@@ -814,6 +814,10 @@ fn pg17_forms_end_to_end() {
         ssh_key: None,
         ssh_password: None,
         ssh_key_passphrase: None,
+        password_command: None,
+        ssm_target: None,
+        ssm_region: None,
+        ssm_profile: None,
     };
 
     rt.block_on(async {
@@ -1080,6 +1084,10 @@ fn integration_app_forms_create_rename_drop() {
         ssh_key: None,
         ssh_password: None,
         ssh_key_passphrase: None,
+        password_command: None,
+        ssm_target: None,
+        ssm_region: None,
+        ssm_profile: None,
     };
 
     // Nettoyage préalable de forms_test

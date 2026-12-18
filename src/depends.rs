@@ -1993,6 +1993,10 @@ mod tests {
             ssh_key: None,
             ssh_password: None,
             ssh_key_passphrase: None,
+            password_command: None,
+            ssm_target: None,
+            ssm_region: None,
+            ssm_profile: None,
         };
         let mut app = App::new(Config { servers: vec![srv] }).unwrap();
         // Pré-construit un arbre déjà déplié : Serveur > Base demo > Schéma ventes > Vues > v_commandes
@@ -2145,6 +2149,10 @@ mod tests {
             ssh_key: None,
             ssh_password: None,
             ssh_key_passphrase: None,
+            password_command: None,
+            ssm_target: None,
+            ssm_region: None,
+            ssm_profile: None,
         }
     }
 

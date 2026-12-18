@@ -90,6 +90,11 @@ pub struct Tui {
 impl Tui {
     /// Lance l'application avec le dossier donné (config déjà écrite ou non).
     pub fn start_in(dir: TempDir) -> Self {
+        Self::start_in_env(dir, &[])
+    }
+
+    /// Comme `start_in`, avec des variables d'environnement en plus.
+    pub fn start_in_env(dir: TempDir, env: &[(&str, &str)]) -> Self {
         let pty = native_pty_system()
             .openpty(PtySize { rows: ROWS, cols: COLS, pixel_width: 0, pixel_height: 0 })
             .expect("ouverture du pseudo-terminal");
@@ -107,6 +112,9 @@ impl Tui {
         cmd.env("XDG_DATA_HOME", dir.path().join("data"));
         cmd.env("XDG_STATE_HOME", dir.path().join("state"));
         cmd.cwd(dir.path());
+        for (k, v) in env {
+            cmd.env(k, v);
+        }
         let child = pty.slave.spawn_command(cmd).expect("lancement du binaire");
         drop(pty.slave);
         let mut reader = pty.master.try_clone_reader().unwrap();
