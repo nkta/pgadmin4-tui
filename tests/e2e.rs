@@ -13,7 +13,7 @@ mod tui;
 
 use std::process::Command;
 
-use tui::{Tui, key, pg_bin_dir, sql, sql_value};
+use tui::{TempDir, Tui, key, pg_bin_dir, pg_config, sql, sql_in, sql_value};
 
 const BIN: &str = env!("CARGO_BIN_EXE_pgadmin4-tui");
 
@@ -677,4 +677,104 @@ fn souris_tableau_de_bord() {
     t.wait_for("Détail de la session");
     t.send(key::ESC);
     t.wait_gone("Détail de la session");
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn souris_debogueur() {
+    reset_schema();
+    sql("CREATE FUNCTION e2e.dbg_calc(a int) RETURNS int LANGUAGE plpgsql AS $$
+DECLARE
+  x int;
+BEGIN
+  x := a + 1;
+  x := x * 10;
+  RETURN x * 2;
+END $$;");
+    let mut t = connected();
+    t.open_tree(&["demo", "e2e", "Fonctions", "dbg_calc(a integer)"]);
+    t.send("B");
+    t.wait_for("direct (exécuter la fonction ici)");
+    t.type_text("5");
+    // Barre d'aide cliquable : lancer.
+    let (x, y) = t.locate("Entrée lancer");
+    t.click(x, y);
+    t.wait_for("Variables");
+    t.wait_for("F9/b point d'arrêt");
+    // Clic dans la gouttière de la ligne « RETURN » : point d'arrêt.
+    // Gouttière : 2 colonnes juste après le cadre du panneau Source (« ││ »).
+    let (_, y) = t.locate("RETURN x * 2");
+    let line = t.screen().lines().nth(y as usize).unwrap().to_string();
+    let x = line.chars().position(|c| c != '│').unwrap() as u16;
+    t.click(x, y);
+    t.wait_until("point d'arrêt sur RETURN", |s| {
+        s.lines().any(|l| l.contains("RETURN x * 2") && l.contains('●'))
+    });
+    // Continuer : arrêt sur le point d'arrêt, x vaut 60.
+    let (x, y) = t.locate("F5/c continuer");
+    t.click(x, y);
+    t.wait_for("x integer = 60");
+    t.click(x, y);
+    t.wait_for("Résultat");
+    t.wait_for("120");
+    let (x, y) = t.locate("Échap fermer");
+    t.click(x, y);
+    t.wait_gone("Débogueur ·");
+}
+
+#[test]
+#[ignore = "PostgreSQL requis"]
+fn souris_pgagent() {
+    let job = "e2e_souris_job";
+    let clean = format!("DELETE FROM pgagent.pga_job WHERE jobname = '{job}'");
+    sql_in("postgres", &clean);
+    sql_in(
+        "postgres",
+        &format!(
+            "WITH j AS (INSERT INTO pgagent.pga_job (jobjclid, jobname) VALUES (1, '{job}') \
+             RETURNING jobid) \
+             INSERT INTO pgagent.pga_jobstep (jstjobid, jstname, jstkind, jstcode, jstdbname) \
+             SELECT jobid, 'etape_e2e', 's', 'SELECT 1', 'postgres' FROM j"
+        ),
+    );
+    let dir = TempDir::new();
+    let cfg = pg_config().replace("dbname = \"demo\"", "dbname = \"postgres\"");
+    std::fs::write(dir.config().join("config.toml"), cfg).unwrap();
+    let mut t = Tui::start_in(dir);
+    t.wait_for("🖧 pg");
+    t.send(key::ENTER);
+    t.wait_for("PG ");
+    t.select_tree("pg");
+    t.send("J");
+    t.wait_for(job);
+    // Clic sur la tâche, puis sur l'onglet « Propriétés » du titre.
+    let (x, y) = t.locate(job);
+    t.click(x, y);
+    let (x, y) = t.locate(" 4 Propriétés ");
+    t.click(x + 2, y);
+    t.wait_for("Agent hôte");
+    let (x, y) = t.locate(" 1 Étapes ");
+    t.click(x + 2, y);
+    t.wait_gone("Agent hôte");
+    // Double-clic sur l'étape : formulaire de modification.
+    let (x, y) = t.locate("etape_e2e");
+    t.double_click(x, y);
+    t.wait_for("Échap annuler");
+    t.wait_for("Aucun changement");
+    // Clic sur la case « Activée » : la case change, le SQL apparaît.
+    let (x, y) = t.locate("[x] oui");
+    t.click(x, y);
+    t.wait_for("[ ] non");
+    t.wait_gone("Aucun changement");
+    let (x, y) = t.locate("Échap annuler");
+    t.click(x, y);
+    t.wait_gone("Échap annuler");
+    // Barre d'aide : « Échap » revient à la liste des tâches puis ferme pgAgent.
+    let (x, y) = t.locate("← tâches");
+    t.click(x, y);
+    t.wait_for("→ détail");
+    let (x, y) = t.locate("· Échap");
+    t.click(x + 2, y);
+    t.wait_gone("→ détail");
+    sql_in("postgres", &clean);
 }

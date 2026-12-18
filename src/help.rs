@@ -245,7 +245,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Tree,
         keys: "Débogueur",
-        description: "F7/i entrer · F8/o passer · F5/c continuer · F9/b point d'arrêt · Tab panneau · Entrée modifier une variable / choisir un cadre · Échap arrêter · r relancer",
+        description: "F7/i entrer · F8/o passer · F5/c continuer · F9/b point d'arrêt · Tab panneau · Entrée modifier une variable / choisir un cadre · Échap arrêter · r relancer · souris : clic sur une ligne (gouttière = point d'arrêt), sur la barre d'aide",
     },
     Shortcut {
         group: HelpGroup::Tree,
@@ -255,7 +255,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Tree,
         keys: "pgAgent",
-        description: "n nouveau · F4/Entrée modifier · Espace activer · r lancer maintenant · Suppr supprimer · →/← liste/détail · 1-4 onglet · i installer l'extension",
+        description: "n nouveau · F4/Entrée modifier · Espace activer · r lancer maintenant · Suppr supprimer · →/← liste/détail · 1-4 onglet · i installer l'extension · souris : clic sur les listes, onglets, barre d'aide",
     },
     Shortcut {
         group: HelpGroup::Tree,

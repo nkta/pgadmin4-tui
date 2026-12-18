@@ -359,9 +359,9 @@ impl Drop for Tui {
 pub fn tree_label(line: &str) -> &str {
     let line = line.trim_matches(['┃', ' ']);
     let line = line.trim_start_matches(['▸', '▾', ' ']);
-    // Icône (un caractère non alphanumérique) suivie d'une espace.
+    // Icône (un caractère non alphanumérique ASCII, ex. « ƒ ») suivie d'une espace.
     match line.split_once(' ') {
-        Some((icon, rest)) if !icon.chars().any(char::is_alphanumeric) => rest.trim(),
+        Some((icon, rest)) if !icon.chars().any(|c| c.is_ascii_alphanumeric()) => rest.trim(),
         _ => line.trim(),
     }
 }
@@ -388,10 +388,15 @@ pub fn pg_config() -> String {
 /// Exécute du SQL sur la base `demo` (préparation et vérification des tests).
 /// Renvoie les lignes du dernier résultat, valeurs en texte.
 pub fn sql(query: &str) -> Vec<Vec<Option<String>>> {
+    sql_in("demo", query)
+}
+
+/// Comme `sql`, sur la base `db`.
+pub fn sql_in(db: &str, query: &str) -> Vec<Vec<Option<String>>> {
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
     rt.block_on(async {
         let conn_str = format!(
-            "host=localhost port={} user=postgres password=postgres dbname=demo",
+            "host=localhost port={} user=postgres password=postgres dbname={db}",
             pg_port()
         );
         let (client, conn) =

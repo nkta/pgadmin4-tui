@@ -474,6 +474,38 @@ impl Form {
         }
         f.render_widget(Paragraph::new(lines), fields_a);
 
+        // Souris : `Tab` / `Maj+Tab` jusqu'au champ (sans boucle), puis l'action du champ.
+        let ord = |i: usize| self.fields[..i].iter().filter(|fl| fl.selectable()).count();
+        let here = ord(self.sel);
+        for (j, &i) in simple.iter().enumerate() {
+            let y = fields_a.y + j as u16;
+            if y >= fields_a.bottom() || !self.fields[i].selectable() {
+                continue;
+            }
+            let row = Rect::new(fields_a.x, y, fields_a.width, 1);
+            let go = crate::mouse::steps(here, ord(i), KeyCode::BackTab, KeyCode::Tab);
+            let vx = fields_a.x + 2 + lw as u16;
+            let value = Rect::new(vx, y, fields_a.right().saturating_sub(vx), 1);
+            crate::mouse::keys(row, go.clone());
+            match self.fields[i].kind {
+                FieldKind::Bool(_) => {
+                    crate::mouse::keys(value, [go, vec![KeyCode::Char(' ')]].concat())
+                }
+                FieldKind::Choice(..) => {
+                    crate::mouse::keys(value, [go.clone(), vec![KeyCode::Right]].concat());
+                    let left = Rect { width: 2.min(value.width), ..value };
+                    crate::mouse::keys(left, [go, vec![KeyCode::Left]].concat());
+                }
+                _ => {}
+            }
+        }
+        if let Some(ci) = self.fields.iter().position(|fl| matches!(fl.kind, FieldKind::Code(_)))
+            && ci != self.sel
+        {
+            let go = crate::mouse::steps(here, ord(ci), KeyCode::BackTab, KeyCode::Tab);
+            crate::mouse::keys(code_a, go);
+        }
+
         if let Some(ci) = self.fields.iter().position(|fl| matches!(fl.kind, FieldKind::Code(_))) {
             let sel = ci == self.sel;
             let label = self.fields[ci].label;
@@ -508,11 +540,9 @@ impl Form {
             Err(e) => Paragraph::new(e.as_str()).style(Style::default().fg(Color::Red)),
         };
         f.render_widget(p.block(b).wrap(Wrap { trim: false }), preview_a);
-        f.render_widget(
-            Paragraph::new("Tab/↑↓ champ · Espace/←→ choix · Ctrl+S exécuter · Échap annuler")
-                .style(Style::default().fg(Color::DarkGray)),
-            help_a,
-        );
+        let help = "Tab/↑↓ champ · Espace/←→ choix · Ctrl+S exécuter · Échap annuler";
+        f.render_widget(Paragraph::new(help).style(Style::default().fg(Color::DarkGray)), help_a);
+        crate::mouse::help_bar(help_a, help, &[("Échap annuler", KeyCode::Esc)]);
     }
 }
 
@@ -1061,7 +1091,9 @@ impl PgAgentPanel {
                     ])
                 };
                 f.render_widget(Paragraph::new(line), head);
-                self.draw_main(f, body);
+                let mouse =
+                    self.form.is_none() && self.confirm.is_none() && self.runs_view.is_none();
+                self.draw_main(f, body, mouse);
             }
         }
         let style = if self.error {
@@ -1073,7 +1105,7 @@ impl PgAgentPanel {
             Some((q, _, _)) => format!("{q} (o / n)"),
             None => self.message.clone(),
         };
-        f.render_widget(Paragraph::new(msg).style(style), status);
+        f.render_widget(Paragraph::new(msg.as_str()).style(style), status);
         let keys = match self.phase {
             Phase::Ready if self.right_focus => match self.tab {
                 Tab::Steps | Tab::Schedules => {
@@ -1091,6 +1123,33 @@ impl PgAgentPanel {
             _ => "Échap fermer",
         };
         f.render_widget(Paragraph::new(keys).style(Style::default().fg(Color::DarkGray)), help);
+        if self.confirm.is_some() {
+            if let Some(i) = msg.rfind("(o / n)") {
+                let x = status.x + Span::raw(&msg[..i]).width() as u16;
+                crate::mouse::keys(Rect::new(x + 1, status.y, 1, 1), vec![KeyCode::Char('o')]);
+                crate::mouse::keys(Rect::new(x + 5, status.y, 1, 1), vec![KeyCode::Char('n')]);
+            }
+        } else if self.form.is_none() && self.runs_view.is_none() {
+            crate::mouse::help_bar(
+                help,
+                keys,
+                &[
+                    ("n nouveau", KeyCode::Char('n')),
+                    ("n nouvelle", KeyCode::Char('n')),
+                    ("Entrée/F4 modifier", KeyCode::F(4)),
+                    ("F4 modifier", KeyCode::F(4)),
+                    ("Entrée détail des étapes", KeyCode::Enter),
+                    ("Espace activer", KeyCode::Char(' ')),
+                    ("Suppr supprimer", KeyCode::Delete),
+                    ("r lancer", KeyCode::Char('r')),
+                    ("F5 rafraîchir", KeyCode::F(5)),
+                    ("← tâches", KeyCode::Left),
+                    ("→ détail", KeyCode::Right),
+                    ("i installer", KeyCode::Char('i')),
+                    ("Échap", KeyCode::Esc),
+                ],
+            );
+        }
 
         if let Some(form) = &mut self.form {
             let w = area.width.saturating_sub(6).min(110);
@@ -1106,7 +1165,7 @@ impl PgAgentPanel {
         }
     }
 
-    fn draw_main(&self, f: &mut Frame, area: Rect) {
+    fn draw_main(&self, f: &mut Frame, area: Rect, mouse: bool) {
         let [left, right] =
             Layout::horizontal([Constraint::Percentage(40), Constraint::Percentage(60)])
                 .areas(area);
@@ -1172,6 +1231,17 @@ impl PgAgentPanel {
                 })
                 .collect();
             f.render_widget(Paragraph::new(lines), inner);
+            if mouse {
+                let pre = if self.right_focus { vec![KeyCode::Left] } else { vec![] };
+                crate::mouse::wheel(inner, pre.clone());
+                let n = self.overview.jobs.len();
+                for i in top..n.min(top + h) {
+                    let row = Rect::new(inner.x, inner.y + (i - top) as u16, inner.width, 1);
+                    let mut keys = pre.clone();
+                    keys.extend(crate::mouse::steps(self.sel_job, i, KeyCode::Up, KeyCode::Down));
+                    crate::mouse::keys_double(row, keys, vec![KeyCode::Enter]);
+                }
+            }
         }
 
         // Détail.
@@ -1191,6 +1261,16 @@ impl PgAgentPanel {
             Block::bordered().title(Line::from(tabs)).border_style(focus_style(self.right_focus));
         let inner = b.inner(right);
         f.render_widget(b, right);
+        if mouse {
+            // Onglets du titre : « ─ 1 Étapes  2 … » à partir de right.x + 1.
+            let mut x = right.x + 1;
+            for (i, t) in Tab::ALL.iter().enumerate() {
+                let w = Span::raw(format!(" {} {} ", i + 1, t.title())).width() as u16;
+                let key = KeyCode::Char((b'1' + i as u8) as char);
+                crate::mouse::keys(Rect::new(x, right.y, w, 1).intersection(right), vec![key]);
+                x += w + 1;
+            }
+        }
         let Some(job) = self.current_job() else { return };
         let Some(d) = self.current_detail() else {
             f.render_widget(
@@ -1200,6 +1280,20 @@ impl PgAgentPanel {
             return;
         };
         let sel = self.sel_item[self.tab_idx()];
+        // Lignes cliquables du détail : activer le panneau, aller à la ligne ; double-clic = Entrée.
+        let rows = |area: Rect, top: usize, len: usize| {
+            if !mouse {
+                return;
+            }
+            let pre = if self.right_focus { vec![] } else { vec![KeyCode::Right] };
+            crate::mouse::wheel(area, pre.clone());
+            for i in top..len.min(top + area.height as usize) {
+                let row = Rect::new(area.x, area.y + (i - top) as u16, area.width, 1);
+                let mut keys = pre.clone();
+                keys.extend(crate::mouse::steps(sel, i, KeyCode::Up, KeyCode::Down));
+                crate::mouse::keys_double(row, keys, vec![KeyCode::Enter]);
+            }
+        };
         let mark = |i: usize, line: Line<'static>| {
             if i == sel && self.right_focus {
                 line.style(Style::default().add_modifier(Modifier::REVERSED))
@@ -1254,6 +1348,7 @@ impl PgAgentPanel {
                     })
                     .collect();
                 f.render_widget(Paragraph::new(lines), list);
+                rows(list, 0, d.steps.len());
                 if let Some(s) = d.steps.get(sel) {
                     let b = Block::bordered()
                         .title(" Code ")
@@ -1305,6 +1400,7 @@ impl PgAgentPanel {
                     })
                     .collect();
                 f.render_widget(Paragraph::new(lines), inner);
+                rows(inner, 0, d.schedules.len());
             }
             Tab::History => {
                 if d.runs.is_empty() {
@@ -1345,6 +1441,7 @@ impl PgAgentPanel {
                     })
                     .collect();
                 f.render_widget(Paragraph::new(lines), inner);
+                rows(inner, top, d.runs.len());
             }
             Tab::Props => {
                 let rows: Vec<(&str, String)> = vec![
@@ -1460,6 +1557,7 @@ fn draw_runs(f: &mut Frame, area: Rect, run: &Run, steps: &[StepRun], scroll: u1
         Paragraph::new(lines).block(b).wrap(Wrap { trim: false }).scroll((scroll, 0)),
         area,
     );
+    crate::mouse::wheel(area, Vec::new());
 }
 
 #[cfg(test)]

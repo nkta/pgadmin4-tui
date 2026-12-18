@@ -787,7 +787,10 @@ Exemples : `0 3 * * *`, `*/15 8-18 * * 1-5`, `0 0 L * *` (dernier jour du mois).
 - Clic droit : menu contextuel des actions de l'élément (arbre, session du tableau de bord, table de l'ERD).
   - Au clavier : `Maj+F10` ou la touche Menu. `↑`/`↓` puis `Entrée`, ou la lettre de l'action ; `Échap` ferme.
   - Chaque entrée lance la touche d'origine affichée à droite.
-- Restent au clavier : débogueur (`B`), pgAgent (`J`).
+  - débogueur (`B`) : arguments et mode, clic sur une ligne de source (gouttière = point d'arrêt), une variable ou un cadre de pile (double-clic = `Entrée`), molette ;
+  - pgAgent (`J`) : tâches, onglets du titre, étapes / planifications / historique (double-clic = `Entrée`), champs du formulaire, molette.
+- Barres d'aide du débogueur et de pgAgent : un clic sur une action la lance (ex. `F5/c continuer`, `n nouvelle`, `Échap`).
+- Toutes les fenêtres sont maintenant utilisables à la souris.
 
 ## Thèmes de couleurs
 

@@ -175,6 +175,11 @@ impl App {
             for &k in &z.keys {
                 self.press(k);
             }
+            if double {
+                for &k in &z.double {
+                    self.press(k);
+                }
+            }
         } else if let Some(z) = o.field_at(x, y) {
             for k in o.focus_keys(z.pos) {
                 self.press(k);
@@ -254,6 +259,15 @@ impl App {
             return;
         }
         if self.overlay_open() {
+            if let Some(z) = self.hit.overlay.wheel_at(x, y).cloned() {
+                for k in z.keys {
+                    self.press(k);
+                }
+                for _ in 0..WHEEL_STEP {
+                    self.press(key);
+                }
+                return;
+            }
             if self.overlay_scrolls() || self.hit.overlay.list.is_some() {
                 for _ in 0..WHEEL_STEP {
                     self.on_key(KeyEvent::new(key, KeyModifiers::NONE));

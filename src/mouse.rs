@@ -142,6 +142,8 @@ pub struct Overlay {
     pub arrows: bool,
     /// Touche qui passe au champ suivant (en boucle) si ce n'est pas `Tab`.
     pub cycle_key: Option<KeyCode>,
+    /// Zones où la molette envoie ses touches précédées d'un préfixe (panneau à activer).
+    pub wheel: Vec<KeyZone>,
 }
 
 /// Zone cliquable qui rejoue une suite de touches calculée au dessin.
@@ -149,6 +151,8 @@ pub struct Overlay {
 pub struct KeyZone {
     pub area: Rect,
     pub keys: Vec<KeyCode>,
+    /// Touches de plus au double-clic (après `keys`).
+    pub double: Vec<KeyCode>,
 }
 
 impl Overlay {
@@ -163,6 +167,11 @@ impl Overlay {
     }
 
     /// Zone à touches sous le point (la dernière notée gagne).
+    /// Zone de molette sous le point.
+    pub fn wheel_at(&self, x: u16, y: u16) -> Option<&KeyZone> {
+        self.wheel.iter().rev().find(|z| contains(z.area, x, y))
+    }
+
     pub fn keys_at(&self, x: u16, y: u16) -> Option<&KeyZone> {
         self.keys.iter().rev().find(|z| contains(z.area, x, y))
     }
@@ -220,6 +229,7 @@ pub fn popup(f: &mut Frame, area: Rect) {
         o.keys.clear();
         o.arrows = false;
         o.cycle_key = None;
+        o.wheel.clear();
     });
 }
 
@@ -299,7 +309,28 @@ pub fn auto_choices(area: Rect, line: &Line, options: &[usize], current: usize, 
 
 /// Note une zone qui rejoue `keys` quand on clique dedans.
 pub fn keys(area: Rect, keys: Vec<KeyCode>) {
-    OVERLAY.with(|o| o.borrow_mut().keys.push(KeyZone { area, keys }));
+    keys_double(area, keys, Vec::new());
+}
+
+/// Comme `keys`, avec des touches de plus au double-clic (ex. `Entrée` pour ouvrir).
+pub fn keys_double(area: Rect, keys: Vec<KeyCode>, double: Vec<KeyCode>) {
+    OVERLAY.with(|o| o.borrow_mut().keys.push(KeyZone { area, keys, double }));
+}
+
+/// Molette dans `area` : `prefix` (activer le panneau), puis ↑/↓.
+pub fn wheel(area: Rect, prefix: Vec<KeyCode>) {
+    OVERLAY.with(|o| o.borrow_mut().wheel.push(KeyZone { area, keys: prefix, double: Vec::new() }));
+}
+
+/// Barre d'aide cliquable : `text` est affiché à partir de `area.x` ; chaque `(libellé, touche)`
+/// rend son libellé cliquable (première occurrence dans le texte).
+pub fn help_bar(area: Rect, text: &str, items: &[(&str, KeyCode)]) {
+    for &(label, key) in items {
+        let Some(i) = text.find(label) else { continue };
+        let x = area.x.saturating_add(ratatui::text::Span::raw(&text[..i]).width() as u16);
+        let w = ratatui::text::Span::raw(label).width() as u16;
+        keys(Rect::new(x, area.y, w, 1).intersection(area), vec![key]);
+    }
 }
 
 /// Touches pour aller de `from` à `to` avec `up` / `down`.

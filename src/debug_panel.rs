@@ -655,11 +655,71 @@ impl DebugPanel {
             (Phase::Loading, _) => "Échap fermer",
         };
         f.render_widget(Paragraph::new(keys).style(Style::default().fg(Color::DarkGray)), help);
+        if self.edit.is_none() {
+            let items: &[(&str, KeyCode)] = match self.phase {
+                Phase::Args => &[("Entrée lancer", KeyCode::Enter), ("Échap fermer", KeyCode::Esc)],
+                Phase::Paused => &[
+                    ("F7/i entrer", KeyCode::F(7)),
+                    ("F8/o passer", KeyCode::F(8)),
+                    ("F5/c continuer", KeyCode::F(5)),
+                    ("F9/b point d'arrêt", KeyCode::F(9)),
+                    ("Échap arrêter", KeyCode::Esc),
+                ],
+                Phase::Running => &[("Échap arrêter", KeyCode::Esc)],
+                Phase::Finished => {
+                    &[("r relancer", KeyCode::Char('r')), ("Échap fermer", KeyCode::Esc)]
+                }
+                Phase::Loading => &[("Échap fermer", KeyCode::Esc)],
+            };
+            crate::mouse::help_bar(help, keys, items);
+        }
+    }
+
+    /// Touches `Tab` pour passer du panneau actif à `to` (souris).
+    fn tabs_to(&self, to: Focus) -> Vec<KeyCode> {
+        let idx = |f: Focus| match f {
+            Focus::Source => 0,
+            Focus::Vars => 1,
+            Focus::Stack => 2,
+        };
+        vec![KeyCode::Tab; (idx(to) + 3 - idx(self.focus)) % 3]
+    }
+
+    /// Lignes cliquables d'un panneau en pause : clic = sélectionner, double-clic = `extra`.
+    #[allow(clippy::too_many_arguments)]
+    fn mouse_rows(
+        &self,
+        inner: Rect,
+        panel: Focus,
+        top: usize,
+        len: usize,
+        sel: usize,
+        double: &[KeyCode],
+    ) {
+        if !matches!(self.phase, Phase::Paused) || self.edit.is_some() {
+            return;
+        }
+        let tabs = self.tabs_to(panel);
+        crate::mouse::wheel(inner, tabs.clone());
+        for i in top..len.min(top + inner.height as usize) {
+            let row = Rect::new(inner.x, inner.y + (i - top) as u16, inner.width, 1);
+            let mut keys = tabs.clone();
+            keys.extend(crate::mouse::steps(sel, i, KeyCode::Up, KeyCode::Down));
+            if panel == Focus::Source {
+                // Gouttière (● ▶) : point d'arrêt sur la ligne.
+                crate::mouse::keys(row, keys.clone());
+                keys.push(KeyCode::F(9));
+                crate::mouse::keys(Rect { width: 2.min(row.width), ..row }, keys);
+            } else {
+                crate::mouse::keys_double(row, keys, double.to_vec());
+            }
+        }
     }
 
     fn draw_args(&self, f: &mut Frame, area: Rect) {
         let Some(info) = &self.info else { return };
         let n = info.args.len();
+        crate::mouse::arrow_nav();
         let mut lines = vec![
             Line::from(vec![
                 Span::styled(
@@ -677,6 +737,10 @@ impl DebugPanel {
             }
             for (i, a) in info.args.iter().enumerate().filter(|(_, a)| a.is_input()) {
                 let sel = self.field == i;
+                let y = area.y.saturating_add(lines.len() as u16);
+                if y < area.bottom() {
+                    crate::mouse::auto_field(Rect::new(area.x, y, area.width, 1), sel, None);
+                }
                 let name = if a.name.is_empty() { format!("${}", i + 1) } else { a.name.clone() };
                 let mode = match a.mode {
                     'b' => " INOUT",
@@ -710,6 +774,11 @@ impl DebugPanel {
             lines.push(Line::default());
         }
         let sel = self.field == n;
+        let y = area.y.saturating_add(lines.len() as u16);
+        if y < area.bottom() {
+            let act = (!info.is_trigger).then_some(KeyCode::Char(' '));
+            crate::mouse::auto_field(Rect::new(area.x, y, area.width, 1), sel, act);
+        }
         lines.push(Line::from(vec![
             Span::raw(if sel { "▸ " } else { "  " }),
             Span::styled(format!("{:<20}", "Mode"), Style::default().fg(Color::Cyan)),
@@ -791,6 +860,9 @@ impl DebugPanel {
                 })
                 .collect();
             f.render_widget(Paragraph::new(lines), inner);
+            if !finished {
+                self.mouse_rows(inner, Focus::Source, top, snap.source.len(), self.cursor, &[]);
+            }
         } else {
             f.render_widget(Block::bordered().title(" Source "), left);
         }
@@ -871,6 +943,8 @@ impl DebugPanel {
                 })
                 .collect();
             f.render_widget(Paragraph::new(lines), inner);
+            let n = snap.vars.len();
+            self.mouse_rows(inner, Focus::Vars, top, n, self.var_sel, &[KeyCode::Enter]);
         }
 
         // Pile.
@@ -906,6 +980,8 @@ impl DebugPanel {
                 })
                 .collect();
             f.render_widget(Paragraph::new(lines), inner);
+            let n = snap.stack.len();
+            self.mouse_rows(inner, Focus::Stack, 0, n, self.stack_sel, &[KeyCode::Enter]);
         }
     }
 }
