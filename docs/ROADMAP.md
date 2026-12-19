@@ -92,7 +92,7 @@ Fait : édition de l'ERD (`a` table, `c` colonne, `f` relation, `x` supprimer, `
 | Tâche | Contenu |
 |---|---|
 | Import | `pgadmin4-tui --import-servers servers.json` : serveurs d'un export pgAdmin 4 (groupes, TLS, SSH, couleur), doublons ignorés |
-| Publication | Licence PostgreSQL (`LICENSE`), dépôt GitHub `nkta/pgadmin4-tui`, release v0.1.0 (binaires Linux x86_64/ARM, macOS ARM) |
+| Publication | Licence PostgreSQL (`LICENSE`), dépôt GitHub public `nkta/pgadmin4-tui`, release v0.1.0 via `dist` (binaires Linux et macOS, script d'installation), paquet crates.io |
 
 ## Hors périmètre (pas de sens dans un terminal)
 

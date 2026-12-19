@@ -8,23 +8,16 @@ Les versions plus anciennes peuvent fonctionner en partie, sans garantie.
 
 ## Installation
 
-**Prérequis** : Rust 1.88 ou plus récent (`rustup`), un compilateur C et `cmake`
-(pour la bibliothèque TLS `aws-lc-rs`).
+| Méthode | Commande |
+|---|---|
+| Binaire précompilé (Linux, macOS) | `curl --proto '=https' --tlsv1.2 -LsSf https://github.com/nkta/pgadmin4-tui/releases/latest/download/pgadmin4-tui-installer.sh \| sh` |
+| crates.io | `cargo install pgadmin4-tui --locked` |
+| Depuis les sources | `cargo install --git https://github.com/nkta/pgadmin4-tui --locked` |
 
-**Option 1 : depuis les sources**
-
-```bash
-cargo install --path .        # installe ~/.cargo/bin/pgadmin4-tui
-pgadmin4-tui --version
-```
-
-**Option 2 : archive précompilée**
-
-1. Télécharger l'archive de sa plateforme dans les releases du dépôt
-   `https://github.com/nkta/pgadmin4-tui/releases` (Linux x86_64 et ARM, macOS ARM),
-   ou la construire : `scripts/release.sh`.
-2. Décompresser `dist/pgadmin4-tui-<version>-<cible>.tar.gz`.
-3. Copier le binaire `pgadmin4-tui` dans un dossier du `PATH` (ex. `~/.local/bin`).
+- Binaires : Linux x86_64 et ARM, macOS x86_64 et ARM. Windows n'est pas pris en charge.
+- Pour compiler (crates.io, sources) : Rust 1.88 ou plus récent, un compilateur C et `cmake`
+  (bibliothèque TLS `aws-lc-rs`).
+- Archive locale sans GitHub : `scripts/release.sh` (dans `dist/`).
 
 Le binaire est autonome : les templates SQL sont intégrés.
 Pour tester un template modifié sans recompiler : `PGADMIN4_TUI_TEMPLATES=/chemin/templates pgadmin4-tui`.
@@ -922,7 +915,16 @@ scripts/pg-matrix.sh down    # supprime les conteneurs
 - Harnais réutilisable : `tests/tui/mod.rs` (`Tui::start_pg`, `send`, `wait_for`, `open_tree`…).
 
 **Intégration continue** : `.github/workflows/ci.yml` lance format, clippy, tests unitaires,
-puis la matrice PG 12 à 18. Un tag `v*` déclenche `release.yml` (binaires Linux x86_64, Linux arm64, macOS arm64).
+puis la matrice PG 12 à 18. Un tag `v*` déclenche `release.yml`, généré par `dist` (binaires Linux et macOS, script d'installation).
+
+**Publier une nouvelle version**
+
+1. Monter `version` dans `Cargo.toml`, puis `cargo build` (met à jour `Cargo.lock`).
+2. Commit, `git tag vX.Y.Z`, `git push origin master vX.Y.Z` : la CI crée la release GitHub.
+3. Publier sur crates.io depuis un worktree propre sur le tag :
+   `git worktree add --detach ../pgtui-publish vX.Y.Z && cd ../pgtui-publish && cargo publish --locked`,
+   puis `git worktree remove ../pgtui-publish`.
+4. Après un changement dans `dist-workspace.toml` : relancer `dist generate`.
 
 **Mesures de performance (10 000 tables)**
 

@@ -38,6 +38,10 @@ toml_edit = "0.25"
 # prctl(PR_SET_PDEATHSIG) : le tunnel SSM (`aws`) s'arrête si l'application meurt.
 libc = "0.2"
 
+# The profile that 'dist' will build with
+[profile.dist]
+inherits = "release"
+
 [profile.release]
 lto = "thin"
 codegen-units = 1
