@@ -16,7 +16,7 @@ cargo build --release --locked --target "$target"
 rm -rf "dist/$name"
 mkdir -p "dist/$name"
 cp "target/$target/release/pgadmin4-tui" README.md NOTICE "dist/$name/"
-[ -f LICENSE ] && cp LICENSE "dist/$name/"
+cp LICENSE "dist/$name/"
 tar -C dist -czf "dist/$name.tar.gz" "$name"
 rm -rf "dist/$name"
 (cd dist && shasum -a 256 "$name.tar.gz" > "$name.tar.gz.sha256")

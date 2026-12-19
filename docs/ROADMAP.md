@@ -1,10 +1,10 @@
 # Feuille de route : finir pgadmin4-tui
 
-État au 9 décembre 2026 (`master` 66dfbbc, après le lot 12).
-Couverture estimée : ~65 % de l'usage courant de pgAdmin4, ~45 % du total.
+État au 19 décembre 2026 (après le lot 27, version 0.1.0 publiée).
+Feuille de route terminée : ~95 % de l'usage courant de pgAdmin4, ~90 % du total.
 
-Chaque lot = 3 tâches indépendantes (un agent par tâche, un worktree chacune),
-puis fusion, clippy, tests, test TUI, comme pour les lots 1 à 12.
+Historique : au 9 décembre (lot 12), ~65 % de l'usage courant, ~45 % du total.
+Chaque lot = 3 tâches indépendantes, puis fusion, clippy, tests, test TUI.
 
 ## Lot 13 : création de tous les objets d'un schéma (`n`) — fait
 
@@ -87,10 +87,17 @@ Fait : édition de l'ERD (`a` table, `c` colonne, `f` relation, `x` supprimer, `
 | `ssm_target` | Tunnel AWS SSM lancé et fermé par l'application (`ssm_region`, `ssm_profile`) |
 | Tests | Unitaires (commande, tunnel factice) + 1 scénario de bout en bout avec un faux `aws` |
 
+## Lot 27 — fait : import pgAdmin et publication
+
+| Tâche | Contenu |
+|---|---|
+| Import | `pgadmin4-tui --import-servers servers.json` : serveurs d'un export pgAdmin 4 (groupes, TLS, SSH, couleur), doublons ignorés |
+| Publication | Licence PostgreSQL (`LICENSE`), dépôt GitHub `nkta/pgadmin4-tui`, release v0.1.0 (binaires Linux x86_64/ARM, macOS ARM) |
+
 ## Hors périmètre (pas de sens dans un terminal)
 
 - Mode web multi-utilisateurs.
-- Déploiement cloud (BigAnimal, AWS RDS…).
+- Création d'instances cloud (BigAnimal, AWS RDS…) : la connexion à RDS, elle, est gérée (lot 26).
 - Carte des données géographiques (remplacée par l'affichage WKT).
 
 ## Estimation après chaque lot

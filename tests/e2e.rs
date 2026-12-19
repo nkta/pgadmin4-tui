@@ -842,9 +842,8 @@ while True:
     // Reconnexion puis application tuée (SIGKILL) : le faux `aws` ne doit pas survivre.
     t.send(key::ENTER);
     t.wait_for("élément(s)");
-    let alive = || {
-        Command::new("pgrep").args(["-f", &fake_s]).output().is_ok_and(|o| o.status.success())
-    };
+    let alive =
+        || Command::new("pgrep").args(["-f", &fake_s]).output().is_ok_and(|o| o.status.success());
     assert!(alive(), "le tunnel devait tourner");
     drop(t);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);

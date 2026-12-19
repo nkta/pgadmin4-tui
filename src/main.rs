@@ -32,6 +32,7 @@ mod help;
 mod highlight;
 mod history;
 mod import;
+mod import_servers;
 mod insert;
 mod keymap;
 mod macros;
@@ -77,7 +78,10 @@ use ratatui::crossterm::event::{self, Event, KeyEventKind};
 const HELP: &str = "\
 pgadmin4-tui — client PostgreSQL en mode terminal, inspiré de pgAdmin 4.
 
-Usage : pgadmin4-tui [--help | --version]
+Usage :
+  pgadmin4-tui                            lance l'application
+  pgadmin4-tui --import-servers <fichier> ajoute les serveurs d'un export pgAdmin 4 (servers.json)
+  pgadmin4-tui --help | --version
 
 Configuration : ~/.config/pgadmin4-tui/config.toml (créée au premier lancement).
 Dans l'application : F1 affiche l'aide, q quitte.
@@ -88,6 +92,18 @@ fn main() -> Result<()> {
         match arg.as_str() {
             "-V" | "--version" => println!("pgadmin4-tui {}", env!("CARGO_PKG_VERSION")),
             "-h" | "--help" => print!("{HELP}"),
+            "--import-servers" => {
+                let Some(file) = std::env::args().nth(2) else {
+                    eprint!("--import-servers : fichier servers.json manquant\n\n{HELP}");
+                    std::process::exit(2);
+                };
+                let cfg = config::path();
+                if let Some(dir) = cfg.parent() {
+                    std::fs::create_dir_all(dir)?;
+                }
+                let report = import_servers::import_file(&cfg, std::path::Path::new(&file))?;
+                print!("{}", report.render(&cfg));
+            }
             _ => {
                 eprint!("Option inconnue : {arg}\n\n{HELP}");
                 std::process::exit(2);

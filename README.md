@@ -20,7 +20,9 @@ pgadmin4-tui --version
 
 **Option 2 : archive précompilée**
 
-1. Construire l'archive : `scripts/release.sh` (ou la prendre dans une release GitHub).
+1. Télécharger l'archive de sa plateforme dans les releases du dépôt
+   `https://github.com/nkta/pgadmin4-tui/releases` (Linux x86_64 et ARM, macOS ARM),
+   ou la construire : `scripts/release.sh`.
 2. Décompresser `dist/pgadmin4-tui-<version>-<cible>.tar.gz`.
 3. Copier le binaire `pgadmin4-tui` dans un dossier du `PATH` (ex. `~/.local/bin`).
 
@@ -40,6 +42,20 @@ Pour tester un template modifié sans recompiler : `PGADMIN4_TUI_TEMPLATES=/chem
 ```bash
 pgadmin4-tui          # ou, depuis les sources : cargo run
 ```
+
+**Venir de pgAdmin 4** : exporter les serveurs (« Outils › Importer/Exporter des serveurs »,
+ou `python setup.py dump-servers servers.json`), puis :
+
+```bash
+pgadmin4-tui --import-servers servers.json
+```
+
+- Repris : nom, groupe, hôte, port, base, utilisateur, TLS (mode et certificats),
+  tunnel SSH, couleur.
+- Un serveur dont le nom existe déjà est ignoré : l'import peut être relancé.
+- Les mots de passe ne sont pas exportés par pgAdmin : ils sont demandés à la connexion.
+- Les options non reprises (`passfile`, `Service`, chemins `<STORAGE_DIR>`) sont signalées.
+- La config est sauvegardée en `config.toml.bak` avant l'ajout.
 
 Au premier lancement, un fichier de config d'exemple est créé :
 
@@ -1071,3 +1087,8 @@ La recherche d'objets (`/`) indexe l'ensemble de ces objets (y compris collation
 - Une seule requête (ou un seul script) en cours à la fois par onglet (pas d'exécution concurrente dans le même onglet ; les scripts multi-instructions s'exécutent séquentiellement).
 - Chargement progressif plafonné par sécurité à `max_rows` (200 000 lignes par défaut dans `config.toml`) pour une instruction unique `SELECT`/`WITH`/`VALUES`/`TABLE` en auto-commit ; les scripts multi-instructions, requêtes non `SELECT` et le mode transaction manuelle restent limités à 10 000 lignes par jeu de résultats.
 - La lecture des **Abonnements** (`pg_catalog.pg_subscription`) dépend des privilèges PostgreSQL (réservée au superutilisateur par défaut).
+
+## Licence
+
+- Licence PostgreSQL : voir le fichier `LICENSE`.
+- Une partie des templates SQL vient de pgAdmin 4 (même licence) : voir le fichier `NOTICE`.

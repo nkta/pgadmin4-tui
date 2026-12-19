@@ -656,6 +656,13 @@ pub fn save_add_server(config_path: &Path, server: &Server) -> Result<()> {
     persist_config_edit(config_path, |src| add_server_in_toml(src, server))
 }
 
+/// Ajoute plusieurs serveurs en une seule écriture (import `servers.json`).
+pub fn save_add_servers(config_path: &Path, servers: &[Server]) -> Result<()> {
+    persist_config_edit(config_path, |src| {
+        servers.iter().try_fold(src.to_string(), |acc, s| add_server_in_toml(&acc, s))
+    })
+}
+
 /// Met à jour le serveur d'indice `index` dans `config_path` (avec sauvegarde `.bak`).
 pub fn save_update_server(config_path: &Path, index: usize, server: &Server) -> Result<()> {
     persist_config_edit(config_path, |src| update_server_in_toml(src, index, server))
