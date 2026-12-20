@@ -180,7 +180,7 @@ ssm_profile = "prod"
 |---|---|
 | `F1` | Ouvrir / fermer l'aide intégrée plein écran (positionnée sur le contexte courant, `/` pour filtrer) |
 | `F11` | Préférences (thème, lignes max., délais, souris) |
-| `F12` | Changer de thème de couleurs (sombre → clair → contraste) |
+| `F12` | Changer de thème de couleurs (moderne → sombre → clair → contraste) |
 | `Tab` | Changer de zone (arbre → requête → résultats) |
 | `→` / `←` | Déplier / replier un nœud (arbre) · déplacer le curseur de cellule (résultats) |
 | `/` dans l'arbre | Rechercher des objets dans la base courante (`↑`/`↓` choisir, `Entrée` aller à l'objet, `Échap` fermer) |
@@ -837,12 +837,19 @@ Exemples : `0 3 * * *`, `*/15 8-18 * * 1-5`, `0 0 L * *` (dernier jour du mois).
 
 ## Thèmes de couleurs
 
-**Changer de thème :** `F12` passe de « sombre » à « clair » puis « contraste ».
+**Thème par défaut : « moderne ».**
+- Fond anthracite, texte doux, accent doré.
+- Cadres fins aux coins arrondis ; la zone active a un cadre et un titre dorés.
+- Ligne sélectionnée : bandeau gris en gras.
+- En-tête en haut (serveur › base de l'onglet) et barre des touches utiles du panneau actif en bas.
+
+**Changer de thème :** `F12` passe de « moderne » à « sombre », « clair » puis « contraste ».
+- « sombre » garde les couleurs ANSI du terminal et les cadres droits (aspect d'avant le lot 28).
 
 **Garder un thème :** créer `~/.config/pgadmin4-tui/theme.toml` :
 
 ```toml
-theme = "clair"          # sombre (défaut) | clair | contraste
+theme = "clair"          # moderne (défaut) | sombre | clair | contraste
 
 [couleurs]               # facultatif : remplacements, appliqués après le thème
 cyan = "#00afaf"

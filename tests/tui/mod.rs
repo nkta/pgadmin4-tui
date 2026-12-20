@@ -271,7 +271,7 @@ impl Tui {
     pub fn focus(&mut self, title: &str) {
         let marker = format!("┏ {title}");
         for _ in 0..4 {
-            if self.screen().contains(&marker) {
+            if self.screen().contains(&marker) || self.title_has_accent(title) {
                 return;
             }
             self.send(key::TAB);
@@ -280,13 +280,40 @@ impl Tui {
         panic!("zone {title:?} jamais active\n{}", self.screen());
     }
 
+    /// Attend que la zone `title` devienne active (sans appuyer sur Tab).
+    pub fn wait_focused(&self, title: &str) {
+        let marker = format!("┏ {title}");
+        self.wait_until(&format!("zone active {title}"), |s| {
+            s.contains(&marker) || self.title_has_accent(title)
+        });
+    }
+
+    /// Thème moderne : le titre de la zone active est dessiné en couleur d'accent (or).
+    fn title_has_accent(&self, title: &str) -> bool {
+        let Some((x, y)) = self.find(&format!("╭ {title}")) else { return false };
+        let parser = self.parser.lock().unwrap();
+        parser
+            .screen()
+            .cell(y, x + 2)
+            .is_some_and(|c| c.fgcolor() == vt100::Color::Rgb(214, 170, 90))
+    }
+
     /// Ligne sélectionnée de l'arbre (affichée en vidéo inverse), ou `None`.
     pub fn selected_tree_line(&self) -> Option<String> {
         let parser = self.parser.lock().unwrap();
         let s = parser.screen();
-        (1..ROWS - 1).find(|&r| s.cell(r, 3).is_some_and(|c| c.inverse())).map(|r| {
-            s.rows(0, 35).nth(r as usize).unwrap_or_default().trim_matches(['┃', ' ']).to_string()
-        })
+        (1..ROWS - 1)
+            .find(|&r| {
+                s.cell(r, 3)
+                    .is_some_and(|c| c.inverse() || c.bgcolor() == vt100::Color::Rgb(58, 58, 62))
+            })
+            .map(|r| {
+                s.rows(0, 35)
+                    .nth(r as usize)
+                    .unwrap_or_default()
+                    .trim_matches(['┃', '│', ' '])
+                    .to_string()
+            })
     }
 
     /// Déplace la sélection de l'arbre jusqu'à la ligne `label` (vers le bas, puis vers le haut).
@@ -365,7 +392,7 @@ impl Drop for Tui {
 
 /// Libellé d'une ligne d'arbre, sans indentation, flèche ni icône.
 pub fn tree_label(line: &str) -> &str {
-    let line = line.trim_matches(['┃', ' ']);
+    let line = line.trim_matches(['┃', '│', ' ']);
     let line = line.trim_start_matches(['▸', '▾', ' ']);
     // Icône (un caractère non alphanumérique ASCII, ex. « ƒ ») suivie d'une espace.
     match line.split_once(' ') {

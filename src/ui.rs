@@ -1,11 +1,13 @@
 //! Dessin de l'interface.
 //!
+//!  pgadmin4-tui · serveur › base      (en-tête)
 //! ┌ Navigateur ┐┌ Requête ────────────┐
 //! │            ││                     │
 //! │            │└─────────────────────┘
 //! │            │┌ Résultats ──────────┐
 //! │            ││                     │
 //! └────────────┘└─────────────────────┘
+//!  touches utiles selon le panneau actif
 //!  barre d'état
 
 use ratatui::Frame;
@@ -19,8 +21,15 @@ use crate::dashboard::Tab;
 
 pub fn draw(f: &mut Frame, app: &mut App) {
     crate::mouse::begin_frame();
-    let [main, status] =
-        Layout::vertical([Constraint::Min(1), Constraint::Length(1)]).areas(f.area());
+    let [header, main, hints, status] = Layout::vertical([
+        Constraint::Length(1),
+        Constraint::Min(1),
+        Constraint::Length(1),
+        Constraint::Length(1),
+    ])
+    .areas(f.area());
+    draw_header(f, app, header);
+    draw_hints(f, app, hints);
     let [left, right] =
         Layout::horizontal([Constraint::Percentage(app.layout.tree_pct), Constraint::Min(1)])
             .areas(main);
@@ -159,6 +168,96 @@ pub fn draw(f: &mut Frame, app: &mut App) {
     app.theme.apply(f.buffer_mut());
 }
 
+/// En-tête : nom de l'application, serveur et base de l'onglet actif, rappel F1 / F12.
+fn draw_header(f: &mut Frame, app: &App, area: Rect) {
+    let mut spans = vec![Span::styled(
+        "pgadmin4-tui",
+        Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+    )];
+    if let Some((idx, db)) = &app.tabs.active().target {
+        let server = app.servers().get(*idx).map(|s| s.name.as_str()).unwrap_or("?");
+        spans.push(Span::styled(" · ", Style::default().fg(Color::DarkGray)));
+        spans.push(Span::raw(format!("{server} › {db}")));
+    }
+    let right = format!("F12 thème : {}   F1 aide ", app.theme.name.label());
+    let used: usize = spans.iter().map(|s| s.width()).sum();
+    let gap = (area.width as usize).saturating_sub(used + right.chars().count());
+    if gap > 0 {
+        spans.push(Span::raw(" ".repeat(gap)));
+        spans.push(Span::styled(right, Style::default().fg(Color::DarkGray)));
+    }
+    f.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
+/// Touches principales du panneau actif (comme une barre de raccourcis).
+fn hint_keys(app: &App) -> &'static [(&'static str, &'static str)] {
+    if app.overlay_open() {
+        return &[
+            ("Échap", "fermer"),
+            ("Tab", "champ suivant"),
+            ("Entrée", "valider"),
+            ("F1", "aide"),
+        ];
+    }
+    match (app.focus, app.view) {
+        (Focus::Tree, _) => &[
+            ("↑↓", "naviguer"),
+            ("→/←", "déplier"),
+            ("p", "propriétés"),
+            ("s", "SQL"),
+            ("n", "créer"),
+            ("F4", "modifier"),
+            ("/", "chercher"),
+            ("d", "tableau de bord"),
+            ("Tab", "éditeur"),
+            ("q", "quitter"),
+        ],
+        (Focus::Editor, _) => &[
+            ("F5", "exécuter"),
+            ("F7", "expliquer"),
+            ("Ctrl+Espace", "compléter"),
+            ("Alt+F", "formater"),
+            ("F3", "historique"),
+            ("Ctrl+T", "onglet"),
+            ("Tab", "résultats"),
+            ("Échap", "arbre"),
+        ],
+        (Focus::Results, View::Dashboard) => &[
+            ("1-5", "onglets"),
+            ("Entrée", "détail"),
+            ("K", "annuler la requête"),
+            ("X", "terminer"),
+            ("d", "fermer"),
+        ],
+        (Focus::Results, _) => &[
+            ("↑↓←→", "naviguer"),
+            ("e", "éditer"),
+            ("a", "insérer"),
+            ("f", "filtrer"),
+            ("o", "trier"),
+            ("v", "voir la cellule"),
+            ("x", "exporter"),
+            ("y", "copier"),
+            ("Tab", "arbre"),
+        ],
+    }
+}
+
+fn draw_hints(f: &mut Frame, app: &App, area: Rect) {
+    let mut spans = Vec::new();
+    for (i, (key, what)) in hint_keys(app).iter().enumerate() {
+        if i > 0 {
+            spans.push(Span::raw("  "));
+        }
+        spans.push(Span::styled(
+            *key,
+            Style::default().fg(Color::White).add_modifier(Modifier::BOLD),
+        ));
+        spans.push(Span::styled(format!(" {what}"), Style::default().fg(Color::DarkGray)));
+    }
+    f.render_widget(Paragraph::new(Line::from(spans)), area);
+}
+
 fn block(title: String, focused: bool) -> Block<'static> {
     let style = if focused {
         Style::default().fg(Color::Cyan)
@@ -168,7 +267,10 @@ fn block(title: String, focused: bool) -> Block<'static> {
     Block::bordered()
         .border_type(if focused { BorderType::Thick } else { BorderType::Plain })
         .border_style(style)
-        .title(title)
+        .title(Span::styled(
+            format!(" {} ", title.trim()),
+            if focused { style.add_modifier(Modifier::BOLD) } else { style },
+        ))
 }
 
 fn draw_tree(f: &mut Frame, app: &mut App, area: Rect) {

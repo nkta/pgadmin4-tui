@@ -48,7 +48,7 @@ impl App {
     }
 
     /// Une fenêtre (modale ou panneau plein écran) est ouverte par-dessus l'écran principal.
-    pub(super) fn overlay_open(&self) -> bool {
+    pub(crate) fn overlay_open(&self) -> bool {
         self.erd.open || self.menu.is_some() || self.overlay_open_besides_erd()
     }
 

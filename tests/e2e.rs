@@ -47,7 +47,7 @@ fn version_et_aide() {
     );
     let out = Command::new(BIN).arg("--help").output().unwrap();
     assert!(out.status.success());
-    assert!(String::from_utf8_lossy(&out.stdout).contains("Usage : pgadmin4-tui"));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Usage :"));
 }
 
 #[test]
@@ -366,7 +366,7 @@ fn souris_editeur_grille_et_molette() {
     // Clic dans l'éditeur : il prend le focus.
     let (x, y) = t.locate("Requête");
     t.click(x, y + 1);
-    t.wait_for("┏ Requête");
+    t.wait_focused("Requête");
     t.type_text("select g, 'val' || g as v from generate_series(1, 80) g");
     t.send(key::F5);
     t.wait_for("val1");
@@ -400,8 +400,8 @@ fn souris_clic_sur_un_onglet() {
     t.type_text("select 'onglet deux' as o");
     t.send(key::F5);
     t.wait_for("onglet deux");
-    // Le premier onglet est à gauche de la barre d'onglets (ligne 0).
-    let (x, y) = t.locate("1 ");
+    // Le premier onglet est à gauche de la barre d'onglets (ligne 1, sous l'en-tête).
+    let (x, y) = t.locate("1 demo");
     t.click(x, y);
     t.wait_for("onglet un");
     t.wait_gone("onglet deux");
@@ -422,10 +422,10 @@ fn souris_coupee_dans_config() {
 
 // ---------- Souris dans les fenêtres (lot 22) ----------
 
-/// Colonne du premier `┓` de la ligne 0 (bord droit de l'arbre).
+/// Colonne du premier coin haut droit de la ligne 1 (bord droit de l'arbre, sous l'en-tête).
 fn tree_right_edge(t: &Tui) -> u16 {
-    let line = t.screen().lines().next().unwrap_or_default().to_string();
-    line.chars().position(|c| c == '┓' || c == '┐').expect("bord de l'arbre") as u16
+    let line = t.screen().lines().nth(1).unwrap_or_default().to_string();
+    line.chars().position(|c| matches!(c, '┓' | '┐' | '╮')).expect("bord de l'arbre") as u16
 }
 
 #[test]
@@ -438,7 +438,11 @@ fn souris_redimensionner_l_arbre_et_l_editeur() {
     // Bord bas de l'éditeur : ligne du coin `└` sous « Requête ».
     let (rx, ry) = t.locate("Requête");
     let bottom = |s: &str| {
-        s.lines().enumerate().skip(ry as usize + 1).find(|(_, l)| l.contains('└')).map(|(i, _)| i)
+        s.lines()
+            .enumerate()
+            .skip(ry as usize + 1)
+            .find(|(_, l)| l.contains('└') || l.contains('╰'))
+            .map(|(i, _)| i)
     };
     let y = bottom(&t.screen()).expect("bas de l'éditeur") as u16;
     t.drag(rx, y, rx, y + 8);

@@ -1278,7 +1278,7 @@ mod tests {
         let mut term = Terminal::new(TestBackend::new(100, 30)).unwrap();
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let buf = term.backend().buffer().clone();
-        let tab_line: String = (0..100).map(|x| buf[(x, 0)].symbol()).collect();
+        let tab_line: String = (0..100).map(|x| buf[(x, 1)].symbol()).collect();
         assert!(tab_line.contains("rapport.sql"), "tab_line={tab_line}");
         assert!(!tab_line.contains("rapport.sql*"), "tab_line={tab_line}");
 
@@ -1287,7 +1287,7 @@ mod tests {
         assert!(app.tabs.active().is_modified());
         term.draw(|f| crate::ui::draw(f, &mut app)).unwrap();
         let buf = term.backend().buffer().clone();
-        let tab_line: String = (0..100).map(|x| buf[(x, 0)].symbol()).collect();
+        let tab_line: String = (0..100).map(|x| buf[(x, 1)].symbol()).collect();
         assert!(tab_line.contains("rapport.sql*"), "tab_line={tab_line}");
 
         // Ouvre un 2e onglet pour tester Ctrl+W sur onglet modifié puis enregistré.

@@ -94,6 +94,14 @@ Fait : édition de l'ERD (`a` table, `c` colonne, `f` relation, `x` supprimer, `
 | Import | `pgadmin4-tui --import-servers servers.json` : serveurs d'un export pgAdmin 4 (groupes, TLS, SSH, couleur), doublons ignorés |
 | Publication | Licence PostgreSQL (`LICENSE`), dépôt GitHub public `nkta/pgadmin4-tui`, release v0.1.0 via `dist` (binaires Linux et macOS, script d'installation), paquet crates.io |
 
+## Lot 28 — fait : interface embellie
+
+| Tâche | Contenu |
+|---|---|
+| Thème « moderne » (défaut) | Palette inspirée de bruno-tui : fond anthracite, accent doré, cadres arrondis, sélection en bandeau gris |
+| Mise en page | En-tête (application · serveur › base · rappel F12/F1) et barre des touches du panneau actif |
+| Compatibilité | Thèmes sombre / clair / contraste inchangés (`F12`) ; tests e2e adaptés aux deux aspects |
+
 ## Hors périmètre (pas de sens dans un terminal)
 
 - Mode web multi-utilisateurs.

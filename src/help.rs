@@ -149,7 +149,7 @@ pub const SHORTCUTS: &[Shortcut] = &[
     Shortcut {
         group: HelpGroup::Global,
         keys: "F12",
-        description: "Changer de thème de couleurs (sombre → clair → contraste)",
+        description: "Changer de thème de couleurs (moderne → sombre → clair → contraste)",
     },
     Shortcut {
         group: HelpGroup::Global,
