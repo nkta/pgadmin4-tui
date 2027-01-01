@@ -555,6 +555,8 @@ COMMENT ON EVENT TRIGGER trg_tree_test_ddl IS 'Trigger d''événement de test';
 \connect postgres
 CREATE EXTENSION IF NOT EXISTS pgagent;
 
+\connect demo
+
 -- Objets du test objects2::integration_tree_objects2_demo (collation, recherche plein texte,
 -- publication, souscription).
 CREATE SCHEMA tree_test2;
