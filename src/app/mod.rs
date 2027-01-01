@@ -539,10 +539,8 @@ impl App {
         }
         // Les outils externes (pg_dump, psql…) ne connaissent pas `password_command`.
         if server.password.is_none() && server.password_command().is_some() {
-            match crate::passcmd::password(server.password_command().unwrap_or_default()) {
-                Ok(pw) => server.password = Some(pw),
-                Err(e) => return Err(e),
-            }
+            let pw = crate::passcmd::password(server.password_command().unwrap_or_default())?;
+            server.password = Some(pw);
         }
         if server.has_tunnel() {
             let Some(local_port) = self.tunnels.local_port(idx) else {

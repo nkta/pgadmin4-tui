@@ -140,7 +140,7 @@ impl BlockIoPoint {
     /// Pourcentage de lectures servies depuis le cache sur l'intervalle (ou `None` si aucun bloc).
     pub fn cache_hit_pct(self) -> Option<f64> {
         let total = self.total();
-        (total > 0.0).then(|| 100.0 * self.hits / total)
+        (total > 0.0).then_some(100.0 * self.hits / total)
     }
 }
 
