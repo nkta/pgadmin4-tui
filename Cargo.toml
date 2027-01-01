@@ -1,6 +1,6 @@
 [package]
 name = "pgadmin4-tui"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 rust-version = "1.88"
 description = "Client PostgreSQL en mode terminal (TUI), inspiré de pgAdmin 4"

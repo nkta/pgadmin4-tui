@@ -1,6 +1,6 @@
 # Feuille de route : finir pgadmin4-tui
 
-État au 19 décembre 2026 (après le lot 27, version 0.1.0 publiée).
+État au 1er janvier 2027 (après le lot 28, version 1.0.0).
 Feuille de route terminée : ~95 % de l'usage courant de pgAdmin4, ~90 % du total.
 
 Historique : au 9 décembre (lot 12), ~65 % de l'usage courant, ~45 % du total.

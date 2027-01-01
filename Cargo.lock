@@ -1943,7 +1943,7 @@ dependencies = [
 
 [[package]]
 name = "pgadmin4-tui"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bytes",

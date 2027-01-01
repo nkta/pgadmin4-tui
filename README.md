@@ -922,12 +922,13 @@ scripts/pg-matrix.sh down    # supprime les conteneurs
 - Harnais réutilisable : `tests/tui/mod.rs` (`Tui::start_pg`, `send`, `wait_for`, `open_tree`…).
 
 **Intégration continue** : `.github/workflows/ci.yml` lance format, clippy, tests unitaires,
-puis la matrice PG 12 à 18. Un tag `v*` déclenche `release.yml`, généré par `dist` (binaires Linux et macOS, script d'installation).
+puis la matrice PG 12 à 18. `release.yml`, généré par `dist`, se lance à la main (binaires Linux et macOS, script d'installation).
 
 **Publier une nouvelle version**
 
 1. Monter `version` dans `Cargo.toml`, puis `cargo build` (met à jour `Cargo.lock`).
-2. Commit, `git tag vX.Y.Z`, `git push origin master vX.Y.Z` : la CI crée la release GitHub.
+2. Commit, `git push origin master`, puis `gh workflow run release.yml --ref master -f tag=vX.Y.Z` :
+   la CI crée le tag et la release GitHub. Ensuite, `git fetch --tags`.
 3. Publier sur crates.io depuis un worktree propre sur le tag :
    `git worktree add --detach ../pgtui-publish vX.Y.Z && cd ../pgtui-publish && cargo publish --locked`,
    puis `git worktree remove ../pgtui-publish`.

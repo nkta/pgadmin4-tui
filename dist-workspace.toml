@@ -15,5 +15,7 @@ targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-apple-da
 install-path = "CARGO_HOME"
 # Whether to install an updater program
 install-updater = false
+# Release lancée à la main (`gh workflow run release.yml -f tag=vX.Y.Z`), pas par un tag poussé
+dispatch-releases = true
 # Extra files shipped in each archive
 include = ["NOTICE"]
